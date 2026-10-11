@@ -1,0 +1,242 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- $Id: openoffice-app.xml 847 2009-01-19 22:24:49Z unsaved $ -->
+<!DOCTYPE book [
+<!ENTITY % dummy22 SYSTEM "../entities/global.ent">
+%dummy22;
+]>
+<appendix version="5.0" xml:id="lists-app"
+          xmlns="http://docbook.org/ns/docbook"
+          xmlns:xlink="http://www.w3.org/1999/xlink"
+          xmlns:xi="http://www.w3.org/2001/XInclude"
+          xmlns:ns5="http://www.w3.org/1999/xhtml"
+          xmlns:ns4="http://www.w3.org/1998/Math/MathML"
+          xmlns:ns3="http://www.w3.org/2000/svg"
+          xmlns:ns="http://docbook.org/ns/docbook">
+  <!-- We declare the default namespace + those for prefixes xlink: and xi: in
+       the root element, so we can use them anywhere in this file. -->
+
+  <info>
+    <title xml:id="lists-title">Lists of Keywords</title>
+
+    <subtitle>List of SQL Keywords</subtitle>
+
+    <author>
+      <personname><firstname>Fred</firstname>
+      <surname>Toussi</surname></personname>
+
+      <affiliation>
+        <orgname>The HSQL Development Group</orgname>
+      </affiliation>
+    </author>
+
+    <releaseinfo>$Revision: 847 $</releaseinfo>
+
+    <pubdate>&timestamp;</pubdate>
+
+    <keywordset>
+      <keyword>HSQLDB</keyword>
+
+      <keyword>HyperSQL</keyword>
+
+      <keyword>SQL Keywords SQL STAT</keyword>
+    </keywordset>
+  </info>
+
+  <section xml:id="lta_standard_keywords">
+    <title>List of SQL Standard Keywords</title>
+
+    <indexterm significance="preferred" type="sql">
+      <primary>Reserved Keywords</primary>
+    </indexterm>
+
+    <para>According to the SQL Standard, the SQL Language reserved keywords
+    cannot be used as identifiers (names of database objects such as columns
+    and tables) without quoting.</para>
+
+    <para>HyperSQL has two modes of operation, which are selected with the
+    <literal>SET DATABASE SQL NAMES { TRUE | FALSE }</literal> to allow or
+    disallow the keywords as identifiers. The default mode is FALSE and allows
+    the use of most keywords as identifiers. Even in this mode, keywords
+    cannot be used as USER or ROLE identifiers. When the mode is TRUE, none of
+    the keywords listed below can be used as unquoted identifiers.</para>
+
+    <para>All keywords can be used with double quotes as identifiers. For
+    example</para>
+
+    <para><programlisting>  CREATE TABLE "ALL" ("AND" INT, "WHEN" INT)
+  SELECT "AND" FROM "ALL" WHERE "WHEN" = 2022
+</programlisting></para>
+
+    <simpara><literal>ABS • ABSENT • ACOS • ALL • ALLOCATE • ALTER • AND • ANY
+    • ANY_VALUE • ARE • ARRAY • ARRAY_AGG • ARRAY_MAX_CARDINALITY • AS •
+    ASENSITIVE • ASIN • ASYMMETRIC • AT • ATAN • ATOMIC • AUTHORIZATION •
+    AVG</literal></simpara>
+
+    <simpara><literal>BEGIN • BEGIN_FRAME • BEGIN_PARTITION • BETWEEN • BIGINT
+    • BINARY • BIT_LENGTH • BLOB • BOOLEAN • BOTH • BY</literal></simpara>
+
+    <simpara><literal>CALL • CALLED • CARDINALITY • CASCADED • CASE • CAST •
+    CEIL • CEILING • CHAR • CHARACTER • CHARACTER_LENGTH • CHAR_LENGTH • CHECK
+    • CLOB • CLOSE • COALESCE • COLLATE • COLLECT • COLUMN • COMMIT •
+    COMPARABLE • CONDIITON • CONNECT • CONSTRAINT • CONTAINS • CONVERT • CORR
+    • CORRESPONDING • COS • COSH • COUNT • COVAR_POP • COVAR_SAMP • CREATE •
+    CROSS • CUBE • CUME_DIST • CURRENT • CURRENT_CATALOG • CURRENT_DATE •
+    CURRENT_DEFAULT_TRANSFORM_GROUP • CURRENT_PATH • CURRENT_ROLE •
+    CURRENT_ROW • CURRENT_SCHEMA • CURRENT_TIME • CURRENT_TIMESTAMP •
+    CURRENT_TRANSFORM_GROUP_FOR_TYPE • CURRENT_USER • CURSOR •
+    CYCLE</literal></simpara>
+
+    <simpara><literal>DATE • DAY • DEALLOCATE • DEC • DECIMAL • DECLARE •
+    DEFAULT • DELETE • DENSE_RANK • DEREF • DESCRIBE • DETERMINISTIC •
+    DISCONNECT • DISTINCT • DO • DOUBLE • DROP • DYNAMIC</literal></simpara>
+
+    <simpara><literal>EACH • ELEMENT • ELSE • ELSEIF • EMPTY • END • END_EXEC
+    • END_FRAME • END_PARTITION • EQUALS • ESCAPE • EVERY • EXCEPT • EXEC •
+    EXECUTE • EXISTS • EXIT • EXP • EXTERNAL • EXTRACT</literal></simpara>
+
+    <simpara><literal>FALSE • FETCH • FILTER • FIRST_VALUE • FLOAT • FLOOR •
+    FOR • FOREIGN • FRAME_ROW • FREE • FROM • FULL • FUNCTION •
+    FUSION</literal></simpara>
+
+    <simpara><literal>GET • GLOBAL • GRANT • GROUP • GROUPING •
+    GROUPS</literal></simpara>
+
+    <simpara><literal>HANDLER • HAVING • HOLD • HOUR</literal></simpara>
+
+    <simpara><literal>IDENTITY • IF • IMPORT • IN • INDICATOR • INITIAL •
+    INNER • INOUT • INSENSITIVE • INSERT • INT • INTEGER • INTERSECT •
+    INTERSECTION • INTERVAL • INTO • IS • ITERATE</literal></simpara>
+
+    <simpara><literal>JOIN • JSON • JSON_ARRAY • JSON_ARRAYAGG • JSON_EXISTS •
+    JSON_OBJECT • JSON_OBJECTAGG • JSON_QUERY • JSON_TABLE •
+    JSON_VALUE</literal></simpara>
+
+    <simpara><literal>LAG • LANGUAGE • LARGE • LAST_VALUE • LATERAL • LEAD •
+    LEADING • LEAST • LEAVE • LEFT • LIKE • LIKE_REGX • LISTAGG • LN • LOCAL •
+    LOCALTIME • LOCALTIMESTAMP • LOG • LOG10 • LOOP • LOWER • LPAD •
+    LTRIM</literal></simpara>
+
+    <simpara><literal>MATCH • MAX • MAX_CARDINALITY • MEMBER • MERGE • METHOD
+    • MIN • MINUTE • MOD • MODIFIES • MODULE • MONTH •
+    MULTISET</literal></simpara>
+
+    <simpara><literal>NATIONAL • NATURAL • NCHAR • NCLOB • NEW • NO • NONE •
+    NORMALIZE • NOT • NTH_VALUE • NTILE • NULL • NULLIF •
+    NUMERIC</literal></simpara>
+
+    <simpara><literal>OCCURRENCES_REGEX • OCTET_LENGTH • OF • OFFSET • OLD •
+    OMIT • ON • ONLY • OPEN • OR • ORDER • OUT • OUTER • OVER • OVERLAPS •
+    OVERLAY</literal></simpara>
+
+    <simpara><literal>PARAMETER • PARTITION • PERCENTILE_CONT •
+    PERCENTILE_DISC • PERCENT_RANK • PERIOD • POSITION • POSITION_REGEX •
+    POWER • PRECEDES • PRECISION • PREPARE • PRIMARY •
+    PROCEDURE</literal></simpara>
+
+    <simpara><literal>RANGE • RANK • READS • REAL • RECURSIVE • REF •
+    REFERENCES • REFERENCING • REGR_AVGX • REGR_AVGY • REGR_COUNT •
+    REGR_INTERCEPT • REGR_R2 • REGR_SLOPE • REGR_SXX • REGR_SXY • REGR_SYY •
+    RELEASE • REPEAT • RESIGNAL • RESULT • RETURN • RETURNS • REVOKE • RIGHT •
+    ROLLBACK • ROLLUP • ROW • ROWS • ROW_NUMBER • RPAD •
+    RTRIM</literal></simpara>
+
+    <simpara><literal>SAVEPOINT • SCOPE • SCROLL • SEARCH • SECOND • SELECT •
+    SENSITIVE • SESSION_USER • SET • SIGNAL • SIMILAR • SIN • SINH • SMALLINT
+    • SOME • SPECIFIC • SPECIFICTYPE • SQL • SQLEXCEPTION • SQLSTATE •
+    SQLWARNING • SQRT • STACKED • START • STATIC • STDDEV_POP • STDDEV_SAMP •
+    SUBMULTISET • SUBSTRING • SUBSTRING_REGEX • SUCCEEDS • SUM • SYMMETRIC •
+    SYSTEM • SYSTEM_TIME • SYSTEM_USER</literal></simpara>
+
+    <simpara><literal>TABLE • TABLESAMPLE • TAN • TANH • THEN • TIME •
+    TIMESTAMP • TIMEZONE_HOUR • TIMEZONE_MINUTE • TO • TRAILING • TRANSLATE •
+    TRANSLATE_REGEX • TRANSLATION • TREAT • TRIGGER • TRIM • TRIM_ARRAY • TRUE
+    • TRUNCATE</literal></simpara>
+
+    <simpara><literal>UESCAPE • UNDO • UNION • UNIQUE • UNKNOWN • UNNEST •
+    UNTIL • UPDATE • UPPER • USER • USING</literal></simpara>
+
+    <simpara><literal>VALUE • VALUES • VALUE_OF • VARBINARY • VARCHAR •
+    VARYING • VAR_POP • VAR_SAMP • VERSIONING</literal></simpara>
+
+    <simpara><literal>WHEN • WHENEVER • WHERE • WHILE • WIDTH_BUCKET • WINDOW
+    • WITH • WITHIN • WITHOUT</literal></simpara>
+
+    <simpara><literal>YEAR</literal></simpara>
+  </section>
+
+  <section xml:id="lta_disallowed_keywords">
+    <title>List of SQL Keywords Disallowed as HyperSQL Identifiers</title>
+
+    <para>When the default <literal>SET DATABASE SQL NAMES FALSE</literal>
+    mode is used, only a subset of SQL Standard keywords cannot be used as
+    HyperSQL identifiers. The keywords are as follows:</para>
+
+    <simpara><literal>ALL • AND • ANY • ARRAY • AS • AT</literal></simpara>
+
+    <simpara><literal>BETWEEN • BOTH • BY</literal></simpara>
+
+    <simpara><literal>CALL • CASE • CAST • COALESCE • CONVERT • CORRESPONDING
+    • COUNT • CREATE • CROSS • CUBE</literal></simpara>
+
+    <simpara><literal>DEFAULT • DISTINCT • DO • DROP</literal></simpara>
+
+    <simpara><literal>ELSE • EVERY • EXCEPT • EXISTS</literal></simpara>
+
+    <simpara><literal>FETCH • FOR • FROM • FULL</literal></simpara>
+
+    <simpara><literal>GRANT • GROUP • GROUPING</literal></simpara>
+
+    <simpara><literal>HAVING</literal></simpara>
+
+    <simpara><literal>IN • INNER • INTERSECT • INTO • IS</literal></simpara>
+
+    <simpara><literal>JOIN</literal></simpara>
+
+    <simpara><literal>LEADING • LEFT • LIKE</literal></simpara>
+
+    <simpara><literal>MAX • MIN</literal></simpara>
+
+    <simpara><literal>NATURAL • NOT • NULLIF</literal></simpara>
+
+    <simpara><literal>ON • OR • ORDER • OUTER</literal></simpara>
+
+    <simpara><literal>PRIMARY</literal></simpara>
+
+    <simpara><literal>REFERENCES • RIGHT • ROLLUP</literal></simpara>
+
+    <simpara><literal>SELECT • SET • SOME • STDDEV_POP • STDDEV_SAMP •
+    SUM</literal></simpara>
+
+    <simpara><literal>TABLE • THEN • TO • TRAILING •
+    TRIGGER</literal></simpara>
+
+    <simpara><literal>UNION • UNIQUE • USING</literal></simpara>
+
+    <simpara><literal>VALUES • VAR_POP • VAR_SAMP</literal></simpara>
+
+    <simpara><literal>WHEN • WHERE • WITH</literal></simpara>
+  </section>
+
+  <section xml:id="lta_function_keywords">
+    <title>Special Function Keywords</title>
+
+    <para>HyperSQL supports SQL Standard functions that are called without
+    parentheses. These functions include <literal>CURRENT_DATE</literal>,
+    <literal>LOCALTIMESTAMP</literal>, <literal>TIMEZONE_HOUR</literal>,
+    <literal>USER</literal>, etc. When the default <literal>SET DATABASE SQL
+    NAMES FALSE</literal> mode is used, keywords that are names of SQL
+    functions can be used as column names without double quotes in CREATE
+    TABLE statements . But when the identifier is a column name and is
+    referenced in SELECT or other statements, the keywords must be double
+    quoted. Otherwise the result of the SQL function is returned instead of
+    the column value.</para>
+
+    <para>HyperSQL also supports non-standard functions
+    <literal>SYSTIMESTAMP</literal>, <literal>CURDATE</literal>,
+    <literal>CURTIME</literal>, <literal>TODAY</literal>,
+    <literal>SYSDATE</literal> and <literal>NOW</literal> which can be called
+    with or without parentheses ( e.g. <literal>NOW()</literal> or
+    <literal>NOW</literal> ). These names can be used as column names, but the
+    names must be double quoted in SELECT and other statements.</para>
+  </section>
+</appendix>
