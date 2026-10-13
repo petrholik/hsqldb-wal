@@ -484,12 +484,15 @@ public class DataFileCache {
 
     private void openShadowFile() {
 
+        // the files timestamp identifies the checkpoint, it is set from the
+        // .script file before the .data file is opened
         shadowFile = new RAShadowFile(
             database.logger,
             dataFile,
             backupFileName,
             fileFreePosition,
-            1 << 14);
+            1 << 14,
+            database.logger.getFilesTimestamp());
     }
 
     /**
@@ -536,7 +539,8 @@ public class DataFileCache {
                 RAShadowFile.restoreFile(
                     database,
                     backupFileName,
-                    dataFileName);
+                    dataFileName,
+                    database.logger.getFilesTimestamp());
                 deleteBackupFile();
 
                 return true;
@@ -545,6 +549,12 @@ public class DataFileCache {
             // this is an anomaly where no backup exists but .data file
             // modified flag has been set
             return false;
+        } catch (HsqlException e) {
+            database.logger.logSevereEvent(
+                "DataFileCache.restoreBackupIncremental",
+                e);
+
+            throw e;
         } catch (Throwable e) {
             database.logger.logSevereEvent(
                 "DataFileCache.restoreBackupIncremental",
