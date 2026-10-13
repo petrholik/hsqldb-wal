@@ -40,6 +40,11 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 
+import java.nio.channels.FileChannel;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
+
 import java.util.Random;
 
 import org.hsqldb.lib.java.JavaSystem;
@@ -261,6 +266,10 @@ public class FileUtil implements FileAccess {
 
         File file = new File(oldname);
 
+        if (file.exists() && moveAtomic(file, new File(newname))) {
+            return true;
+        }
+
         delete(newname);
 
         boolean renamed = file.renameTo(new File(newname));
@@ -276,6 +285,53 @@ public class FileUtil implements FileAccess {
         }
 
         return file.renameTo(new File(newname));
+    }
+
+    /**
+     * Replaces the target with the source file in one atomic step, so that
+     * after a crash the target exists with either its old or its new
+     * contents, then syncs the directory so that the rename is durable.
+     * Returns false if the platform or the file system does not support it.
+     */
+    private static boolean moveAtomic(File source, File target) {
+
+        try {
+            Files.move(
+                source.toPath(),
+                target.toPath(),
+                StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException | UnsupportedOperationException | LinkageError e) {
+            return false;
+        }
+
+        syncDirectory(target.getAbsoluteFile().getParentFile());
+
+        return true;
+    }
+
+    /**
+     * Syncs a directory to the storage device, which makes the creation,
+     * deletion and renaming of files in it durable on POSIX systems.
+     * Directories cannot be synced on Windows, where NTFS logs these
+     * changes, and the call does nothing.
+     *
+     * @param dir the directory
+     */
+    public static void syncDirectory(File dir) {
+
+        if (dir == null) {
+            return;
+        }
+
+        try (FileChannel channel = FileChannel.open(
+                dir.toPath(),
+                StandardOpenOption.READ)) {
+            channel.force(true);
+        } catch (IOException | UnsupportedOperationException | LinkageError e) {
+
+            // not supported on this platform
+        }
     }
 
     /**

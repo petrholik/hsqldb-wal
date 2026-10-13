@@ -3297,7 +3297,7 @@
             <row>
               <entry><property>hsqldb.write_delay</property></entry>
 
-              <entry><literal>true</literal></entry>
+              <entry><literal>false</literal></entry>
 
               <entry>write delay performing <literal>fsync</literal> of log
               file entries</entry>
@@ -3307,7 +3307,10 @@
               <entry nameend="c3" namest="c1"><para>If the property is true,
               the default WRITE DELAY property of the database is used, which
               is 500 milliseconds. If the property is false, the WRITE DELAY
-              is set to 0 seconds. The log is written to file regardless of
+              is set to 0 seconds and each commit is synced to disk before it
+              returns. When the property is not set, the WRITE DELAY is 0
+              unless <property>hsqldb.write_delay_millis</property> is set.
+              The log is written to file regardless of
               this property. The property controls the
               <literal>fsync</literal> that forces the written log to be
               persisted to disk. The SQL command for this property allows more
@@ -3348,8 +3351,9 @@
             </row>
 
             <row>
-              <entry nameend="c3" namest="c1"><para>If the property is used,
-              the WRITE DELAY property of the database is set the given value
+              <entry nameend="c3" namest="c1"><para>If the property is used
+              and <property>hsqldb.write_delay</property> is not false, the
+              WRITE DELAY property of the database is set the given value
               in milliseconds. The property controls the
               <literal>fsync</literal> that forces the written log to be
               persisted to disk. The SQL command for this property allows the

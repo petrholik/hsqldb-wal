@@ -110,6 +110,9 @@ public class Session implements SessionInterface {
     volatile boolean               abortAction;
     volatile boolean               abortTransaction;
     volatile boolean               redoAction;
+
+    /** set when the last commit could not be written to the log */
+    HsqlException                  commitLogFailure;
     HsqlArrayList<RowAction>       rowActionList;
     volatile boolean               tempUnlocked;
     public OrderedHashSet<Session> waitedSessions;
@@ -622,6 +625,18 @@ public class Session implements SessionInterface {
         }
 
         endTransaction(true, chain);
+
+        if (commitLogFailure != null) {
+            HsqlException e = commitLogFailure;
+
+            commitLogFailure = null;
+
+            // the changes are committed in memory but may not be durable
+            throw Error.error(
+                e,
+                ErrorCode.FILE_IO_ERROR,
+                "commit not written to the log, restart the database");
+        }
 
         if (database != null
                 && !sessionUser.isSystem()
@@ -1525,22 +1540,14 @@ public class Session implements SessionInterface {
                         commit(false);
                     }
                 } catch (Exception e) {
-                    sessionContext.currentStatement = null;
-                    sessionContext.invalidStatement = false;
-
-                    return Result.newErrorResult(
-                        Error.error(ErrorCode.X_40001, e));
+                    return autoCommitErrorResult(e);
                 }
             } else if (sessionContext.autoCommitRows > 0) {
                 if (rowActionList.size() > sessionContext.autoCommitRows) {
                     try {
                         commit(false);
                     } catch (Exception e) {
-                        sessionContext.currentStatement = null;
-                        sessionContext.invalidStatement = false;
-
-                        return Result.newErrorResult(
-                            Error.error(ErrorCode.X_40001, e));
+                        return autoCommitErrorResult(e);
                     }
                 }
             }
@@ -1550,6 +1557,25 @@ public class Session implements SessionInterface {
         sessionContext.invalidStatement = false;
 
         return r;
+    }
+
+    /**
+     * Error result for a failed autocommit. A commit that was not written
+     * to the log reports the I/O error, other failures a serialization
+     * failure.
+     */
+    private Result autoCommitErrorResult(Exception e) {
+
+        sessionContext.currentStatement = null;
+        sessionContext.invalidStatement = false;
+
+        if (e instanceof HsqlException
+                && ((HsqlException) e).getErrorCode()
+                   == -ErrorCode.FILE_IO_ERROR) {
+            return Result.newErrorResult(e);
+        }
+
+        return Result.newErrorResult(Error.error(ErrorCode.X_40001, e));
     }
 
     private Result handleAbortTransaction() {

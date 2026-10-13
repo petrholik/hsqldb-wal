@@ -527,43 +527,51 @@ public class Log {
 
     /**
      * Various writeXXX() methods are used for logging statements.
-     * INSERT, DELETE and SEQUENCE statements do not check log size
+     * INSERT, DELETE and SEQUENCE statements do not check log size.<p>
+     *
+     * Each method first marks the files as modified, see setModified().
      */
     void writeOtherStatement(Session session, String s) {
 
+        setModified();
         dbLogWriter.writeOtherStatement(session, s);
 
         if (maxLogSize > 0 && dbLogWriter.size() > maxLogSize) {
             database.logger.setCheckpointRequired();
         }
-
-        setModified();
     }
 
     void writeInsertStatement(Session session, Row row, Table t) {
+        setModified();
         dbLogWriter.writeInsertStatement(session, row, t);
     }
 
     void writeDeleteStatement(Session session, Table t, Object[] row) {
+        setModified();
         dbLogWriter.writeDeleteStatement(session, t, row);
     }
 
     void writeSequenceStatement(Session session, NumberSequence s) {
-        dbLogWriter.writeSequenceStatement(session, s);
         setModified();
+        dbLogWriter.writeSequenceStatement(session, s);
     }
 
     void writeCommitStatement(Session session) {
 
+        setModified();
         dbLogWriter.writeCommitStatement(session);
 
         if (maxLogSize > 0 && dbLogWriter.size() > maxLogSize) {
             database.logger.setCheckpointRequired();
         }
-
-        setModified();
     }
 
+    /**
+     * Saves the modified state to the .properties file before the first
+     * write to the .log after opening the log. A database opened with the
+     * not modified state deletes the .log without replaying it, so the
+     * state must be durable before anything in the .log can be.
+     */
     private void setModified() {
 
         if (!isModified) {

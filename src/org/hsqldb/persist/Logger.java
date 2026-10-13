@@ -56,6 +56,7 @@ import org.hsqldb.TransactionManagerMV2PL;
 import org.hsqldb.TransactionManagerMVCC;
 import org.hsqldb.error.Error;
 import org.hsqldb.error.ErrorCode;
+import org.hsqldb.error.HsqlException;
 import org.hsqldb.index.Index;
 import org.hsqldb.index.IndexAVL;
 import org.hsqldb.index.IndexAVLMemory;
@@ -136,7 +137,14 @@ public class Logger implements EventLogInterface {
 
     //
     Log               log;
-    private LockFile  lockFile;
+
+    /**
+     * The first error writing or syncing the log. Changes committed after
+     * the error may not be durable, so their commits report this error and
+     * nothing more is written to the log until the database is reopened.
+     */
+    private volatile HsqlException logFailure;
+    private LockFile               lockFile;
     private Crypto    crypto;
     boolean           cryptLobs;
     public FileAccess fileAccess;
@@ -204,6 +212,7 @@ public class Logger implements EventLogInterface {
         boolean hasFileProps = false;
         boolean hasScript    = false;
 
+        logFailure = null;
         fileAccess = FileUtil.getFileAccess(database.isFilesInJar());
         propIsFileDatabase          = database.getType().isFileBased();
         database.databaseProperties = new HsqlDatabaseProperties(database);
@@ -628,8 +637,20 @@ public class Logger implements EventLogInterface {
         propWriteDelay = database.databaseProperties.getIntegerProperty(
             HsqlDatabaseProperties.hsqldb_write_delay_millis);
 
-        if (!database.databaseProperties.isPropertyTrue(
-                HsqlDatabaseProperties.hsqldb_write_delay)) {
+        // by default each commit is synced; a delay is used when
+        // hsqldb.write_delay is true, or when only the delay is set
+        boolean delayed;
+
+        if (database.databaseProperties.getProperty(
+                HsqlDatabaseProperties.hsqldb_write_delay) == null) {
+            delayed = database.databaseProperties.getProperty(
+                HsqlDatabaseProperties.hsqldb_write_delay_millis) != null;
+        } else {
+            delayed = database.databaseProperties.isPropertyTrue(
+                HsqlDatabaseProperties.hsqldb_write_delay);
+        }
+
+        if (!delayed) {
             propWriteDelay = 0;
         }
 
@@ -678,7 +699,9 @@ public class Logger implements EventLogInterface {
             return true;
         }
 
-        log.synchLog();
+        // a failed sync is recorded and the close continues, a normal close
+        // then writes the whole database to a new .script file
+        synchLogRecordFailure();
         database.lobManager.synch();
 
         try {
@@ -969,53 +992,87 @@ public class Logger implements EventLogInterface {
     public synchronized void writeOtherStatement(
             Session session,
             String statement) {
+
         if (loggingEnabled) {
-            log.writeOtherStatement(session, statement);
+            checkLogFailure();
+
+            try {
+                log.writeOtherStatement(session, statement);
+            } catch (HsqlException e) {
+                setLogFailure(e);
+
+                throw e;
+            }
         }
     }
 
     /**
-     * Used exclusively by PersistentStore objects
+     * Used exclusively by PersistentStore objects. An error is recorded,
+     * the commit reports it after the transaction has ended.
      */
     public synchronized void writeInsertStatement(
             Session session,
             Row row,
             Table table) {
-        if (loggingEnabled) {
-            log.writeInsertStatement(session, row, table);
+
+        if (loggingEnabled && logFailure == null) {
+            try {
+                log.writeInsertStatement(session, row, table);
+            } catch (HsqlException e) {
+                setLogFailure(e);
+            }
         }
     }
 
     /**
-     * Used exclusively by PersistentStore objects
+     * Used exclusively by PersistentStore objects. An error is recorded,
+     * the commit reports it after the transaction has ended.
      */
     public synchronized void writeDeleteStatement(
             Session session,
             Table t,
             Object[] row) {
-        if (loggingEnabled) {
-            log.writeDeleteStatement(session, t, row);
+
+        if (loggingEnabled && logFailure == null) {
+            try {
+                log.writeDeleteStatement(session, t, row);
+            } catch (HsqlException e) {
+                setLogFailure(e);
+            }
         }
     }
 
     /**
-     * Used at transaction commit
+     * Used at transaction commit. An error is recorded, the commit reports
+     * it after the transaction has ended.
      */
     public synchronized void writeSequenceStatement(
             Session session,
             NumberSequence s) {
-        if (loggingEnabled) {
-            log.writeSequenceStatement(session, s);
+
+        if (loggingEnabled && logFailure == null) {
+            try {
+                log.writeSequenceStatement(session, s);
+            } catch (HsqlException e) {
+                setLogFailure(e);
+            }
         }
     }
 
     /**
-     * Used at transaction commit
+     * Used at transaction commit. An error is recorded, the commit reports
+     * it after the transaction has ended.
      */
     public synchronized void writeCommitStatement(Session session) {
 
         if (loggingEnabled) {
-            log.writeCommitStatement(session);
+            if (logFailure == null) {
+                try {
+                    log.writeCommitStatement(session);
+                } catch (HsqlException e) {
+                    setLogFailure(e);
+                }
+            }
         } else {
             if (maxLogSize > 0
                     && database.lobManager.getUsageChanged() > maxLogSize) {
@@ -1024,9 +1081,50 @@ public class Logger implements EventLogInterface {
         }
     }
 
+    /**
+     * Syncs the log. An error is recorded and reported by later commits.
+     */
     public synchronized void synchLog() {
         if (loggingEnabled) {
+            synchLogRecordFailure();
+        }
+    }
+
+    private void synchLogRecordFailure() {
+
+        try {
             log.synchLog();
+        } catch (HsqlException e) {
+            setLogFailure(e);
+        }
+    }
+
+    /**
+     * Returns the first error writing or syncing the log since the database
+     * was opened, or null.
+     */
+    public HsqlException getLogFailure() {
+        return logFailure;
+    }
+
+    private void checkLogFailure() {
+
+        if (logFailure != null) {
+            throw Error.error(
+                logFailure,
+                ErrorCode.FILE_IO_ERROR,
+                "log write failed earlier, restart the database");
+        }
+    }
+
+    private void setLogFailure(HsqlException e) {
+
+        if (logFailure == null) {
+            logFailure = e;
+
+            logSevereEvent(
+                "log write failed, later commits are not durable until the database is restarted",
+                e);
         }
     }
 

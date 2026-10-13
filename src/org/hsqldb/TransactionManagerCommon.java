@@ -311,6 +311,11 @@ class TransactionManagerCommon {
         } catch (HsqlException e) {
             database.logger.logWarningEvent("data commit logging failed", e);
         }
+
+        // reported by Session.commit() once the transaction has ended
+        if (writeCommit) {
+            session.commitLogFailure = database.logger.getLogFailure();
+        }
     }
 
     final void finaliseRows(

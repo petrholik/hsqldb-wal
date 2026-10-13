@@ -317,6 +317,8 @@ public class ScriptWriterText extends ScriptWriterBase {
             return;
         }
 
+        checkFailure();
+
         synchronized (fileStreamOut) {
             try {
                 fileStreamOut.write(rowOut.getBuffer(), 0, rowOut.size());
@@ -325,7 +327,7 @@ public class ScriptWriterText extends ScriptWriterBase {
 
                 lineCount++;
             } catch (IOException io) {
-                throw Error.error(ErrorCode.FILE_IO_ERROR, outFile);
+                throw setFailure(io);
             }
         }
     }

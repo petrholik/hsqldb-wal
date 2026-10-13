@@ -407,7 +407,7 @@ public class HsqlDatabaseProperties extends HsqlProperties {
         dbMeta.put(hsqldb_full_log_replay,
                    newMeta(hsqldb_full_log_replay, DB_PROP, false));
         dbMeta.put(hsqldb_write_delay,
-                   newMeta(hsqldb_write_delay, DB_PROP, true));
+                   newMeta(hsqldb_write_delay, DB_PROP, false));
         dbMeta.put(hsqldb_large_data,
                    newMeta(hsqldb_large_data, DB_PROP, false));
         dbMeta.put(hsqldb_fair_locks,

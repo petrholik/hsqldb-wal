@@ -462,11 +462,10 @@
     application is closed. This ensures a quick start next time you connect to
     the database.</para>
 
-    <para>An alternative option is to use
-    <property>hsqldb.write_delay=false</property> connection property, but
-    this is slightly slower than the other option and should be used in
-    situations where the test application does not close the connections. This
-    option uses fsync after each commit. Even if the test process is aborted
+    <para>The default <property>hsqldb.write_delay=false</property> setting
+    is slightly slower than the other option but also covers situations where
+    the test application does not close the connections. This setting uses
+    fsync after each commit. Even if the test process is aborted
     without shutting down the connections, all committed data is saved. It has
     been reported that some data access frameworks do not close all their
     connection to the database after the tests. In such situations, you need
@@ -510,12 +509,12 @@
       <title>Embedded Databases in Desktop Applications</title>
 
       <para>In this usage, the amount of data change is often limited and
-      there is often a requirement to persist the data immediately. The
-      default write delay of 0.5 second is fine for many applications. You can
-      also use the property <property>hsqldb.write_delay_millis=100</property>
-      to reduce it to 0.1 second, or the property
-      <property>hsqldb.write_delay=false</property> to force a disk fsync
-      after each commit. Before the application is closed, you should perform
+      there is often a requirement to persist the data immediately. By
+      default a disk fsync is performed after each commit, so a commit is
+      not lost when the application or the computer stops. If a commit may be
+      lost, you can use the property
+      <property>hsqldb.write_delay_millis=100</property> to sync at most every
+      0.1 second instead. Before the application is closed, you should perform
       the SHUTDOWN command to ensure the database is opened instantly when it
       is next opened. Note you don't need to use SHUTDOWN COMPACT as
       routine.</para>
@@ -527,12 +526,12 @@
       <para>This usage involves a server application, such as a web
       application, connecting to an embedded HyperSQL instance. In this usage,
       the database is often accessed heavily, therefore performance and
-      latency is a consideration. If the database is updated heavily, the
-      default value of the WRITE DELAY property (0.5 sec) is often enough, as
-      it is assumed the server or the application does not go down frequently.
-      If it is necessary, you can reduce the WRITE DELAY to a small value (20
-      ms) without impacting the update speed. If you reduce WRITE DELAY to
-      zero, performance drops to the speed of disk file sync operation.</para>
+      latency is a consideration. The default WRITE DELAY is zero, which
+      syncs the log after each commit, and the commit speed is limited by the
+      speed of the disk file sync operation. If the database is updated
+      heavily and the commits of the last fraction of a second may be lost
+      when the server goes down, you can set the WRITE DELAY to a small value
+      (20 ms) or to 0.5 sec with <property>hsqldb.write_delay=true</property>.</para>
 
       <para>Alternatively, a server application can use an all-in-memory
       database instance for fast access, while sending the data changes to a

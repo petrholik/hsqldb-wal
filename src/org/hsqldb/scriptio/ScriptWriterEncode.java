@@ -145,6 +145,8 @@ public class ScriptWriterEncode extends ScriptWriterText {
 
     void writeRowOutToFile() {
 
+        checkFailure();
+
         synchronized (fileStreamOut) {
             try {
                 if (byteOut == null) {
@@ -176,7 +178,7 @@ public class ScriptWriterEncode extends ScriptWriterText {
 
                 lineCount++;
             } catch (IOException io) {
-                throw Error.error(ErrorCode.FILE_IO_ERROR, io);
+                throw setFailure(io);
             }
         }
     }

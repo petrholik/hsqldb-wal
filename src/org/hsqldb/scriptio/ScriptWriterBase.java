@@ -116,6 +116,13 @@ public abstract class ScriptWriterBase implements Runnable {
     long             lineCount;
     volatile boolean needsSync;
     private int      syncCount;
+
+    /**
+     * The first error writing or syncing the file. After such an error the
+     * contents of the file after the last successful sync are unknown, so
+     * all later writes and syncs fail.
+     */
+    private volatile HsqlException failure;
     static final int INSERT             = 0;
     static final int INSERT_WITH_SCHEMA = 1;
 
@@ -210,11 +217,17 @@ public abstract class ScriptWriterBase implements Runnable {
         }
     }
 
+    /**
+     * Writes the buffered data to the file and syncs it to the storage
+     * device. Throws if this or an earlier write or sync failed.
+     */
     public void forceSync() {
 
         if (isClosed) {
             return;
         }
+
+        checkFailure();
 
         needsSync = false;
 
@@ -231,13 +244,51 @@ public abstract class ScriptWriterBase implements Runnable {
                     + new java.sql.Timestamp(System.currentTimeMillis()));
 */
             } catch (IOException e) {
-                database.logger.logWarningEvent(
-                    "ScriptWriter synch error: ",
+                database.logger.logSevereEvent(
+                    "ScriptWriter sync error: " + outFile,
                     e);
+
+                throw setFailure(e);
             }
         }
     }
 
+    /**
+     * Returns the first error writing or syncing the file, or null.
+     */
+    public HsqlException getFailure() {
+        return failure;
+    }
+
+    /**
+     * Throws if an earlier write or sync of the file failed.
+     */
+    protected void checkFailure() {
+
+        if (failure != null) {
+            throw Error.error(failure, ErrorCode.FILE_IO_ERROR, outFile);
+        }
+    }
+
+    /**
+     * Records the first write or sync error and returns the exception to
+     * throw.
+     */
+    protected HsqlException setFailure(IOException e) {
+
+        HsqlException ex = Error.error(e, ErrorCode.FILE_IO_ERROR, outFile);
+
+        if (failure == null) {
+            failure = ex;
+        }
+
+        return ex;
+    }
+
+    /**
+     * Closes the file. When an earlier write or sync failed, the file is
+     * closed without a final sync.
+     */
     public void close() {
 
         stop();
@@ -248,12 +299,17 @@ public abstract class ScriptWriterBase implements Runnable {
 
         try {
             synchronized (fileStreamOut) {
-                finishStream();
-                forceSync();
-                fileStreamOut.close();
+                try {
+                    if (failure == null) {
+                        finishStream();
+                        forceSync();
+                    }
+                } finally {
+                    outDescriptor = null;
+                    isClosed      = true;
 
-                outDescriptor = null;
-                isClosed      = true;
+                    fileStreamOut.close();
+                }
             }
         } catch (IOException e) {
             throw Error.error(ErrorCode.FILE_IO_ERROR, e);
