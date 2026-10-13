@@ -58,6 +58,13 @@ import org.hsqldb.types.Type;
  */
 public class StatementSchema extends Statement {
 
+    /**
+     * Result of a GRANT that granted nothing. It is not logged, as the log
+     * is replayed as the system user, which would grant the rights.
+     */
+    private static final Result grantedNothingResult =
+        Result.newUpdateCountResult(0);
+
     int      order;
     Object[] arguments = ValuePool.emptyObjectArray;
     boolean  isSchemaDefinition;
@@ -297,7 +304,7 @@ public class StatementSchema extends Statement {
                     SqlInvariants.INFORMATION_SCHEMA_HSQLNAME;
             }
 
-            if (isLogged) {
+            if (isLogged && result != grantedNothingResult) {
                 session.database.logger.writeOtherStatement(session, sql);
             }
         } catch (Throwable e) {
@@ -1176,13 +1183,17 @@ public class StatementSchema extends Statement {
                     }
 
                     if (grant) {
-                        gm.grant(
+                        boolean granted = gm.grant(
                             session,
                             granteeList,
                             schemaObject,
                             right,
                             grantor,
                             isGrantOption);
+
+                        if (!granted) {
+                            return grantedNothingResult;
+                        }
                     } else {
                         gm.revoke(
                             granteeList,

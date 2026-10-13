@@ -97,6 +97,8 @@ public class User extends Grantee {
 
     public void setPassword(String password, boolean isDigest) {
 
+        checkNotSystem();
+
         if (!isDigest) {
             password = granteeManager.digest(password);
         }
@@ -141,9 +143,26 @@ public class User extends Grantee {
      *                   which means use the DB default session schema.
      */
     public void setInitialSchema(HsqlName schema) {
+
+        checkNotSystem();
+
         initialSchema = schema;
     }
 
+    /**
+     * The system user is shared by all databases in the JVM and its
+     * settings must not change.
+     */
+    private void checkNotSystem() {
+        if (isSystem) {
+            throw Error.runtimeError(ErrorCode.U_S0500, "User");
+        }
+    }
+
+    /**
+     * Returns the DDL string for the initial schema, with DEFAULT when
+     * the user has no initial schema.
+     */
     public String getInitialSchemaSQL() {
 
         StringBuilder sb = new StringBuilder(64);
@@ -160,7 +179,9 @@ public class User extends Grantee {
           .append(' ')
           .append(Tokens.T_SCHEMA)
           .append(' ')
-          .append(initialSchema.getStatementName());
+          .append(initialSchema == null
+                  ? Tokens.T_DEFAULT
+                  : initialSchema.getStatementName());
 
         return sb.toString();
     }

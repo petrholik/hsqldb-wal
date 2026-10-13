@@ -1,8 +1,4 @@
-cached-locks roundtrip TestSelfPersSchemD.txt
 cached-locks script TestSelfCreate.txt
-cached-mvcc roundtrip TestSelfPersSchemD.txt
 cached-mvcc script TestSelfCreate.txt
-memory-locks roundtrip TestSelfPersSchemD.txt
 memory-locks script TestSelfCreate.txt
-memory-mvcc roundtrip TestSelfPersSchemD.txt
 memory-mvcc script TestSelfCreate.txt

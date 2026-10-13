@@ -264,13 +264,78 @@ public class StatementCommand extends Statement {
 
         try {
             if (isLogged) {
-                session.database.logger.writeOtherStatement(session, sql);
+                String logSQL = getLogSQL(session);
+
+                if (logSQL != null) {
+                    session.database.logger.writeOtherStatement(
+                        session,
+                        logSQL);
+                }
             }
         } catch (Throwable e) {
             return Result.newErrorResult(e, getSQL());
         }
 
         return result;
+    }
+
+    /**
+     * Returns the SQL to write to the log, or null if nothing is logged.<p>
+     *
+     * The log is replayed as the system user, so SET INITIAL SCHEMA and
+     * SET PASSWORD without a user name are logged as ALTER USER statements
+     * with the name of the session user. External users are not persisted,
+     * so changes to them are not logged.
+     */
+    private String getLogSQL(Session session) {
+
+        switch (type) {
+
+            case StatementTypes.SET_USER_LOCAL :
+            case StatementTypes.SET_USER_INITIAL_SCHEMA :
+            case StatementTypes.SET_USER_PASSWORD : {
+                User user = (User) arguments[0];
+
+                if (user != null) {
+                    return user.isExternalOnly
+                           ? null
+                           : sql;
+                }
+
+                user = session.getUser();
+
+                if (user.isSystem() || user.isExternalOnly) {
+                    return null;
+                }
+
+                if (type == StatementTypes.SET_USER_INITIAL_SCHEMA) {
+                    return user.getInitialSchemaSQL();
+                }
+
+                return user.getSetUserPasswordDigestSQL(
+                    user.getPasswordDigest(),
+                    true);
+            }
+
+            default :
+                return sql;
+        }
+    }
+
+    /**
+     * Skips SET INITIAL SCHEMA or SET PASSWORD without a user name executed
+     * as the system user. Older versions logged these statements without
+     * the name of the session user and the log is replayed as the system
+     * user. The original user is unknown and the system user is shared by
+     * all databases in the JVM, so it must not change.
+     */
+    private Result skipForSystemUser(Session session, String statement) {
+
+        session.database.logger.logWarningEvent(
+            statement + " without user name ignored for the system user",
+            null);
+
+        return Result.updateZeroResult;
     }
 
     Result getResult(Session session) {
@@ -1558,6 +1623,12 @@ public class StatementCommand extends Statement {
 
                     if (user == null) {
                         user = session.getUser();
+
+                        if (user.isSystem()) {
+                            return skipForSystemUser(
+                                session,
+                                "SET INITIAL SCHEMA");
+                        }
                     } else {
                         session.checkAdmin();
                         session.checkDDLWrite();
@@ -1594,6 +1665,8 @@ public class StatementCommand extends Statement {
 
                     if (!self) {
                         session.checkAdmin();
+                    } else if (user.isSystem()) {
+                        return skipForSystemUser(session, "SET PASSWORD");
                     }
 
                     session.checkDDLWrite();

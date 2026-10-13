@@ -82,12 +82,14 @@ public class GranteeManager {
             SqlInvariants.SYSTEM_AUTHORIZATION_NAME,
             SchemaObject.GRANTEE);
 
-        systemAuthorisation          = new User(name, null);
-        systemAuthorisation.isSystem = true;
+        systemAuthorisation = new User(name, null);
 
         systemAuthorisation.setAdminDirect();
         systemAuthorisation.setInitialSchema(
             SqlInvariants.SYSTEM_SCHEMA_HSQLNAME);
+
+        // set last, User refuses to change the settings of the system user
+        systemAuthorisation.isSystem = true;
 
         SqlInvariants.INFORMATION_SCHEMA_HSQLNAME.owner = systemAuthorisation;
         SqlInvariants.SESSION_SCHEMA_HSQLNAME.owner     = systemAuthorisation;
@@ -231,8 +233,11 @@ public class GranteeManager {
     /**
      * Grants the rights represented by the Right object on dbObject to
      * the Grantee objects in granteeList.
+     *
+     * @return false if the grantor cannot grant the rights and nothing
+     *   was granted (a warning is added to the session)
      */
-    public void grant(
+    public boolean grant(
             Session session,
             OrderedHashSet<String> granteeList,
             SchemaObject dbObject,
@@ -252,7 +257,7 @@ public class GranteeManager {
                 grantor,
                 withGrantOption);
 
-            return;
+            return true;
         }
 
         HsqlName name = dbObject.getName();
@@ -272,7 +277,7 @@ public class GranteeManager {
                 Error.error(ErrorCode.W_01007,
                             grantor.getName().getNameString()));
 
-            return;
+            return false;
         }
 
         if (grantor.isAdmin()) {
@@ -298,6 +303,8 @@ public class GranteeManager {
                 updateAllRights(grantee);
             }
         }
+
+        return true;
     }
 
     public void grant(
