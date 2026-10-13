@@ -1,0 +1,3 @@
+org.hsqldb.test.TestCollation#testVerifyAvailability
+org.hsqldb.test.TestSql#testBinaryFunction
+org.hsqldb.test.TestStoredProcedure#testTwo

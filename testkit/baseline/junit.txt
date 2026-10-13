@@ -1,0 +1,63 @@
+org.hsqldb.auth.AuthBeanMultiplexerTest#testFunctions
+org.hsqldb.auth.AuthFunctionTest#testLocalOnlyAccess
+org.hsqldb.auth.AuthFunctionTest#testLocalUserAccountLocalRemote0Roles
+org.hsqldb.auth.AuthFunctionTest#testLocalUserAccountLocalRemoteRoles
+org.hsqldb.auth.AuthFunctionTest#testLocalUserAccountLocalRoles
+org.hsqldb.auth.AuthFunctionTest#testNoPullSchema
+org.hsqldb.auth.AuthFunctionTest#testPullSchema
+org.hsqldb.auth.AuthFunctionTest#testRemoteAccountRemoteRoles
+org.hsqldb.auth.AuthFunctionTest#testVirtualAccount
+org.hsqldb.auth.JaasAuthBeanTest#testViaCredentials
+org.hsqldb.auth.JaasAuthBeanTest#testViaCredentials
+org.hsqldb.auth.JaasAuthBeanTest#testViaPrincipals
+org.hsqldb.auth.JaasAuthBeanTest#testViaPrincipals
+org.hsqldb.jdbc.JDBCClobClientTest#testPosition
+org.hsqldb.jdbc.JDBCClobClientTest#testPostionInResource
+org.hsqldb.jdbc.JDBCConnectionCreateStatementTest#testCreateStatement_java.sql.ResultSet.TYPE_SCROLL_SENSITIVE <1005>_java.sql.ResultSet.CONCUR_READ_ONLY <1007>
+org.hsqldb.jdbc.JDBCConnectionCreateStatementTest#testCreateStatement_java.sql.ResultSet.TYPE_SCROLL_SENSITIVE <1005>_java.sql.ResultSet.CONCUR_READ_ONLY <1007>
+org.hsqldb.jdbc.JDBCConnectionCreateStatementTest#testCreateStatement_java.sql.ResultSet.TYPE_SCROLL_SENSITIVE <1005>_java.sql.ResultSet.CONCUR_READ_ONLY <1007>
+org.hsqldb.jdbc.JDBCConnectionCreateStatementTest#testCreateStatement_java.sql.ResultSet.TYPE_SCROLL_SENSITIVE <1005>_java.sql.ResultSet.CONCUR_UPDATABLE <1008>
+org.hsqldb.jdbc.JDBCConnectionCreateStatementTest#testCreateStatement_java.sql.ResultSet.TYPE_SCROLL_SENSITIVE <1005>_java.sql.ResultSet.CONCUR_UPDATABLE <1008>
+org.hsqldb.jdbc.JDBCConnectionCreateStatementTest#testCreateStatement_java.sql.ResultSet.TYPE_SCROLL_SENSITIVE <1005>_java.sql.ResultSet.CONCUR_UPDATABLE <1008>
+org.hsqldb.jdbc.JDBCConnectionPrepareCallTest#prepareCall_java.sql.ResultSet.TYPE_FORWARD_ONLY <1003>_java.sql.ResultSet.CONCUR_UPDATABLE <1008>
+org.hsqldb.jdbc.JDBCConnectionPrepareCallTest#prepareCall_java.sql.ResultSet.TYPE_FORWARD_ONLY <1003>_java.sql.ResultSet.CONCUR_UPDATABLE <1008>
+org.hsqldb.jdbc.JDBCConnectionPrepareCallTest#prepareCall_java.sql.ResultSet.TYPE_FORWARD_ONLY <1003>_java.sql.ResultSet.CONCUR_UPDATABLE <1008>
+org.hsqldb.jdbc.JDBCConnectionPrepareCallTest#prepareCall_java.sql.ResultSet.TYPE_SCROLL_INSENSITIVE <1004>_java.sql.ResultSet.CONCUR_UPDATABLE <1008>
+org.hsqldb.jdbc.JDBCConnectionPrepareCallTest#prepareCall_java.sql.ResultSet.TYPE_SCROLL_INSENSITIVE <1004>_java.sql.ResultSet.CONCUR_UPDATABLE <1008>
+org.hsqldb.jdbc.JDBCConnectionPrepareCallTest#prepareCall_java.sql.ResultSet.TYPE_SCROLL_INSENSITIVE <1004>_java.sql.ResultSet.CONCUR_UPDATABLE <1008>
+org.hsqldb.jdbc.JDBCConnectionPrepareCallTest#prepareCall_java.sql.ResultSet.TYPE_SCROLL_SENSITIVE <1005>_java.sql.ResultSet.CONCUR_READ_ONLY <1007>
+org.hsqldb.jdbc.JDBCConnectionPrepareCallTest#prepareCall_java.sql.ResultSet.TYPE_SCROLL_SENSITIVE <1005>_java.sql.ResultSet.CONCUR_READ_ONLY <1007>
+org.hsqldb.jdbc.JDBCConnectionPrepareCallTest#prepareCall_java.sql.ResultSet.TYPE_SCROLL_SENSITIVE <1005>_java.sql.ResultSet.CONCUR_READ_ONLY <1007>
+org.hsqldb.jdbc.JDBCConnectionPrepareCallTest#prepareCall_java.sql.ResultSet.TYPE_SCROLL_SENSITIVE <1005>_java.sql.ResultSet.CONCUR_UPDATABLE <1008>
+org.hsqldb.jdbc.JDBCConnectionPrepareCallTest#prepareCall_java.sql.ResultSet.TYPE_SCROLL_SENSITIVE <1005>_java.sql.ResultSet.CONCUR_UPDATABLE <1008>
+org.hsqldb.jdbc.JDBCConnectionPrepareCallTest#prepareCall_java.sql.ResultSet.TYPE_SCROLL_SENSITIVE <1005>_java.sql.ResultSet.CONCUR_UPDATABLE <1008>
+org.hsqldb.jdbc.JDBCConnectionPrepareStatementTest#testPrepareStatement_java.sql.ResultSet.TYPE_FORWARD_ONLY <1003>_java.sql.ResultSet.CONCUR_UPDATABLE <1008>
+org.hsqldb.jdbc.JDBCConnectionPrepareStatementTest#testPrepareStatement_java.sql.ResultSet.TYPE_FORWARD_ONLY <1003>_java.sql.ResultSet.CONCUR_UPDATABLE <1008>
+org.hsqldb.jdbc.JDBCConnectionPrepareStatementTest#testPrepareStatement_java.sql.ResultSet.TYPE_FORWARD_ONLY <1003>_java.sql.ResultSet.CONCUR_UPDATABLE <1008>
+org.hsqldb.jdbc.JDBCConnectionPrepareStatementTest#testPrepareStatement_java.sql.ResultSet.TYPE_SCROLL_INSENSITIVE <1004>_java.sql.ResultSet.CONCUR_UPDATABLE <1008>
+org.hsqldb.jdbc.JDBCConnectionPrepareStatementTest#testPrepareStatement_java.sql.ResultSet.TYPE_SCROLL_INSENSITIVE <1004>_java.sql.ResultSet.CONCUR_UPDATABLE <1008>
+org.hsqldb.jdbc.JDBCConnectionPrepareStatementTest#testPrepareStatement_java.sql.ResultSet.TYPE_SCROLL_INSENSITIVE <1004>_java.sql.ResultSet.CONCUR_UPDATABLE <1008>
+org.hsqldb.jdbc.JDBCConnectionPrepareStatementTest#testPrepareStatement_java.sql.ResultSet.TYPE_SCROLL_SENSITIVE <1005>_java.sql.ResultSet.CONCUR_READ_ONLY <1007>
+org.hsqldb.jdbc.JDBCConnectionPrepareStatementTest#testPrepareStatement_java.sql.ResultSet.TYPE_SCROLL_SENSITIVE <1005>_java.sql.ResultSet.CONCUR_READ_ONLY <1007>
+org.hsqldb.jdbc.JDBCConnectionPrepareStatementTest#testPrepareStatement_java.sql.ResultSet.TYPE_SCROLL_SENSITIVE <1005>_java.sql.ResultSet.CONCUR_READ_ONLY <1007>
+org.hsqldb.jdbc.JDBCConnectionPrepareStatementTest#testPrepareStatement_java.sql.ResultSet.TYPE_SCROLL_SENSITIVE <1005>_java.sql.ResultSet.CONCUR_UPDATABLE <1008>
+org.hsqldb.jdbc.JDBCConnectionPrepareStatementTest#testPrepareStatement_java.sql.ResultSet.TYPE_SCROLL_SENSITIVE <1005>_java.sql.ResultSet.CONCUR_UPDATABLE <1008>
+org.hsqldb.jdbc.JDBCConnectionPrepareStatementTest#testPrepareStatement_java.sql.ResultSet.TYPE_SCROLL_SENSITIVE <1005>_java.sql.ResultSet.CONCUR_UPDATABLE <1008>
+org.hsqldb.jdbc.JDBCDatabaseMetaDataTest#testGetDatabaseProductVersion
+org.hsqldb.jdbc.JDBCDatabaseMetaDataTest#testGetDriverVersion
+org.hsqldb.jdbc.JDBCDatabaseMetaDataTest#testGetJDBCMajorVersion
+org.hsqldb.jdbc.JDBCDatabaseMetaDataTest#testGetJDBCMinorVersion
+org.hsqldb.jdbc.JDBCPoolTest#testGetDataSourceName
+org.hsqldb.jdbc.JDBCPoolTest#testGetDatabase
+org.hsqldb.jdbc.JDBCPoolTest#testGetDatabaseName
+org.hsqldb.jdbc.JDBCPoolTest#testGetDescription
+org.hsqldb.jdbc.JDBCPoolTest#testGetReference
+org.hsqldb.jdbc.JDBCPoolTest#testGetURL
+org.hsqldb.jdbc.JDBCPoolTest#testGetUrl
+org.hsqldb.jdbc.JDBCPoolTest#testGetUser
+org.hsqldb.jdbc.JDBCPoolTest#testUnwrap
+org.hsqldb.jdbc.JDBCResultSetTest#testGetType_SCROLL_SENSITIVE
+org.hsqldb.jdbc.JDBCSQLXMLTest#testGetBinaryStream
+org.hsqldb.jdbc.JDBCSQLXMLTest#testGetCharacterStream
+org.hsqldb.jdbc.JDBCSQLXMLTest#testGetString
+org.hsqldb.jdbc.pool.JDBCXAResourceTest#testGetTransactionTimeout

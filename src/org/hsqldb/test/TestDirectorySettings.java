@@ -32,7 +32,8 @@
 package org.hsqldb.test;
 
 public class TestDirectorySettings {
-    public static final String fileBase    = "c://hsql/";
+    public static final String fileBase    =
+        System.getProperty("hsqldb.test.dir", "c://hsql/");
     public static final String fileBaseURL = "jdbc:hsqldb:file:" + fileBase;
 
     public static final String fileBaseUser    = "c://hsql_dbs/";

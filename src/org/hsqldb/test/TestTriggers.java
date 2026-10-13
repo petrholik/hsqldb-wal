@@ -45,7 +45,8 @@ import org.hsqldb.trigger.Trigger;
 public class TestTriggers extends TestBase {
 
     Connection conn;
-    private static String dbPath = "/hsql/testtrig/trigs";
+    private static String dbPath = TestDirectorySettings.fileBase
+                                   + "testtrig/trigs";
 
     public TestTriggers(String testName) {
         super(testName, "jdbc:hsqldb:file:" + dbPath);
