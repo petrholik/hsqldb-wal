@@ -50,6 +50,7 @@ import org.hsqldb.result.Result;
 import org.hsqldb.scriptio.ScriptReaderBase;
 import org.hsqldb.scriptio.ScriptReaderDecode;
 import org.hsqldb.scriptio.ScriptReaderText;
+import org.hsqldb.scriptio.ScriptReaderWal;
 import org.hsqldb.scriptio.StatementLineTypes;
 
 /**
@@ -77,15 +78,29 @@ public class ScriptRunner {
         ScriptReaderBase scr;
 
         try {
-            if (crypto == null) {
-                scr = new ScriptReaderText(database, logFilename, false);
-            } else {
+            if (crypto != null) {
                 scr = new ScriptReaderDecode(
                     database,
                     logFilename,
                     crypto,
                     true);
+            } else if (ScriptReaderWal.isWal(database, logFilename)) {
+                scr = new ScriptReaderWal(database, logFilename, fullReplay);
+            } else {
+
+                // a log written by an older version
+                scr = new ScriptReaderText(database, logFilename, false);
             }
+        } catch (HsqlException e) {
+
+            // a damaged log must not be skipped
+            if (e.getErrorCode() == -ErrorCode.ERROR_IN_LOG_FILE) {
+                throw e;
+            }
+
+            database.logger.logSevereEvent("opening log file", e);
+
+            return;
         } catch (Throwable e) {
 
             // catch out-of-memory errors and terminate

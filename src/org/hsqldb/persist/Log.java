@@ -50,6 +50,7 @@ import org.hsqldb.scriptio.ScriptReaderText;
 import org.hsqldb.scriptio.ScriptWriterBase;
 import org.hsqldb.scriptio.ScriptWriterEncode;
 import org.hsqldb.scriptio.ScriptWriterText;
+import org.hsqldb.scriptio.ScriptWriterWal;
 
 /**
  *  This class is responsible for managing some of the database files.
@@ -682,12 +683,12 @@ public class Log {
 
         try {
             if (crypto == null) {
-                dbLogWriter = new ScriptWriterText(
+
+                // the log follows the checkpoint of the files timestamp
+                dbLogWriter = new ScriptWriterWal(
                     database,
                     logFileName,
-                    false,
-                    false,
-                    false);
+                    database.logger.getFilesTimestamp());
             } else {
                 dbLogWriter = new ScriptWriterEncode(
                     database,

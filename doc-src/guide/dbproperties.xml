@@ -3463,11 +3463,17 @@
               startup. Any other exception stops the processing of the
               <literal>.log</literal> file and by default, continues the
               startup process. If this property is true, the startup process
-              is stopped if any exception occurs. Exceptions are usually
-              caused by incomplete lines of SQL statements near the end of the
-              <literal>.log</literal> file, which were not fully synced to
-              disk when an abnormal shutdown
-              occurred.</para><para><programlisting>This property cannot be set with an SQL statement</programlisting></para></entry>
+              is stopped if any exception occurs.</para><para>Each record of
+              the <literal>.log</literal> file has a CRC. The log ends at the
+              first record that is incomplete or has a wrong CRC: it was not
+              fully synced to disk when an abnormal shutdown occurred, and
+              its transaction was not committed. If complete records follow
+              it, they may also be writes that were not synced, or the file
+              may be damaged. By default this is reported in the event log
+              and the startup continues; if this property is true, the
+              startup process is stopped. A <literal>.log</literal> file
+              written by an older version contains SQL statements and is
+              still processed.</para><para><programlisting>This property cannot be set with an SQL statement</programlisting></para></entry>
             </row>
           </tbody>
         </tgroup>

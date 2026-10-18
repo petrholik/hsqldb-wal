@@ -210,9 +210,10 @@ public class LogReplaySessionUserTest extends TestCase {
     }
 
     /**
-     * A log written before the fix contains SET INITIAL SCHEMA and
-     * SET PASSWORD without the user name. The user is unknown, so the
-     * statements are skipped and the rest of the log is replayed.
+     * A log written before the fix, in the text format of older versions,
+     * contains SET INITIAL SCHEMA and SET PASSWORD without the user name.
+     * The user is unknown, so the statements are skipped and the rest of
+     * the log is replayed.
      */
     public void testLogWithoutUserName() throws Exception {
 
@@ -222,6 +223,9 @@ public class LogReplaySessionUserTest extends TestCase {
             execute(sa, "CREATE TABLE T2(I INT)");
             execute(sa, "SHUTDOWN IMMEDIATELY");
         }
+
+        // replace the log with one in the old text format
+        Files.delete(new File(dir, "test.log").toPath());
 
         String eol = System.lineSeparator();
         String log = "/*C100*/SET SCHEMA PUBLIC" + eol

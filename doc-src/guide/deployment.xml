@@ -244,7 +244,8 @@
       disk for storage of data and any change. This includes: the
       <literal>.script</literal> file which is always present, the
       <literal>.log</literal> file which grows in size and is reset at regular
-      intervals, the <literal>.data</literal> file when CACHED tables are
+      intervals (a binary write-ahead log with a CRC for each record; older
+      versions wrote SQL statements), the <literal>.data</literal> file when CACHED tables are
       used, and the <literal>.lobs</literal> file when CLOB or BLOB data is
       used. The <literal>.backup</literal> file is used for safely by the
       engine to store parts of the <literal>.data</literal> file that are
