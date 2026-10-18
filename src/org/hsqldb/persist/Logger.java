@@ -221,7 +221,9 @@ public class Logger implements EventLogInterface {
         // the default is not written to the .script file
         propCheckpointInterval =
             HsqlDatabaseProperties.checkpointIntervalDefault;
-        fileAccess = FileUtil.getFileAccess(database.isFilesInJar());
+        fileAccess = StorageHook.apply(
+            database,
+            FileUtil.getFileAccess(database.isFilesInJar()));
         propIsFileDatabase          = database.getType().isFileBased();
         database.databaseProperties = new HsqlDatabaseProperties(database);
         propTextAllowFullPath = database.databaseProperties.isPropertyTrue(
@@ -243,11 +245,26 @@ public class Logger implements EventLogInterface {
             boolean exists = hasScript;
 
             if (!exists) {
-                exists = fileAccess.isStreamElement(
-                    database.getPath() + scriptFileExtension
-                    + Logger.newFileExtension);
+                String newScript = database.getPath() + scriptFileExtension
+                                   + Logger.newFileExtension;
 
-                if (exists) {
+                exists = fileAccess.isStreamElement(newScript);
+
+                if (exists && !hasFileProps
+                        && !fileAccess.isStreamElement(
+                            database.getPath() + dataFileExtension)
+                        && !fileAccess.isStreamElement(
+                            database.getPath() + backupFileExtension)) {
+
+                    // the creation of the database did not complete, for
+                    // example due to a power loss, and nothing in it was
+                    // acknowledged; it is created again
+                    Log.deleteFile(fileAccess, newScript);
+                    Log.deleteFile(fileAccess,
+                                   database.getPath() + logFileExtension);
+
+                    exists = false;
+                } else if (exists) {
                     database.databaseProperties.setDBModified(
                         HsqlDatabaseProperties.FILES_MODIFIED_NEW);
                 } else {
@@ -754,6 +771,14 @@ public class Logger implements EventLogInterface {
             database.logger.logSevereEvent("error closing log", e);
 
             result = false;
+
+            // close the files without saving; the next open recovers from
+            // the files as they are
+            try {
+                log.closeImmediately();
+            } catch (Throwable t) {
+                database.logger.logSevereEvent("error closing files", t);
+            }
         }
 
         logInfoEvent("Database closed");
@@ -1145,7 +1170,7 @@ public class Logger implements EventLogInterface {
         }
     }
 
-    private void setLogFailure(HsqlException e) {
+    void setLogFailure(HsqlException e) {
 
         if (logFailure == null) {
             logFailure = e;

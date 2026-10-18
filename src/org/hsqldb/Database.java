@@ -654,7 +654,21 @@ public class Database {
             setState(DATABASE_CLOSING);
         }
 
-        sessionManager.closeAllSessions();
+        try {
+            sessionManager.closeAllSessions();
+        } catch (Throwable t) {
+
+            // the rollback of an open transaction failed, for example after
+            // an I/O error, and the data in memory may be inconsistent; the
+            // files are closed without a checkpoint and the next open
+            // recovers from the log
+            logger.logSevereEvent("closing sessions failed", t);
+
+            he = t instanceof HsqlException
+                 ? (HsqlException) t
+                 : Error.error(ErrorCode.GENERAL_ERROR, t);
+            closemode = CLOSEMODE_IMMEDIATELY;
+        }
 
         if (filesReadOnly) {
             closemode = CLOSEMODE_IMMEDIATELY;

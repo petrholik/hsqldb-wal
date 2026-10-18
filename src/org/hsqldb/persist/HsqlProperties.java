@@ -261,18 +261,19 @@ public class HsqlProperties {
         fa.createParentDirs(fileString);
         fa.removeElement(fileString);
 
-        OutputStream        fos = fa.openOutputStreamElement(fileString);
-        FileAccess.FileSync outDescriptor = fa.getFileSync(fos);
-        String name = HsqlDatabaseProperties.PRODUCT_NAME + " "
-                      + HsqlDatabaseProperties.THIS_FULL_VERSION;
+        OutputStream fos = fa.openOutputStreamElement(fileString);
 
-        stringProps.store(fos, name);
-        fos.flush();
-        outDescriptor.sync();
-        fos.close();
+        try {
+            FileAccess.FileSync outDescriptor = fa.getFileSync(fos);
+            String name = HsqlDatabaseProperties.PRODUCT_NAME + " "
+                          + HsqlDatabaseProperties.THIS_FULL_VERSION;
 
-        outDescriptor = null;
-        fos           = null;
+            stringProps.store(fos, name);
+            fos.flush();
+            outDescriptor.sync();
+        } finally {
+            fos.close();
+        }
     }
 
     /**

@@ -223,10 +223,6 @@ public abstract class ScriptWriterBase implements Runnable {
      */
     public void forceSync() {
 
-        if (isClosed) {
-            return;
-        }
-
         checkFailure();
 
         needsSync = false;
@@ -261,12 +257,17 @@ public abstract class ScriptWriterBase implements Runnable {
     }
 
     /**
-     * Throws if an earlier write or sync of the file failed.
+     * Throws if the file is closed or an earlier write or sync of the file
+     * failed. Writes to a closed file must not be lost silently.
      */
     protected void checkFailure() {
 
         if (failure != null) {
             throw Error.error(failure, ErrorCode.FILE_IO_ERROR, outFile);
+        }
+
+        if (isClosed) {
+            throw Error.error(ErrorCode.FILE_IO_ERROR, outFile + " is closed");
         }
     }
 
@@ -321,6 +322,10 @@ public abstract class ScriptWriterBase implements Runnable {
 
     public long size() {
         return byteCount;
+    }
+
+    public boolean isClosed() {
+        return isClosed;
     }
 
     public void writeAll() {

@@ -70,12 +70,16 @@ public class LobStoreRAFile implements LobStore {
         try {
             boolean readonly = database.isFilesReadOnly();
 
-            file = new RAFileSimple(
-                database.logger,
+            // "rws": each write is synced to the device before it returns
+            file = StorageHook.apply(
+                database,
                 fileName,
-                readonly
-                ? "r"
-                : "rws");
+                new RAFileSimple(
+                    database.logger,
+                    fileName,
+                    readonly
+                    ? "r"
+                    : "rws"));
         } catch (Throwable t) {
             throw Error.error(ErrorCode.DATA_FILE_ERROR, t);
         }

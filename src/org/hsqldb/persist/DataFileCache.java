@@ -162,7 +162,8 @@ public class DataFileCache {
         cache = new Cache(this);
 
         try {
-            dataFile = new RAFileSimple(database.logger, dataFileName, "rw");
+            dataFile = hook(
+                new RAFileSimple(database.logger, dataFileName, "rw"));
         } catch (Throwable t) {
             throw Error.error(ErrorCode.FILE_IO_ERROR, t);
         }
@@ -350,11 +351,12 @@ public class DataFileCache {
                 }
             }
 
-            dataFile = RAFile.newScaledRAFile(
-                database,
-                dataFileName,
-                readonly,
-                fileType);
+            dataFile = hook(
+                RAFile.newScaledRAFile(
+                    database,
+                    dataFileName,
+                    readonly,
+                    fileType));
 
             if (preexists) {
                 dataFile.seek(Positions.LONG_EMPTY_SIZE);
@@ -404,6 +406,8 @@ public class DataFileCache {
             openShadowFile();
             logInfoEvent("dataFileCache open end");
         } catch (HsqlException e) {
+            release();
+
             throw e;
         } catch (Throwable t) {
             logSevereEvent("DataFileCache.open", t);
@@ -415,6 +419,10 @@ public class DataFileCache {
                 ErrorCode.M_DataFileCache_open,
                 new String[]{ t.toString(), dataFileName });
         }
+    }
+
+    private RandomAccessInterface hook(RandomAccessInterface file) {
+        return StorageHook.apply(database, dataFileName, file);
     }
 
     void setSpaceProps(int spaceProps) {
@@ -484,10 +492,16 @@ public class DataFileCache {
 
     private void openShadowFile() {
 
+        // after a failed checkpoint the .data file was not reset, the page
+        // copies of the current checkpoint are still in use
+        if (shadowFile != null) {
+            return;
+        }
+
         // the files timestamp identifies the checkpoint, it is set from the
         // .script file before the .data file is opened
         shadowFile = new RAShadowFile(
-            database.logger,
+            database,
             dataFile,
             backupFileName,
             fileFreePosition,
@@ -576,16 +590,23 @@ public class DataFileCache {
                 return;
             }
 
-            if (shadowFile != null) {
-                shadowFile.close();
+            // the .data file is closed also when closing the shadow fails
+            try {
+                if (shadowFile != null) {
+                    RAShadowFile file = shadowFile;
 
-                shadowFile = null;
+                    shadowFile = null;
+
+                    file.close();
+                }
+            } finally {
+                RandomAccessInterface file = dataFile;
+
+                dataFile = null;
+
+                file.close();
+                logDetailEvent("dataFileCache file closed");
             }
-
-            dataFile.close();
-            logDetailEvent("dataFileCache file closed");
-
-            dataFile = null;
         } catch (Throwable t) {
             logSevereEvent("DataFileCache.release", t);
         } finally {
@@ -606,7 +627,16 @@ public class DataFileCache {
                 return;
             }
 
-            reset();
+            try {
+                reset();
+            } catch (RuntimeException | java.lang.Error e) {
+
+                // close the files without saving
+                release();
+
+                throw e;
+            }
+
             dataFile.close();
             logDetailEvent("dataFileCache file close end");
 

@@ -91,6 +91,13 @@ public class Log {
     /** set by the first write to the .log after opening the log */
     private volatile boolean isModified;
 
+    /**
+     * True when the .data file belongs to the last checkpoint: the .script
+     * file has CACHED tables, or the cache was open at the checkpoint.
+     */
+    private boolean dataFileInCheckpoint;
+    private boolean processingScript;
+
     Log(Database db) {
 
         database     = db;
@@ -351,9 +358,23 @@ public class Log {
             return false;
         }
 
+        // the new .script file is now the checkpoint
+        dataFileInCheckpoint = cache != null;
+
         closeLog();
         deleteLogFile();
-        renameNewScriptFile();
+
+        if (!renameNewScriptFile()) {
+
+            // the next open must still find the .script.new file; nothing
+            // more may be logged, as a change to the modified state would
+            // make the open delete it
+            database.logger.setLogFailure(
+                Error.error(
+                    ErrorCode.FILE_IO_ERROR,
+                    "checkpoint could not rename " + scriptFileName
+                    + Logger.newFileExtension));
+        }
 
         try {
             properties.setDBModified(HsqlDatabaseProperties.FILES_NOT_MODIFIED);
@@ -381,10 +402,16 @@ public class Log {
                 cache.reopen();
             }
 
-            if (dbLogWriter != null) {
+            // after a failed checkpoint the log is still open and in use
+            if (dbLogWriter != null && dbLogWriter.isClosed()) {
                 openLog();
             }
         } catch (Throwable e) {
+
+            // without a log no commit can be made durable
+            database.logger.setLogFailure(
+                Error.error(e, ErrorCode.FILE_IO_ERROR, "checkpoint reopen"));
+
             return false;
         }
 
@@ -436,6 +463,8 @@ public class Log {
             deleteBackupFile();
             renameNewDataFile();
             renameNewScriptFile();
+
+            dataFileInCheckpoint = true;
             database.getProperties()
                     .setDBModified(HsqlDatabaseProperties.FILES_NOT_MODIFIED);
             cache.open(false);
@@ -491,14 +520,32 @@ public class Log {
     }
 
     /**
-     * Responsible for creating the data file cache instance.
+     * Responsible for creating the data file cache instance.<p>
+     *
+     * A .data file that does not belong to the last checkpoint is not
+     * referenced by any table. It may be incomplete, for example after a
+     * power loss while the first CACHED table was created, so it is replaced
+     * with a new file. The cache is kept only if it opens without error.
      */
     DataFileCache getCache() {
 
         if (cache == null) {
-            cache = new DataFileCache(database, baseFileName);
+            if (!processingScript && !dataFileInCheckpoint
+                    && !filesReadOnly) {
+                deleteDataFile();
+                deleteBackupFile();
+            }
 
-            cache.open(filesReadOnly);
+            DataFileCache newCache = new DataFileCache(database,
+                baseFileName);
+
+            newCache.open(filesReadOnly);
+
+            cache = newCache;
+
+            if (processingScript) {
+                dataFileInCheckpoint = true;
+            }
         }
 
         return cache;
@@ -715,7 +762,14 @@ public class Log {
             Session session = database.sessionManager.getSysSessionForScript(
                 database);
 
-            scr.readAll(session);
+            processingScript = true;
+
+            try {
+                scr.readAll(session);
+            } finally {
+                processingScript = false;
+            }
+
             scr.close();
         } catch (Throwable e) {
             if (scr != null) {

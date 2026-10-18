@@ -72,6 +72,7 @@ public class RAShadowFile {
     static final int            FILE_MAGIC     = 0xB5C4D3E2;
     static final int            FILE_VERSION   = 1;
     static final int            fileHeaderSize = 4 + 4 + 4 + 8 + 4;
+    final Database              database;
     final EventLogInterface     logger;
     final String                pathName;
     final RandomAccessInterface source;
@@ -92,14 +93,15 @@ public class RAShadowFile {
      *   is restored to
      */
     RAShadowFile(
-            EventLogInterface logger,
+            Database database,
             RandomAccessInterface source,
             String pathName,
             long maxSize,
             int pageSize,
             long epoch) {
 
-        this.logger   = logger;
+        this.database = database;
+        this.logger   = database.logger;
         this.pathName = pathName;
         this.source   = source;
         this.pageSize = pageSize;
@@ -215,7 +217,7 @@ public class RAShadowFile {
      */
     private void open() throws IOException {
 
-        dest = new RAFileSimple(logger, pathName, "rw");
+        dest = getStorage(database, pathName, "rw");
 
         if (dest.length() == 0) {
             byte[] header = new byte[fileHeaderSize];
@@ -241,10 +243,15 @@ public class RAShadowFile {
     void close() throws IOException {
 
         if (dest != null) {
-            dest.synch();
-            dest.close();
+            try {
+                dest.synch();
+            } finally {
+                RandomAccessInterface file = dest;
 
-            dest = null;
+                dest = null;
+
+                file.close();
+            }
         }
     }
 
@@ -270,7 +277,10 @@ public class RAShadowFile {
             String pathName,
             String openMode)
             throws IOException {
-        return new RAFileSimple(database.logger, pathName, openMode);
+        return StorageHook.apply(
+            database,
+            pathName,
+            new RAFileSimple(database.logger, pathName, openMode));
     }
 
     /**
