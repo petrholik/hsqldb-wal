@@ -154,6 +154,7 @@ public class StatementCommand extends Statement {
 
             case StatementTypes.SET_DATABASE_UNIQUE_NAME :
             case StatementTypes.SET_DATABASE_FILES_WRITE_DELAY :
+            case StatementTypes.SET_DATABASE_FILES_CHECKPOINT_INTERVAL :
             case StatementTypes.SET_DATABASE_FILES_TEMP_PATH :
             case StatementTypes.SET_DATABASE_FILES_EVENT_LOG :
                 isTransactionStatement = false;
@@ -750,6 +751,24 @@ public class StatementCommand extends Statement {
                     session.checkAdmin();
                     session.checkDDLWrite();
                     session.database.logger.setWriteDelay(value);
+
+                    return Result.updateZeroResult;
+                } catch (HsqlException e) {
+                    return Result.newErrorResult(e, sql);
+                }
+            }
+
+            case StatementTypes.SET_DATABASE_FILES_CHECKPOINT_INTERVAL : {
+                try {
+                    int value = ((Integer) arguments[0]).intValue();
+
+                    value = HsqlDatabaseProperties.getPropertyWithinRange(
+                        HsqlDatabaseProperties.hsqldb_checkpoint_interval,
+                        value);
+
+                    session.checkAdmin();
+                    session.checkDDLWrite();
+                    session.database.logger.setCheckpointInterval(value);
 
                     return Result.updateZeroResult;
                 } catch (HsqlException e) {

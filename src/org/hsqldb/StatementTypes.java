@@ -214,6 +214,7 @@ public interface StatementTypes {
     int SET_DATABASE_PASSWORD_CHECK            = 1040;
     int SET_DATABASE_READ_ONLY                 = 1041;
     int SET_DATABASE_READ_ONLY_FILES           = 1042;
+    int SET_DATABASE_FILES_CHECKPOINT_INTERVAL = 1043;
     int SET_DATABASE_RESULT_MEMORY_ROWS        = 1046;
     int SET_DATABASE_SQL_COLLATION             = 1047;
     int SET_SESSION_SQL_IGNORECASE             = 1048;

@@ -87,7 +87,9 @@ public class Log {
     private long                   maxLogSize;
     private int                    writeDelay;
     private DataFileCache          cache;
-    private boolean                isModified;
+
+    /** set by the first write to the .log after opening the log */
+    private volatile boolean isModified;
 
     Log(Database db) {
 
@@ -529,11 +531,12 @@ public class Log {
      * Various writeXXX() methods are used for logging statements.
      * INSERT, DELETE and SEQUENCE statements do not check log size.<p>
      *
-     * Each method first marks the files as modified, see setModified().
+     * Each method first marks the files and the session as modified, see
+     * setModified().
      */
     void writeOtherStatement(Session session, String s) {
 
-        setModified();
+        setModified(session);
         dbLogWriter.writeOtherStatement(session, s);
 
         if (maxLogSize > 0 && dbLogWriter.size() > maxLogSize) {
@@ -542,23 +545,23 @@ public class Log {
     }
 
     void writeInsertStatement(Session session, Row row, Table t) {
-        setModified();
+        setModified(session);
         dbLogWriter.writeInsertStatement(session, row, t);
     }
 
     void writeDeleteStatement(Session session, Table t, Object[] row) {
-        setModified();
+        setModified(session);
         dbLogWriter.writeDeleteStatement(session, t, row);
     }
 
     void writeSequenceStatement(Session session, NumberSequence s) {
-        setModified();
+        setModified(session);
         dbLogWriter.writeSequenceStatement(session, s);
     }
 
     void writeCommitStatement(Session session) {
 
-        setModified();
+        setModified(session);
         dbLogWriter.writeCommitStatement(session);
 
         if (maxLogSize > 0 && dbLogWriter.size() > maxLogSize) {
@@ -570,9 +573,15 @@ public class Log {
      * Saves the modified state to the .properties file before the first
      * write to the .log after opening the log. A database opened with the
      * not modified state deletes the .log without replaying it, so the
-     * state must be durable before anything in the .log can be.
+     * state must be durable before anything in the .log can be.<p>
+     *
+     * Also marks the session, which then logs its DISCONNECT.
      */
-    private void setModified() {
+    private void setModified(Session session) {
+
+        if (session != null) {
+            session.writtenToLog = true;
+        }
 
         if (!isModified) {
             database.databaseProperties.setDBModified(
@@ -580,6 +589,14 @@ public class Log {
 
             isModified = true;
         }
+    }
+
+    /**
+     * Returns true if anything was written to the .log since the last
+     * checkpoint.
+     */
+    boolean isModified() {
+        return isModified;
     }
 
     void synchLog() {

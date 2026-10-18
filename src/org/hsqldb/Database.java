@@ -852,6 +852,18 @@ public class Database {
         return timeoutRunner;
     }
 
+    /**
+     * Starts a CHECKPOINT in the background if the database is online.
+     */
+    public void requestCheckpoint() {
+
+        CheckpointRunner runner = checkpointRunner;
+
+        if (runner != null && dbState == DATABASE_ONLINE) {
+            runner.start();
+        }
+    }
+
     class CheckpointRunner implements Runnable {
 
         private volatile boolean waiting;

@@ -41,6 +41,7 @@ import java.util.Locale;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.hsqldb.Database;
+import org.hsqldb.DatabaseManager;
 import org.hsqldb.DatabaseType;
 import org.hsqldb.HsqlNameManager.HsqlName;
 import org.hsqldb.NumberSequence;
@@ -67,6 +68,7 @@ import org.hsqldb.lib.FileUtil;
 import org.hsqldb.lib.FrameworkLogger;
 import org.hsqldb.lib.HashMap;
 import org.hsqldb.lib.HsqlArrayList;
+import org.hsqldb.lib.HsqlTimer;
 import org.hsqldb.lib.InputStreamInterface;
 import org.hsqldb.lib.InputStreamWrapper;
 import org.hsqldb.lib.List;
@@ -120,6 +122,8 @@ public class Logger implements EventLogInterface {
     String          propTextSourceDefault = "";
     boolean         propTextAllowFullPath;
     private int     propWriteDelay;
+    private int     propCheckpointInterval;
+    private Object  checkpointTimerTask;
     private int     propLogSize;
     private boolean propLogData = true;
     private int     propExternalEventLogLevel;
@@ -213,6 +217,10 @@ public class Logger implements EventLogInterface {
         boolean hasScript    = false;
 
         logFailure = null;
+
+        // the default is not written to the .script file
+        propCheckpointInterval =
+            HsqlDatabaseProperties.checkpointIntervalDefault;
         fileAccess = FileUtil.getFileAccess(database.isFilesInJar());
         propIsFileDatabase          = database.getType().isFileBased();
         database.databaseProperties = new HsqlDatabaseProperties(database);
@@ -386,6 +394,20 @@ public class Logger implements EventLogInterface {
         if (level >= 0) {
             setSqlLogLevel(level);
         }
+
+        int interval = database.urlProperties.getIntegerProperty(
+            HsqlDatabaseProperties.hsqldb_checkpoint_interval,
+            -1);
+
+        if (interval >= 0) {
+            interval = HsqlDatabaseProperties.getPropertyWithinRange(
+                HsqlDatabaseProperties.hsqldb_checkpoint_interval,
+                interval);
+        } else {
+            interval = propCheckpointInterval;
+        }
+
+        setCheckpointInterval(interval);
     }
 
     private void setVariables() {
@@ -654,6 +676,10 @@ public class Logger implements EventLogInterface {
             propWriteDelay = 0;
         }
 
+        propCheckpointInterval =
+            database.databaseProperties.getIntegerProperty(
+                HsqlDatabaseProperties.hsqldb_checkpoint_interval);
+
         setLogSize(
             database.databaseProperties.getIntegerProperty(
                 HsqlDatabaseProperties.hsqldb_log_size));
@@ -692,6 +718,8 @@ public class Logger implements EventLogInterface {
     public boolean close(int closemode) {
 
         boolean result = true;
+
+        stopCheckpointTimer();
 
         if (log == null) {
             textTableManager.closeAllTextCaches(false);
@@ -1227,15 +1255,11 @@ public class Logger implements EventLogInterface {
     }
 
     /**
-     *  Sets the log write delay mode to number of seconds. By default
-     *  executed commands written to the log are committed fully at most
-     *  0.5 second after they are executed. This improves performance for
-     *  applications that execute a large number
-     *  of short running statements in a short period of time, but risks
-     *  failing to log some possibly large number of statements in the
-     *  event of a crash. A small value improves recovery.
-     *  A value of 0 will severly slow down logging when autocommit is on,
-     *  or many short transactions are committed.
+     *  Sets the log write delay in milliseconds. By default the delay is 0
+     *  and each commit is synced to disk before it returns. A delay syncs
+     *  the log at most once in the given time. This improves performance
+     *  for applications that commit many short transactions, but the
+     *  commits since the last sync are lost in the event of a crash.
      *
      * @param delay in milliseconds
      */
@@ -1245,6 +1269,55 @@ public class Logger implements EventLogInterface {
 
         if (log != null) {
             log.setWriteDelay(delay);
+        }
+    }
+
+    /**
+     * Sets the interval of the checkpoint by time. A CHECKPOINT is started
+     * in the background after each interval if anything was written to the
+     * log since the last checkpoint. This limits the length of the log to
+     * replay after a crash when the log grows too slowly to reach the log
+     * size limit. The default is 600 seconds.
+     *
+     * @param seconds the interval, 0 for no checkpoint by time
+     */
+    public synchronized void setCheckpointInterval(int seconds) {
+
+        propCheckpointInterval = seconds;
+
+        stopCheckpointTimer();
+
+        if (seconds > 0 && log != null && !database.isFilesReadOnly()) {
+            long period = seconds * 1000L;
+
+            checkpointTimerTask =
+                DatabaseManager.getTimer().schedulePeriodicallyAfter(
+                    period,
+                    period,
+                    this::checkpointByTime,
+                    true);
+        }
+    }
+
+    public int getCheckpointInterval() {
+        return propCheckpointInterval;
+    }
+
+    private void checkpointByTime() {
+
+        Log current = log;
+
+        if (current != null && current.isModified()) {
+            database.requestCheckpoint();
+        }
+    }
+
+    private synchronized void stopCheckpointTimer() {
+
+        if (checkpointTimerTask != null) {
+            HsqlTimer.cancel(checkpointTimerTask);
+
+            checkpointTimerTask = null;
         }
     }
 
@@ -1812,6 +1885,9 @@ public class Logger implements EventLogInterface {
             HsqlDatabaseProperties.hsqldb_log_size,
             String.valueOf(propLogSize));
         map.put(
+            HsqlDatabaseProperties.hsqldb_checkpoint_interval,
+            String.valueOf(propCheckpointInterval));
+        map.put(
             HsqlDatabaseProperties.hsqldb_nio_data_file,
             String.valueOf(propNioDataFile));
         map.put(
@@ -2339,6 +2415,18 @@ public class Logger implements EventLogInterface {
         sb.append(Tokens.T_SIZE).append(' ').append(propLogSize);
         list.add(sb.toString());
         sb.setLength(0);
+
+        // only when not the default, so that older versions can open the
+        // database
+        if (propCheckpointInterval
+                != HsqlDatabaseProperties.checkpointIntervalDefault) {
+            sb.append("SET FILES CHECKPOINT ").append(Tokens.T_INTERVAL);
+            sb.append(' ');
+            sb.append(propCheckpointInterval);
+            list.add(sb.toString());
+            sb.setLength(0);
+        }
+
         sb.append("SET FILES ").append(Tokens.T_CHECK).append(' ');
         sb.append(propFilesTimestamp);
         list.add(sb.toString());

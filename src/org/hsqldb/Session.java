@@ -113,6 +113,9 @@ public class Session implements SessionInterface {
 
     /** set when the last commit could not be written to the log */
     HsqlException                  commitLogFailure;
+
+    /** set when a statement of this session is written to the log */
+    public boolean                 writtenToLog;
     HsqlArrayList<RowAction>       rowActionList;
     volatile boolean               tempUnlocked;
     public OrderedHashSet<Session> waitedSessions;
@@ -242,9 +245,15 @@ public class Session implements SessionInterface {
 
         rollback(false);
 
-        try {
-            database.logger.writeOtherStatement(this, Tokens.T_DISCONNECT);
-        } catch (HsqlException e) {}
+        // a session that wrote nothing to the log has nothing to end there;
+        // logging it would also mark the log as modified
+        if (writtenToLog) {
+            try {
+                database.logger.writeOtherStatement(
+                    this,
+                    Tokens.T_DISCONNECT);
+            } catch (HsqlException e) {}
+        }
 
         sessionData.closeAllNavigators();
         sessionData.persistentStoreCollection.release();

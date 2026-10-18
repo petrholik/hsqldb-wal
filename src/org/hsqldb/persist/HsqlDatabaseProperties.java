@@ -236,6 +236,11 @@ public class HsqlDatabaseProperties extends HsqlProperties {
     public static final String hsqldb_result_max_memory_rows =
         "hsqldb.result_max_memory_rows";
     public static final String hsqldb_write_delay     = "hsqldb.write_delay";
+    public static final String hsqldb_checkpoint_interval =
+        "hsqldb.checkpoint_interval";
+
+    /** seconds, a checkpoint every 10 minutes if the log was written */
+    public static final int checkpointIntervalDefault = 600;
     public static final String hsqldb_write_delay_millis =
         "hsqldb.write_delay_millis";
     public static final String hsqldb_full_log_replay =
@@ -469,6 +474,11 @@ public class HsqlDatabaseProperties extends HsqlProperties {
         // integral defaults for user-defined props - sets
         dbMeta.put(hsqldb_write_delay_millis,
                    newMeta(hsqldb_write_delay_millis, DB_PROP, 500, 0, 10000));
+
+        // seconds, 0 means no checkpoint by time
+        dbMeta.put(hsqldb_checkpoint_interval,
+                   newMeta(hsqldb_checkpoint_interval, DB_PROP,
+                           checkpointIntervalDefault, 0, 86400));
         dbMeta.put(hsqldb_applog, newMeta(hsqldb_applog, DB_PROP, 0, 0, 4));
         dbMeta.put(hsqldb_extlog, newMeta(hsqldb_extlog, DB_PROP, 0, 0, 4));
         dbMeta.put(hsqldb_sqllog, newMeta(hsqldb_sqllog, DB_PROP, 0, 0, 4));

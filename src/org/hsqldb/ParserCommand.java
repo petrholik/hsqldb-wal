@@ -1876,6 +1876,15 @@ public class ParserCommand extends ParserDDL {
                 break;
             }
 
+            case Tokens.CHECKPOINT : {
+                read();
+                readThis(Tokens.INTERVAL);
+
+                type  = StatementTypes.SET_DATABASE_FILES_CHECKPOINT_INTERVAL;
+                value = readIntegerObject();
+                break;
+            }
+
             case Tokens.LOG : {
                 read();
 
