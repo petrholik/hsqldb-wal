@@ -32,7 +32,9 @@
 package org.hsqldb.persist;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -44,6 +46,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.zip.GZIPInputStream;
 
 import org.hsqldb.Database;
 import org.hsqldb.Session;
@@ -64,9 +67,10 @@ import junit.framework.TestSuite;
  * previous one, with a CHECKPOINT in the middle. A small cache makes the
  * engine write to the .data file between checkpoints.<p>
  *
- * Each row has a CLOB with the text of a receipt, of 1 to 70 KB, so the
- * .lobs file and the LOB metadata are written too. Updating a row replaces
- * its CLOB.<p>
+ * Each row has the text of a receipt, of 1 to 70 KB, twice: in a
+ * LONGVARCHAR column, which is a VARCHAR stored in the row in the .data file,
+ * and in a CLOB, so the .lobs file and the LOB metadata are written too.
+ * Updating a row replaces both.<p>
  *
  * After the power loss, the files are built by {@link PowerLossImage} from
  * the recorded operations, with lost, applied and torn writes. The database
@@ -74,8 +78,9 @@ import junit.framework.TestSuite;
  * and of no later one except possibly the one that was committing, and its
  * indexes must be consistent.<p>
  *
- * The workload runs with locks and with MVCC transaction control. By
- * default a sample of the power loss points is tested with one image each.
+ * The workload runs with locks and a compressed .script file, and with MVCC
+ * transaction control and a text .script file. By default a sample of the
+ * power loss points is tested with one image each.
  * -Dhsqldb.test.powerloss=full tests every point with several images.
  */
 @ForSubject(Logger.class)
@@ -103,10 +108,11 @@ public class PowerLossTest extends TestCase {
     }
 
     /**
-     * The default transaction control, two-phase locking.
+     * The default transaction control, two-phase locking, with the .script
+     * file compressed with gzip (hsqldb.script_format=3).
      */
     public void testPowerLossLocks() throws Exception {
-        powerLoss("");
+        powerLoss(";hsqldb.script_format=3");
     }
 
     /**
@@ -124,8 +130,10 @@ public class PowerLossTest extends TestCase {
      * point are built from them. A few runs with a real power loss check
      * that the database reacts to the I/O errors without leaving files
      * open, and that their operations are indeed the same.
+     *
+     * @param variant connection properties of the variant
      */
-    private void powerLoss(String txProperties) throws Exception {
+    private void powerLoss(String variant) throws Exception {
 
         boolean full = "full".equals(System.getProperty("hsqldb.test.powerloss"));
 
@@ -133,18 +141,18 @@ public class PowerLossTest extends TestCase {
         long[]            committedAt = new long[transactions + 1];
         File              runDir      = new File(dir, "dry");
         PowerLossRecorder dry = new PowerLossRecorder(runDir, Long.MAX_VALUE);
-        int acknowledged = runWorkload(runDir, dry, txProperties,
-                                       committedAt);
+        int acknowledged = runWorkload(runDir, dry, variant, committedAt);
 
         assertEquals(transactions, acknowledged);
 
-        if (!txProperties.isEmpty()) {
-            assertTrue(
-                "transaction control not set",
-                new String(
-                    Files.readAllBytes(new File(runDir, "test.script").toPath()),
-                    "ISO-8859-1").contains("TRANSACTION CONTROL MVCC"));
-        }
+        File    scriptFile = new File(runDir, "test.script");
+        String  script     = readScript(scriptFile);
+        boolean compressed = variant.contains("hsqldb.script_format=3");
+
+        assertEquals("MVCC", variant.contains("hsqldb.tx=mvcc"),
+                     script.contains("TRANSACTION CONTROL MVCC"));
+        assertEquals("compressed .script", compressed,
+                     isCompressed(scriptFile));
 
         deleteRecursively(runDir);
 
@@ -174,7 +182,7 @@ public class PowerLossTest extends TestCase {
                                         : p % 2 == 1;
                 File    imageDir = new File(dir, "image" + p + "-" + i);
                 String  failure  = checkImage(imageDir, ops, seed, torn,
-                                              acknowledged);
+                                              variant, acknowledged);
 
                 tested++;
 
@@ -202,10 +210,10 @@ public class PowerLossTest extends TestCase {
 
             PowerLossRecorder recorder = new PowerLossRecorder(runDir,
                 powerLossAt);
-            int ack = runWorkload(runDir, recorder, txProperties, null);
+            int ack = runWorkload(runDir, recorder, variant, null);
             String failure = compareRun(recorder.getOps(), dryOps, ack,
                                         acknowledgedAt(committedAt,
-                                            powerLossAt));
+                                            powerLossAt), compressed);
 
             if (failure != null) {
                 failures.add("run with power loss after " + powerLossAt
@@ -241,10 +249,15 @@ public class PowerLossTest extends TestCase {
 
     /**
      * Checks that a run with a power loss did the same operations as the
-     * start of the run without, and acknowledged the same transactions.
+     * start of the run without, and acknowledged the same transactions.<p>
+     *
+     * The .script file contains the time of the database creation and of
+     * the checkpoint. With a compressed .script, the length of its writes
+     * changes with the time, so only their kind is compared.
      */
     private static String compareRun(List<Op> ops, List<Op> dryOps,
-                                     int acknowledged, int expected) {
+                                     int acknowledged, int expected,
+                                     boolean compressedScript) {
 
         if (acknowledged != expected) {
             return "acknowledged " + acknowledged + ", expected " + expected;
@@ -253,6 +266,11 @@ public class PowerLossTest extends TestCase {
         for (int i = 0; i < ops.size(); i++) {
             Op op  = ops.get(i);
             Op dry = dryOps.get(i);
+
+            if (compressedScript && op.file.endsWith(".script.new")
+                    && op.kind == dry.kind && op.file.equals(dry.file)) {
+                continue;
+            }
 
             if (op.kind != dry.kind || !op.file.equals(dry.file)
                     || op.position != dry.position
@@ -271,14 +289,14 @@ public class PowerLossTest extends TestCase {
      * Runs the workload in a new database in the directory until it ends or
      * the power is lost, then closes the database without writing.
      *
-     * @param txProperties connection properties for the transaction control
+     * @param variant connection properties of the variant
      * @param committedAt receives the operation count when each transaction
      *   was acknowledged, or null
      * @return the last acknowledged transaction, 0 when only the table was
      *   created, -1 when not even that
      */
     static int runWorkload(File runDir, PowerLossRecorder recorder,
-                           String txProperties, long[] committedAt) {
+                           String variant, long[] committedAt) {
 
         int      acknowledged = -1;
         Database database     = null;
@@ -286,13 +304,13 @@ public class PowerLossTest extends TestCase {
         StorageHook.set(recorder);
 
         try (Connection c = DriverManager.getConnection(
-                url(runDir) + txProperties, "SA", "")) {
+                url(runDir) + variant, "SA", "")) {
             database = ((Session) ((JDBCConnection) c).getSession())
                 .getDatabase();
 
             execute(c,
                     "CREATE CACHED TABLE T(ID INT PRIMARY KEY, TX INT NOT NULL,"
-                    + " V VARCHAR(200), R CLOB)");
+                    + " V VARCHAR(200), B LONGVARCHAR, R CLOB)");
             execute(c, "CREATE INDEX T_TX ON T(TX)");
 
             acknowledged = 0;
@@ -305,14 +323,15 @@ public class PowerLossTest extends TestCase {
 
             for (int tx = 1; tx <= transactions; tx++) {
                 try (PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO T VALUES (?, ?, ?, ?)")) {
+                        "INSERT INTO T VALUES (?, ?, ?, ?, ?)")) {
                     for (int i = 0; i < rowsPerTx; i++) {
                         int id = tx * 1000 + i;
 
                         ps.setInt(1, id);
                         ps.setInt(2, tx);
                         ps.setString(3, baseValue(id));
-                        ps.setString(4, receipt(id));
+                        ps.setString(4, bill(id));
+                        ps.setString(5, receipt(id));
                         ps.executeUpdate();
                     }
                 }
@@ -323,8 +342,8 @@ public class PowerLossTest extends TestCase {
 
                 // the new CLOB replaces the old one, which is freed
                 if (tx % 2 == 0) {
-                    execute(c, "UPDATE T SET V = V || '+', R = R || '+'"
-                               + " WHERE TX = " + (tx - 1));
+                    execute(c, "UPDATE T SET V = V || '+', B = B || '+',"
+                               + " R = R || '+' WHERE TX = " + (tx - 1));
                 }
 
                 c.commit();
@@ -369,11 +388,12 @@ public class PowerLossTest extends TestCase {
     }
 
     /**
-     * Builds the files after the power loss, opens the database and checks
-     * it. Returns the failure, or null.
+     * Builds the files after the power loss, opens the database with the
+     * connection properties of the variant, as the application would, and
+     * checks it. Returns the failure, or null.
      */
     static String checkImage(File imageDir, List<Op> ops, long seed,
-                             boolean torn, int acknowledged) {
+                             boolean torn, String variant, int acknowledged) {
 
         try {
             imageDir.mkdirs();
@@ -382,8 +402,8 @@ public class PowerLossTest extends TestCase {
             return "image not written: " + e;
         }
 
-        try (Connection c = DriverManager.getConnection(url(imageDir), "SA",
-                "")) {
+        try (Connection c = DriverManager.getConnection(
+                url(imageDir) + variant, "SA", "")) {
             try {
                 String failure = checkContents(c, acknowledged);
 
@@ -432,10 +452,11 @@ public class PowerLossTest extends TestCase {
 
         try (Statement st = c.createStatement();
                 ResultSet rs = st.executeQuery(
-                    "SELECT ID, V, R FROM T ORDER BY ID")) {
+                    "SELECT ID, V, B, R FROM T ORDER BY ID")) {
             while (rs.next()) {
                 actual.put(rs.getInt(1),
-                           rs.getString(2) + "|" + rs.getString(3));
+                           rs.getString(2) + "|" + rs.getString(3) + "|"
+                           + rs.getString(4));
             }
         } catch (SQLException e) {
             if (acknowledged < 0) {
@@ -474,7 +495,8 @@ public class PowerLossTest extends TestCase {
                                           : "";
 
                 rows.put(id,
-                         baseValue(id) + suffix + "|" + receipt(id) + suffix);
+                         baseValue(id) + suffix + "|" + bill(id) + suffix
+                         + "|" + receipt(id) + suffix);
             }
         }
 
@@ -525,6 +547,15 @@ public class PowerLossTest extends TestCase {
     }
 
     /**
+     * The text of a receipt stored in a LONGVARCHAR, in the row in the .data
+     * file, as the receipts of the cash register application. The large ones
+     * are in other rows than the large CLOBs.
+     */
+    static String bill(int id) {
+        return receipt(id + 1);
+    }
+
+    /**
      * The text of a receipt, stored in a CLOB: usually 1 to 3 KB, every
      * tenth one about 70 KB, which spans several blocks of the .lobs file.
      */
@@ -552,6 +583,29 @@ public class PowerLossTest extends TestCase {
         }
 
         return sb.toString();
+    }
+
+    /**
+     * Whether the file is compressed with gzip.
+     */
+    private static boolean isCompressed(File file) throws IOException {
+
+        byte[] bytes = Files.readAllBytes(file.toPath());
+
+        return bytes.length >= 2 && (bytes[0] & 0xff) == 0x1f
+               && (bytes[1] & 0xff) == 0x8b;
+    }
+
+    /**
+     * The text of a .script file, compressed or not.
+     */
+    private static String readScript(File file) throws IOException {
+
+        try (InputStream in = isCompressed(file)
+                              ? new GZIPInputStream(new FileInputStream(file))
+                              : new FileInputStream(file)) {
+            return new String(in.readAllBytes(), "ISO-8859-1");
+        }
     }
 
     private static String url(File dbDir) {
