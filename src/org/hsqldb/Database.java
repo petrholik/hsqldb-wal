@@ -680,7 +680,21 @@ public class Database {
          */
         boolean result = logger.close(closemode);
 
-        lobManager.close();
+        // the database is closed also when closing the .lobs file fails
+        try {
+            lobManager.close();
+        } catch (Throwable t) {
+            logger.logSevereEvent("closing the lob file failed", t);
+
+            if (he == null) {
+                he = t instanceof HsqlException
+                     ? (HsqlException) t
+                     : Error.error(ErrorCode.GENERAL_ERROR, t);
+            }
+
+            result = false;
+        }
+
         sessionManager.close();
 
         try {

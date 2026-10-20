@@ -374,11 +374,13 @@ public class LobManager {
 
     public void close() {
 
-        if (lobStore != null) {
-            lobStore.close();
-        }
+        LobStore store = lobStore;
 
         lobStore = null;
+
+        if (store != null) {
+            store.close();
+        }
     }
 
     public LobStore getLobStore() {

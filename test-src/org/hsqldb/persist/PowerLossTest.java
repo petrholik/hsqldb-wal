@@ -36,6 +36,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -63,14 +64,19 @@ import junit.framework.TestSuite;
  * previous one, with a CHECKPOINT in the middle. A small cache makes the
  * engine write to the .data file between checkpoints.<p>
  *
+ * Each row has a CLOB with the text of a receipt, of 1 to 70 KB, so the
+ * .lobs file and the LOB metadata are written too. Updating a row replaces
+ * its CLOB.<p>
+ *
  * After the power loss, the files are built by {@link PowerLossImage} from
  * the recorded operations, with lost, applied and torn writes. The database
  * opened from them must contain the changes of all acknowledged transactions
  * and of no later one except possibly the one that was committing, and its
  * indexes must be consistent.<p>
  *
- * By default a sample of the power loss points is tested with one image
- * each. -Dhsqldb.test.powerloss=full tests every point with several images.
+ * The workload runs with locks and with MVCC transaction control. By
+ * default a sample of the power loss points is tested with one image each.
+ * -Dhsqldb.test.powerloss=full tests every point with several images.
  */
 @ForSubject(Logger.class)
 public class PowerLossTest extends TestCase {
@@ -96,45 +102,74 @@ public class PowerLossTest extends TestCase {
         deleteRecursively(dir);
     }
 
-    public void testPowerLoss() throws Exception {
+    /**
+     * The default transaction control, two-phase locking.
+     */
+    public void testPowerLossLocks() throws Exception {
+        powerLoss("");
+    }
+
+    /**
+     * MVCC keeps deleted rows until no transaction can see them, so rows
+     * are removed from the files at other times than with locks.
+     */
+    public void testPowerLossMvcc() throws Exception {
+        powerLoss(";hsqldb.tx=mvcc");
+    }
+
+    /**
+     * One run without power loss records all file operations. The operations
+     * done before a power loss after operation n are the first n operations
+     * of that run, as the workload is deterministic, so the images for each
+     * point are built from them. A few runs with a real power loss check
+     * that the database reacts to the I/O errors without leaving files
+     * open, and that their operations are indeed the same.
+     */
+    private void powerLoss(String txProperties) throws Exception {
 
         boolean full = "full".equals(System.getProperty("hsqldb.test.powerloss"));
 
-        // a run without power loss gives the number of file operations
-        File              runDir = new File(dir, "dry");
-        PowerLossRecorder dry    = new PowerLossRecorder(runDir, Long.MAX_VALUE);
-        int               acknowledged = runWorkload(runDir, dry);
+        // the operation count when each transaction was acknowledged
+        long[]            committedAt = new long[transactions + 1];
+        File              runDir      = new File(dir, "dry");
+        PowerLossRecorder dry = new PowerLossRecorder(runDir, Long.MAX_VALUE);
+        int acknowledged = runWorkload(runDir, dry, txProperties,
+                                       committedAt);
 
         assertEquals(transactions, acknowledged);
 
-        int          total    = dry.getOps().size();
+        if (!txProperties.isEmpty()) {
+            assertTrue(
+                "transaction control not set",
+                new String(
+                    Files.readAllBytes(new File(runDir, "test.script").toPath()),
+                    "ISO-8859-1").contains("TRANSACTION CONTROL MVCC"));
+        }
+
+        deleteRecursively(runDir);
+
+        List<Op>     dryOps   = dry.getOps();
+        int          total    = dryOps.size();
         int          points   = full ? total + 1
                                      : Math.min(total + 1, 250);
         int          images   = full ? 4
                                      : 1;
+        int          reruns   = full ? 200
+                                     : 20;
         List<String> failures = new ArrayList<>();
         int          tested   = 0;
 
-        deleteRecursively(runDir);
-
         for (int p = 0; p < points && failures.size() < maxFailures; p++) {
-            long powerLossAt = full ? p
-                                    : (long) p * total / (points - 1);
+            int      powerLossAt = full ? p
+                                        : (int) ((long) p * total
+                                                 / (points - 1));
+            List<Op> ops         = dryOps.subList(0, powerLossAt);
 
-            // new directories each time, a database that failed to close
-            // may still be registered under its path
-            runDir = new File(dir, "run" + p);
-
-            PowerLossRecorder recorder = new PowerLossRecorder(runDir,
-                powerLossAt);
-
-            acknowledged = runWorkload(runDir, recorder);
-
-            List<Op> ops = recorder.getOps();
+            acknowledged = acknowledgedAt(committedAt, powerLossAt);
 
             for (int i = 0; i < images && failures.size() < maxFailures;
                     i++) {
-                long    seed     = powerLossAt * 31 + i;
+                long    seed     = powerLossAt * 31L + i;
                 boolean torn     = full ? i % 2 == 1
                                         : p % 2 == 1;
                 File    imageDir = new File(dir, "image" + p + "-" + i);
@@ -156,65 +191,149 @@ public class PowerLossTest extends TestCase {
                                "after opening the image of power loss at "
                                + powerLossAt);
             }
+        }
+
+        for (int r = 0; r < reruns && failures.size() < maxFailures; r++) {
+            int powerLossAt = (int) ((long) r * total / reruns);
+
+            // new directories each time, a database that failed to close
+            // may still be registered under its path
+            runDir = new File(dir, "run" + r);
+
+            PowerLossRecorder recorder = new PowerLossRecorder(runDir,
+                powerLossAt);
+            int ack = runWorkload(runDir, recorder, txProperties, null);
+            String failure = compareRun(recorder.getOps(), dryOps, ack,
+                                        acknowledgedAt(committedAt,
+                                            powerLossAt));
+
+            if (failure != null) {
+                failures.add("run with power loss after " + powerLossAt
+                             + " of " + total + " operations: " + failure);
+            }
 
             deleteOrReport(runDir, failures,
                            "after power loss at " + powerLossAt);
         }
 
         if (!failures.isEmpty()) {
-            fail(failures.size() + " of " + tested + " images failed\n"
+            fail(failures.size() + " failures, " + tested + " images\n"
                  + String.join("\n\n", failures));
         }
+    }
+
+    /**
+     * Returns the last transaction acknowledged before the given operation,
+     * 0 when only the table was created, -1 when not even that.
+     */
+    private static int acknowledgedAt(long[] committedAt, int operations) {
+
+        int acknowledged = -1;
+
+        for (int tx = 0; tx < committedAt.length; tx++) {
+            if (committedAt[tx] <= operations) {
+                acknowledged = tx;
+            }
+        }
+
+        return acknowledged;
+    }
+
+    /**
+     * Checks that a run with a power loss did the same operations as the
+     * start of the run without, and acknowledged the same transactions.
+     */
+    private static String compareRun(List<Op> ops, List<Op> dryOps,
+                                     int acknowledged, int expected) {
+
+        if (acknowledged != expected) {
+            return "acknowledged " + acknowledged + ", expected " + expected;
+        }
+
+        for (int i = 0; i < ops.size(); i++) {
+            Op op  = ops.get(i);
+            Op dry = dryOps.get(i);
+
+            if (op.kind != dry.kind || !op.file.equals(dry.file)
+                    || op.position != dry.position
+                    || (op.data == null) != (dry.data == null)
+                    || (op.data != null
+                        && op.data.length != dry.data.length)) {
+                return "operation " + i + " is " + op + ", without power loss "
+                       + dry;
+            }
+        }
+
+        return null;
     }
 
     /**
      * Runs the workload in a new database in the directory until it ends or
      * the power is lost, then closes the database without writing.
      *
+     * @param txProperties connection properties for the transaction control
+     * @param committedAt receives the operation count when each transaction
+     *   was acknowledged, or null
      * @return the last acknowledged transaction, 0 when only the table was
      *   created, -1 when not even that
      */
-    static int runWorkload(File runDir, PowerLossRecorder recorder) {
+    static int runWorkload(File runDir, PowerLossRecorder recorder,
+                           String txProperties, long[] committedAt) {
 
         int      acknowledged = -1;
         Database database     = null;
 
         StorageHook.set(recorder);
 
-        try (Connection c = DriverManager.getConnection(url(runDir), "SA",
-                "")) {
+        try (Connection c = DriverManager.getConnection(
+                url(runDir) + txProperties, "SA", "")) {
             database = ((Session) ((JDBCConnection) c).getSession())
                 .getDatabase();
 
             execute(c,
                     "CREATE CACHED TABLE T(ID INT PRIMARY KEY, TX INT NOT NULL,"
-                    + " V VARCHAR(200))");
+                    + " V VARCHAR(200), R CLOB)");
             execute(c, "CREATE INDEX T_TX ON T(TX)");
 
             acknowledged = 0;
 
+            if (committedAt != null) {
+                committedAt[0] = recorder.size();
+            }
+
             c.setAutoCommit(false);
 
             for (int tx = 1; tx <= transactions; tx++) {
-                for (int i = 0; i < rowsPerTx; i++) {
-                    int id = tx * 1000 + i;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO T VALUES (?, ?, ?, ?)")) {
+                    for (int i = 0; i < rowsPerTx; i++) {
+                        int id = tx * 1000 + i;
 
-                    execute(c, "INSERT INTO T VALUES (" + id + ", " + tx
-                               + ", '" + baseValue(id) + "')");
+                        ps.setInt(1, id);
+                        ps.setInt(2, tx);
+                        ps.setString(3, baseValue(id));
+                        ps.setString(4, receipt(id));
+                        ps.executeUpdate();
+                    }
                 }
 
                 if (tx > keepTx) {
                     execute(c, "DELETE FROM T WHERE TX = " + (tx - keepTx));
                 }
 
+                // the new CLOB replaces the old one, which is freed
                 if (tx % 2 == 0) {
-                    execute(c, "UPDATE T SET V = V || '+' WHERE TX = "
-                               + (tx - 1));
+                    execute(c, "UPDATE T SET V = V || '+', R = R || '+'"
+                               + " WHERE TX = " + (tx - 1));
                 }
 
                 c.commit();
 
                 acknowledged = tx;
+
+                if (committedAt != null) {
+                    committedAt[tx] = recorder.size();
+                }
 
                 if (tx == transactions / 2) {
                     execute(c, "CHECKPOINT");
@@ -313,9 +432,10 @@ public class PowerLossTest extends TestCase {
 
         try (Statement st = c.createStatement();
                 ResultSet rs = st.executeQuery(
-                    "SELECT ID, V FROM T ORDER BY ID")) {
+                    "SELECT ID, V, R FROM T ORDER BY ID")) {
             while (rs.next()) {
-                actual.put(rs.getInt(1), rs.getString(2));
+                actual.put(rs.getInt(1),
+                           rs.getString(2) + "|" + rs.getString(3));
             }
         } catch (SQLException e) {
             if (acknowledged < 0) {
@@ -348,14 +468,13 @@ public class PowerLossTest extends TestCase {
 
         for (int tx = Math.max(1, last - keepTx + 1); tx <= last; tx++) {
             for (int i = 0; i < rowsPerTx; i++) {
-                int    id    = tx * 1000 + i;
-                String value = baseValue(id);
+                int     id      = tx * 1000 + i;
+                boolean updated = tx % 2 == 1 && tx + 1 <= last;
+                String  suffix  = updated ? "+"
+                                          : "";
 
-                if (tx % 2 == 1 && tx + 1 <= last) {
-                    value += "+";
-                }
-
-                rows.put(id, value);
+                rows.put(id,
+                         baseValue(id) + suffix + "|" + receipt(id) + suffix);
             }
         }
 
@@ -403,6 +522,25 @@ public class PowerLossTest extends TestCase {
 
     private static String baseValue(int id) {
         return "value " + id + " padding padding padding padding padding";
+    }
+
+    /**
+     * The text of a receipt, stored in a CLOB: usually 1 to 3 KB, every
+     * tenth one about 70 KB, which spans several blocks of the .lobs file.
+     */
+    static String receipt(int id) {
+
+        StringBuilder sb    = new StringBuilder("Účtenka č. " + id + "\n");
+        int           items = id % 10 == 0 ? 800
+                                           : 20 + id % 40;
+
+        for (int i = 0; i < items; i++) {
+            sb.append(i + 1).append(". Rohlík tukový 0,5 kg ... ")
+              .append((id * 7 + i) % 1000).append(",90 Kč\n");
+        }
+
+        return sb.append("Celkem: ").append(id % 9973).append(" Kč")
+                 .toString();
     }
 
     private static String lastOps(List<Op> ops) {

@@ -119,6 +119,10 @@ final class PowerLossRecorder implements StorageHook {
         return new ArrayList<>(ops);
     }
 
+    synchronized int size() {
+        return ops.size();
+    }
+
     boolean isPowerLost() {
         return powerLost;
     }

@@ -176,12 +176,24 @@ public class LobStoreRAFile implements LobStore {
         }
     }
 
+    /**
+     * Closes the file, also when the sync fails.
+     */
     public void close() {
 
+        if (file == null) {
+            return;
+        }
+
+        RandomAccessInterface closing = file;
+
+        file = null;
+
         try {
-            if (file != null) {
-                file.synch();
-                file.close();
+            try {
+                closing.synch();
+            } finally {
+                closing.close();
             }
         } catch (Throwable t) {
             throw Error.error(ErrorCode.DATA_FILE_ERROR, t);
