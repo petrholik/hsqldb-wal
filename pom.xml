@@ -197,14 +197,6 @@
         </plugins>
     </build>
 
-    <distributionManagement>
-        <snapshotRepository>
-            <id>dock</id>
-            <url>https://dock.whiteit.cz/whiteit/maven/</url>
-        </snapshotRepository>
-        <repository>
-            <id>dock</id>
-            <url>https://dock.whiteit.cz/whiteit/maven/</url>
-        </repository>
-    </distributionManagement>
+    <!-- No distributionManagement: only the GitLab tag pipeline publishes,
+         to DOCK (java-library-publish, see .gitlab-ci.yml). -->
 </project>

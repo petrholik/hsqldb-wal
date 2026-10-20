@@ -1,0 +1,10 @@
+include:
+  # A tag v<HSQLDB version>-wal.<n>, e.g. v2.7.5-wal.1, publishes jar +
+  # sources + pom to DOCK as com.holiklabs.lib:hsqldb-wal:2.7.5-wal.1. The
+  # pom in git keeps the -SNAPSHOT version, the tag sets the released one.
+  - component: $CI_SERVER_FQDN/whiteit/build-components/templates/java-library-publish@v0.58.0
+    inputs:
+      tag_pattern: '/^v\d+\.\d+\.\d+-wal\.\d+$/'
+
+stages:
+  - publish
