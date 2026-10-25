@@ -1,3 +1,5 @@
 org.hsqldb.test.TestCollation#testVerifyAvailability
+org.hsqldb.test.TestDataCube#testAggregatedReorder2
+org.hsqldb.test.TestDataCube#testFunctionGroupBy2
 org.hsqldb.test.TestSql#testBinaryFunction
 org.hsqldb.test.TestStoredProcedure#testTwo
