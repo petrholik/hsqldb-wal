@@ -28,14 +28,16 @@
 # ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 # POSSIBILITY OF SUCH DAMAGE.
 #
-# Builds HSQLDB and its tests, runs the test suites and compares the failing
-# tests with the stored baseline (testkit/baseline/<suite>.txt). Only new
-# failures and newly passing tests are reported; exit status 1 means new
-# failures or a suite that did not finish.
+# Builds HSQLDB and its tests, runs the test suites and fails on every failing
+# test that testkit/ignored/<suite>.txt does not list: the failures of plain
+# HSQLDB's own tests, ignored for now. Ignored tests that pass again are
+# reported. Exit status 1 means a failing test that is not ignored or a suite
+# that did not finish. The Maven build runs this in its test phase, so a
+# failing test stops the build and the release.
 #
-# usage: testkit/run-tests.sh [--update-baseline] [--coverage] [--suites a,b]
+# usage: testkit/run-tests.sh [--update-ignored] [--coverage] [--suites a,b]
 #   --suites           selfscripts,roundtrip,alltests,junit (default: all)
-#   --update-baseline  store the current failures as the new baseline
+#   --update-ignored   ignore exactly the tests failing now
 #   --coverage         record JaCoCo coverage, report in work/results/coverage.txt
 #
 # Needs a JDK 17+ (java, javac) and the JUnit 4.13.2 and Hamcrest 1.3 jars
@@ -79,7 +81,7 @@ esac
 
 while [ $# -gt 0 ]; do
     case "$1" in
-        --update-baseline) UPDATE=1 ;;
+        --update-ignored) UPDATE=1 ;;
         --coverage) COVERAGE=1 ;;
         --suites)
             shift
@@ -241,7 +243,8 @@ run_suite() {
     esac
 
     if [ -f "$result.tmp" ]; then
-        LC_ALL=C sort "$result.tmp" > "$result"
+        # Java writes CRLF on Windows, the ignored lists have LF
+        tr -d '\r' < "$result.tmp" | LC_ALL=C sort > "$result"
         rm -f "$result.tmp"
         echo "   failures: $(wc -l < "$result")   (log: testkit/work/run/$suite*.log)"
     else
@@ -249,10 +252,11 @@ run_suite() {
     fi
 }
 
-# prints new failures and fixed tests; returns 1 when there are new failures
+# prints the failures not ignored and the ignored tests that pass; returns 1
+# when a test fails that is not ignored
 compare_suite() {
-    local suite=$1 result=$RESULTS/$1.txt baseline=$KIT/baseline/$1.txt
-    local flaky=$KIT/baseline/flaky.txt
+    local suite=$1 result=$RESULTS/$1.txt ignored=$KIT/ignored/$1.txt
+    local flaky=$KIT/ignored/flaky.txt
     local filter=(cat)
 
     if [ ! -f "$result" ]; then
@@ -261,14 +265,14 @@ compare_suite() {
     fi
 
     if [ $UPDATE = 1 ]; then
-        mkdir -p "$KIT/baseline"
-        cp "$result" "$baseline"
-        echo "$suite: baseline updated, $(wc -l < "$result") known failures"
+        mkdir -p "$KIT/ignored"
+        cp "$result" "$ignored"
+        echo "$suite: $(wc -l < "$result") failing tests ignored"
         return 0
     fi
 
-    if [ ! -f "$baseline" ]; then
-        echo "$suite: no baseline yet, run with --update-baseline"
+    if [ ! -f "$ignored" ]; then
+        echo "$suite: no list of ignored tests yet, run with --update-ignored"
         return 1
     fi
 
@@ -277,21 +281,21 @@ compare_suite() {
     fi
 
     local new fixed
-    new=$(LC_ALL=C comm -13 "$baseline" "$result" | "${filter[@]}")
-    fixed=$(LC_ALL=C comm -23 "$baseline" "$result" | "${filter[@]}")
+    new=$(LC_ALL=C comm -13 "$ignored" "$result" | "${filter[@]}")
+    fixed=$(LC_ALL=C comm -23 "$ignored" "$result" | "${filter[@]}")
 
     if [ -z "$new" ] && [ -z "$fixed" ]; then
-        echo "$suite: same as baseline ($(wc -l < "$baseline") known failures)"
+        echo "$suite: passed ($(wc -l < "$ignored") failing tests ignored)"
         return 0
     fi
 
     if [ -n "$fixed" ]; then
-        echo "$suite: now passing ($(printf '%s\n' "$fixed" | wc -l)):"
+        echo "$suite: ignored but passing, drop them from testkit/ignored/$suite.txt ($(printf '%s\n' "$fixed" | wc -l)):"
         printf '%s\n' "$fixed" | sed 's/^/    /'
     fi
 
     if [ -n "$new" ]; then
-        echo "$suite: NEW FAILURES ($(printf '%s\n' "$new" | wc -l)):"
+        echo "$suite: FAILURES ($(printf '%s\n' "$new" | wc -l)):"
         printf '%s\n' "$new" | sed 's/^/    /'
         return 1
     fi
@@ -312,7 +316,7 @@ for suite in $SUITES; do
 done
 
 echo
-echo "== compare with baseline"
+echo "== failures not ignored"
 status=0
 for suite in $SUITES; do
     compare_suite "$suite" || status=1

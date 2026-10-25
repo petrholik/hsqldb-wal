@@ -48,7 +48,8 @@ import org.junit.runner.notification.RunListener;
 
 /**
  * Runs JUnit test classes and writes one line per failed test
- * ("Class#method") to a report file, for comparison with a baseline.
+ * ("Class#method") to a report file, for comparison with the list of ignored
+ * tests.
  *
  * usage: JUnitMain reportFile class...
  */

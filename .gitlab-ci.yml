@@ -7,4 +7,15 @@ include:
       tag_pattern: '/^v\d+\.\d+\.\d+-wal\.\d+$/'
 
 stages:
+  - test
   - publish
+
+# Every branch push runs all the tests (mvn verify runs testkit/run-tests.sh),
+# so a failing test shows before a tag; the publish job runs them again.
+test:
+  extends: "publish:publish"
+  stage: test
+  rules:
+    - if: $CI_COMMIT_BRANCH
+  script:
+    - mvn $MAVEN_CLI_OPTS verify

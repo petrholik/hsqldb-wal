@@ -34,6 +34,8 @@
         <maven.compiler.release>8</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
+        <!-- -DskipTests skips testkit/run-tests.sh too -->
+        <skipTests>false</skipTests>
     </properties>
 
     <dependencies>
@@ -43,6 +45,13 @@
             <artifactId>javax.servlet-api</artifactId>
             <version>3.1.0</version>
             <scope>provided</scope>
+        </dependency>
+        <!-- for testkit/run-tests.sh -->
+        <dependency>
+            <groupId>junit</groupId>
+            <artifactId>junit</artifactId>
+            <version>4.13.2</version>
+            <scope>test</scope>
         </dependency>
     </dependencies>
 
@@ -127,9 +136,50 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>3.5.2</version>
                 <configuration>
-                    <!-- the tests run with testkit/run-tests.sh -->
+                    <!-- the tests run with testkit/run-tests.sh below -->
                     <skip>true</skip>
                 </configuration>
+            </plugin>
+            <plugin>
+                <!-- ${junit:junit:jar} and ${org.hamcrest:hamcrest-core:jar}
+                     for testkit/run-tests.sh -->
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-dependency-plugin</artifactId>
+                <version>3.8.1</version>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>properties</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <!-- every test suite; a failing test that testkit/ignored
+                     does not list fails the build, and so the release -->
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>exec-maven-plugin</artifactId>
+                <version>3.5.0</version>
+                <executions>
+                    <execution>
+                        <id>testkit</id>
+                        <phase>test</phase>
+                        <goals>
+                            <goal>exec</goal>
+                        </goals>
+                        <configuration>
+                            <skip>${skipTests}</skip>
+                            <executable>bash</executable>
+                            <arguments>
+                                <argument>testkit/run-tests.sh</argument>
+                            </arguments>
+                            <environmentVariables>
+                                <JUNIT_JAR>${junit:junit:jar}</JUNIT_JAR>
+                                <HAMCREST_JAR>${org.hamcrest:hamcrest-core:jar}</HAMCREST_JAR>
+                            </environmentVariables>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
