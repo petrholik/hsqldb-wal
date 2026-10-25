@@ -1317,6 +1317,11 @@ public class ParserTable extends ParserDML {
 
                             generateExpr = XreadValueExpression();
 
+                            // kept as written, as a CHECK condition is: the
+                            // .script gets it from getSQL(), and an IN
+                            // optimised into = ANY came out as a row
+                            // comparison no database could be opened with
+                            generateExpr.setNoOptimisation();
                             readThis(Tokens.CLOSEBRACKET);
                             break;
                         }
