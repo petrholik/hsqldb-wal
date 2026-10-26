@@ -31,7 +31,8 @@
 # Builds HSQLDB and its tests, runs the test suites and fails on every failing
 # test that testkit/ignored/<suite>.txt does not list: the failures of plain
 # HSQLDB's own tests, ignored for now. Ignored tests that pass again are
-# reported. Exit status 1 means a failing test that is not ignored or a suite
+# reported. testkit/ignored/flaky.txt lists the tests that fail only now and
+# then; they count neither way. Exit status 1 means a failing test that is not ignored or a suite
 # that did not finish. The Maven build runs this in its test phase, so a
 # failing test stops the build and the release.
 #
