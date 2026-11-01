@@ -688,6 +688,49 @@ public final class Constraint implements SchemaObject {
         }
     }
 
+    /**
+     * Returns true when all the columns of the constraint are among the
+     * given columns, so the constraint is dropped with them. For one column
+     * this is the same as {@link #hasColumnOnly(int)}. A MAIN constraint,
+     * which belongs to a FOREIGN KEY that references the columns, returns
+     * false.
+     */
+    boolean hasColumnsOnly(int[] colIndexes) {
+
+        switch (constType) {
+
+            case SchemaObject.ConstraintTypes.CHECK : {
+                boolean[] used  = rangeVariable.usedColumns;
+                boolean   found = false;
+
+                for (int i = 0; i < used.length; i++) {
+                    if (used[i]) {
+                        if (ArrayUtil.find(colIndexes, i) == -1) {
+                            return false;
+                        }
+
+                        found = true;
+                    }
+                }
+
+                return found;
+            }
+
+            case SchemaObject.ConstraintTypes.PRIMARY_KEY :
+            case SchemaObject.ConstraintTypes.UNIQUE :
+                return ArrayUtil.containsAll(colIndexes, core.mainCols);
+
+            case SchemaObject.ConstraintTypes.MAIN :
+                return false;
+
+            case SchemaObject.ConstraintTypes.FOREIGN_KEY :
+                return ArrayUtil.containsAll(colIndexes, core.refCols);
+
+            default :
+                throw Error.runtimeError(ErrorCode.U_S0500, "Constraint");
+        }
+    }
+
     boolean hasColumnPlus(int colIndex) {
 
         switch (constType) {

@@ -2156,7 +2156,7 @@ ALTER TABLE t ADD (a INT DEFAULT 0, b VARCHAR(20))</programlisting>
       <simpara><emphasis>drop column definition</emphasis></simpara>
 
       <simpara><literal>&lt;drop column definition&gt; ::= DROP [ COLUMN ]
-      &lt;column name&gt; &lt;drop behavior&gt;</literal></simpara>
+      [IF EXISTS] &lt;column name&gt; &lt;drop behavior&gt;</literal></simpara>
 
       <simpara>Destroy a column of a base table. The <literal>&lt;drop
       behavior&gt;</literal> is either <literal>RESTRICT</literal> or
@@ -2166,7 +2166,34 @@ ALTER TABLE t ADD (a INT DEFAULT 0, b VARCHAR(20))</programlisting>
       TRIGGER, then the statement will fail if <literal>RESTRICT</literal> is
       specified. If <literal>CASCADE</literal> is specified, then any
       CONSTRAINT, VIEW or TRIGGER object that references the column is dropped
-      with a cascading effect.</simpara>
+      with a cascading effect. With <literal>IF EXISTS</literal>, a column
+      that does not exist is not an error.</simpara>
+
+      <simpara><emphasis>drop column list</emphasis></simpara>
+
+      <simpara><literal>&lt;drop column list&gt; ::= &lt;drop column
+      definition&gt; { &lt;comma&gt; &lt;drop column definition&gt; }... | DROP
+      &lt;left paren&gt; [IF EXISTS] &lt;column name&gt; { &lt;comma&gt; [IF
+      EXISTS] &lt;column name&gt; }... &lt;right paren&gt; &lt;drop
+      behavior&gt;</literal></simpara>
+
+      <simpara>Destroy several columns of a base table in one statement. The
+      table and its rows are changed once for all the columns, which is faster
+      than one statement for each column when the table has many rows. A
+      constraint on the dropped columns only, for example a
+      <literal>UNIQUE</literal> constraint on two of them, is dropped with the
+      columns, as a constraint on a single column is. A constraint that also
+      references a column that is not dropped, a foreign key that references a
+      dropped column, or another object, such as a VIEW, that uses one
+      requires <literal>CASCADE</literal> for that column. In the first form, each
+      column has its own <literal>&lt;drop behavior&gt;</literal>; in the
+      second, it applies to all the columns. Either all the columns are
+      dropped or none: if one of them cannot be dropped, the statement fails
+      and the table is not changed. All the columns of a table cannot be
+      dropped.</simpara>
+
+      <programlisting>ALTER TABLE t DROP COLUMN a, DROP COLUMN b CASCADE
+ALTER TABLE t DROP (a, IF EXISTS b) RESTRICT</programlisting>
 
       <indexterm significance="preferred" type="sql">
         <primary>ADD CONSTRAINT</primary>

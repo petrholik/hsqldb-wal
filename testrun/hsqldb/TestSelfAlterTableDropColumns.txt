@@ -1,0 +1,94 @@
+-- ALTER TABLE ... DROP with several columns: they are dropped with one
+-- change of the table and its rows, all of them or none
+drop view dropcols_v if exists;
+drop table dropcols_ref if exists cascade;
+drop table dropcols if exists cascade;
+drop table dropcols2 if exists cascade;
+drop table dropcols3 if exists cascade;
+drop table dropcols4 if exists cascade;
+drop table dropcols5 if exists cascade;
+create table dropcols (id int primary key, a int unique, b int, c int, d varchar(5), e int, f int, g int);
+insert into dropcols values (1, 10, 2, 3, 'd1', 5, 6, 7), (2, 20, 4, 6, 'd2', 9, 8, 7);
+-- DROP ( ... ) of adjacent columns keeps the values of the other columns
+alter table dropcols drop (b, c)
+/*r
+ 1,10,d1,5,6,7
+ 2,20,d2,9,8,7
+*/select * from dropcols order by id
+-- DROP COLUMN ..., DROP ...
+alter table dropcols drop column e, drop g
+/*r
+ 1,10,d1,6
+ 2,20,d2,8
+*/select * from dropcols order by id
+-- a column that a foreign key references or a view uses needs CASCADE
+create table dropcols_ref (x int references dropcols(a));
+create view dropcols_v as select id, d from dropcols;
+/*e*/alter table dropcols drop (a, d)
+/*e*/alter table dropcols drop a cascade, drop d
+/*r4*/select count(*) from information_schema.columns where table_name = 'DROPCOLS'
+alter table dropcols drop a cascade, drop d cascade
+/*r
+ 1,6
+ 2,8
+*/select * from dropcols order by id
+/*r0*/select count(*) from information_schema.views where table_name = 'DROPCOLS_V'
+/*r0*/select count(*) from information_schema.table_constraints where table_name = 'DROPCOLS_REF'
+-- a constraint on dropped columns only is dropped without CASCADE, one with
+-- another column needs CASCADE
+create table dropcols2 (id int primary key, h int, i int, j int, k int);
+insert into dropcols2 values (1, 1, 1, 1, 1), (2, 2, 2, 2, 2);
+alter table dropcols2 add constraint dropcols2_hi unique (h, i)
+alter table dropcols2 add constraint dropcols2_ij check (i <= j)
+create index dropcols2_jk on dropcols2 (j, k)
+/*e*/alter table dropcols2 drop (h, i)
+/*e*/alter table dropcols2 drop h cascade, drop i
+/*r5*/select count(*) from information_schema.columns where table_name = 'DROPCOLS2'
+/*r2*/select count(*) from information_schema.table_constraints where constraint_name like 'DROPCOLS2_%'
+alter table dropcols2 drop h, drop i cascade
+/*r
+ 1,1,1
+ 2,2,2
+*/select * from dropcols2 order by id
+/*r0*/select count(*) from information_schema.table_constraints where constraint_name like 'DROPCOLS2_%'
+/*r1*/select count(distinct index_name) from information_schema.system_indexinfo where index_name = 'DROPCOLS2_JK'
+create table dropcols3 (id int primary key, h int, i int, j int, k int);
+insert into dropcols3 values (1, 1, 1, 1, 1), (2, 2, 2, 2, 2);
+alter table dropcols3 add constraint dropcols3_hi unique (h, i)
+alter table dropcols3 add constraint dropcols3_ij check (i <= j)
+create index dropcols3_jk on dropcols3 (j, k)
+alter table dropcols3 drop (h, i, j)
+/*r
+ 1,1
+ 2,2
+*/select * from dropcols3 order by id
+/*r0*/select count(*) from information_schema.table_constraints where constraint_name like 'DROPCOLS3_%'
+/*r0*/select count(*) from information_schema.system_indexinfo where index_name = 'DROPCOLS3_JK'
+-- a primary key on dropped columns only is dropped with them
+create table dropcols5 (id int, n int, m int, primary key (id, n));
+insert into dropcols5 values (1, 1, 5), (1, 2, 6);
+alter table dropcols5 drop (id, n)
+/*r
+ 5
+ 6
+*/select * from dropcols5 order by m
+-- when one of the columns cannot be dropped, none is
+create table dropcols4 (id int primary key, p int, q int, r int);
+insert into dropcols4 values (1, 1, 2, 3);
+/*e*/alter table dropcols4 drop (p, x)
+/*e*/alter table dropcols4 drop p, drop x
+/*e*/alter table dropcols4 drop (p, p)
+/*e*/alter table dropcols4 drop (id, p, q, r)
+/*e*/alter table dropcols4 drop (p, q
+/*r4*/select count(*) from information_schema.columns where table_name = 'DROPCOLS4'
+-- IF EXISTS skips the columns that do not exist
+alter table dropcols4 drop if exists x
+alter table dropcols4 drop column if exists x, drop p
+alter table dropcols4 drop (if exists y, q)
+/*r
+ 1,3
+*/select * from dropcols4
+alter table dropcols4 drop column if exists r
+/*r
+ 1
+*/select * from dropcols4

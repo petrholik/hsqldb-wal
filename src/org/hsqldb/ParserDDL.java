@@ -995,6 +995,11 @@ public class ParserDDL extends ParserRoutine {
 
                         return compileAlterTableDropColumn(t);
 
+                    case Tokens.OPENBRACKET :
+                        read();
+
+                        return compileAlterTableDropColumnList(t);
+
                     default :
                         return compileAlterTableDropColumn(t);
                 }
@@ -2394,7 +2399,7 @@ public class ParserDDL extends ParserRoutine {
 
     Statement compileAlterTableDropColumn(Table table) {
 
-        boolean cascade = false;
+        boolean ifExists = readIfExists();
 
         checkIsSimpleName();
 
@@ -2402,12 +2407,28 @@ public class ParserDDL extends ParserRoutine {
 
         read();
 
-        if (token.tokenType == Tokens.RESTRICT) {
-            read();
-        } else if (token.tokenType == Tokens.CASCADE) {
-            read();
+        boolean cascade = readDropBehaviour();
 
-            cascade = true;
+        if (ifExists || token.tokenType == Tokens.COMMA) {
+            DropColumnList columns = new DropColumnList();
+
+            columns.add(colName, cascade, ifExists);
+
+            while (readIfThis(Tokens.COMMA)) {
+                readThis(Tokens.DROP);
+                readIfThis(Tokens.COLUMN);
+
+                ifExists = readIfExists();
+
+                checkIsSimpleName();
+
+                colName = token.tokenString;
+
+                read();
+                columns.add(colName, readDropBehaviour(), ifExists);
+            }
+
+            return compileAlterTableDropColumns(table, columns);
         }
 
         int colindex = table.getColumnIndex(colName);
@@ -2430,6 +2451,123 @@ public class ParserDDL extends ParserRoutine {
             args,
             null,
             writeLockNames);
+    }
+
+    /**
+     * ALTER TABLE DROP ( [ IF EXISTS ] column name { , [ IF EXISTS ] column
+     * name } ) [ RESTRICT | CASCADE ], after the open bracket.
+     */
+    Statement compileAlterTableDropColumnList(Table table) {
+
+        HsqlArrayList<String>  names    = new HsqlArrayList<>();
+        HsqlArrayList<Boolean> ifExists = new HsqlArrayList<>();
+
+        do {
+            ifExists.add(Boolean.valueOf(readIfExists()));
+            checkIsSimpleName();
+            names.add(token.tokenString);
+            read();
+        } while (readIfThis(Tokens.COMMA));
+
+        readThis(Tokens.CLOSEBRACKET);
+
+        boolean        cascade = readDropBehaviour();
+        DropColumnList columns = new DropColumnList();
+
+        for (int i = 0; i < names.size(); i++) {
+            columns.add(
+                names.get(i),
+                cascade,
+                ifExists.get(i).booleanValue());
+        }
+
+        return compileAlterTableDropColumns(table, columns);
+    }
+
+    /**
+     * ALTER TABLE that drops one column with IF EXISTS, or several columns
+     * with one change of the table and its rows. The columns are looked up
+     * when the statement is executed.
+     */
+    private Statement compileAlterTableDropColumns(
+            Table table,
+            DropColumnList columns) {
+
+        String    sql      = getLastPart();
+        String[]  names    = new String[columns.names.size()];
+        Boolean[] cascade  = new Boolean[columns.cascade.size()];
+        Boolean[] ifExists = new Boolean[columns.ifExists.size()];
+
+        columns.names.toArray(names);
+        columns.cascade.toArray(cascade);
+        columns.ifExists.toArray(ifExists);
+
+        Object[] args = new Object[] {
+            Integer.valueOf(
+                StatementTypes.DROP_COLUMNS), table, names, cascade, ifExists
+        };
+        HsqlName[] writeLockNames =
+            database.schemaManager.getCatalogAndBaseTableNames(
+                table.getName());
+
+        return new StatementSchema(
+            sql,
+            StatementTypes.ALTER_TABLE,
+            args,
+            null,
+            writeLockNames);
+    }
+
+    /**
+     * Reads [ RESTRICT | CASCADE ] and returns true for CASCADE.
+     */
+    private boolean readDropBehaviour() {
+
+        if (readIfThis(Tokens.CASCADE)) {
+            return true;
+        }
+
+        readIfThis(Tokens.RESTRICT);
+
+        return false;
+    }
+
+    /**
+     * Reads [ IF EXISTS ] and returns true when it is there.
+     */
+    private boolean readIfExists() {
+
+        if (token.tokenType == Tokens.IF) {
+            int position = getPosition();
+
+            read();
+
+            if (token.tokenType == Tokens.EXISTS) {
+                read();
+
+                return true;
+            }
+
+            rewind(position);
+        }
+
+        return false;
+    }
+
+    /**
+     * The columns of ALTER TABLE DROP with several columns or IF EXISTS.
+     */
+    private static class DropColumnList {
+
+        final HsqlArrayList<String>  names    = new HsqlArrayList<>();
+        final HsqlArrayList<Boolean> cascade  = new HsqlArrayList<>();
+        final HsqlArrayList<Boolean> ifExists = new HsqlArrayList<>();
+
+        void add(String name, boolean cascadeColumn, boolean ifExistsColumn) {
+            names.add(name);
+            cascade.add(Boolean.valueOf(cascadeColumn));
+            ifExists.add(Boolean.valueOf(ifExistsColumn));
+        }
     }
 
     Statement compileAlterColumn(

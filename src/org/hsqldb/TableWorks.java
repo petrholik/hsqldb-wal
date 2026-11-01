@@ -1069,27 +1069,61 @@ public class TableWorks {
     }
 
     void dropColumn(int colIndex, boolean cascade) {
+        dropColumns(new int[]{ colIndex }, new boolean[]{ cascade });
+    }
 
-        ColumnSchema column = table.getColumn(colIndex);
+    /**
+     * Drops the columns, with one change of the table definition and one
+     * copy of its rows. The constraints on dropped columns only and the
+     * indexes on a dropped column are dropped with them. A column that is in
+     * a constraint with a column that is not dropped, that a FOREIGN KEY
+     * references or that another object, such as a view, uses can be
+     * dropped only with CASCADE, which drops these objects too. Either all
+     * the columns are dropped or none.
+     *
+     * @param colIndexes the columns, in any order
+     * @param cascades CASCADE, or else RESTRICT, for each column
+     */
+    void dropColumns(int[] colIndexes, boolean[] cascades) {
 
-        if (column.isSystemPeriod()) {
-            throw Error.error(ErrorCode.X_42517);
+        int[]     columns = new int[colIndexes.length];
+        boolean[] cascade = new boolean[colIndexes.length];
+
+        // the columns in table order, for moveDefinition() and moveData()
+        System.arraycopy(colIndexes, 0, columns, 0, colIndexes.length);
+        ArrayUtil.sortArray(columns);
+
+        for (int i = 0; i < columns.length; i++) {
+            cascade[i] = cascades[ArrayUtil.find(colIndexes, columns[i])];
         }
 
-        OrderedHashSet<HsqlName> constraintNameSet = new OrderedHashSet<>();
+        OrderedHashSet<HsqlName> columnNames = new OrderedHashSet<>();
+
+        for (int i = 0; i < columns.length; i++) {
+            ColumnSchema column = table.getColumn(columns[i]);
+
+            if (column.isSystemPeriod()) {
+                throw Error.error(ErrorCode.X_42517);
+            }
+
+            if (!columnNames.add(column.getName())) {
+                throw Error.error(
+                    ErrorCode.X_42577,
+                    column.getName().statementName);
+            }
+        }
+
+        if (columns.length >= table.getColumnCount()) {
+            throw Error.error(ErrorCode.X_42591);
+        }
+
+        OrderedHashSet<HsqlName>   constraintNameSet = new OrderedHashSet<>();
         OrderedHashSet<Constraint> dependentConstraints =
-            table.getDependentConstraints(
-                colIndex);
+            new OrderedHashSet<>();
         OrderedHashSet<Constraint> cascadingConstraints =
-            table.getContainingConstraints(
-                colIndex);
-        OrderedHashSet<HsqlName> indexNameSet = table.getContainingIndexNames(
-            colIndex);
-        HsqlName                 columnName        = column.getName();
-        OrderedHashSet<HsqlName> referencingObjects =
-            database.schemaManager.getReferencesTo(
-                table.getName(),
-                columnName);
+            new OrderedHashSet<>();
+        OrderedHashSet<HsqlName>   indexNameSet      = new OrderedHashSet<>();
+        OrderedHashSet<HsqlName>   referencingObjects = new OrderedHashSet<>();
 
         checkModifyTable(true);
 
@@ -1110,32 +1144,58 @@ public class TableWorks {
             }
         }
 
-        if (!cascade) {
-            if (!cascadingConstraints.isEmpty()) {
-                Constraint c    = cascadingConstraints.get(0);
-                HsqlName   name = c.getName();
+        // all the checks are done before anything is changed
+        for (int i = 0; i < columns.length; i++) {
+            for (int j = 0; j < table.constraintList.length; j++) {
+                Constraint c = table.constraintList[j];
 
-                if (c.getConstraintType()
-                        == SchemaObject.ConstraintTypes.MAIN) {
-                    name = c.getRefName();
+                if (!c.hasColumn(columns[i])) {
+                    continue;
                 }
 
-                throw Error.error(
-                    ErrorCode.X_42536,
-                    name.getSchemaQualifiedStatementName());
+                if (c.hasColumnsOnly(columns)) {
+                    dependentConstraints.add(c);
+
+                    continue;
+                }
+
+                if (!cascade[i]) {
+                    HsqlName name = c.getName();
+
+                    if (c.getConstraintType()
+                            == SchemaObject.ConstraintTypes.MAIN) {
+                        name = c.getRefName();
+                    }
+
+                    throw Error.error(
+                        ErrorCode.X_42536,
+                        name.getSchemaQualifiedStatementName());
+                }
+
+                cascadingConstraints.add(c);
             }
 
-            if (!referencingObjects.isEmpty()) {
-                mainLoop:
-                for (int i = 0; i < referencingObjects.size(); i++) {
-                    HsqlName name = referencingObjects.get(i);
+            indexNameSet.addAll(table.getContainingIndexNames(columns[i]));
+        }
 
-                    if (name == columnName) {
+        for (int i = 0; i < columns.length; i++) {
+            OrderedHashSet<HsqlName> references =
+                database.schemaManager.getReferencesTo(
+                    table.getName(),
+                    table.getColumn(columns[i]).getName());
+
+            if (!cascade[i]) {
+                mainLoop:
+                for (int j = 0; j < references.size(); j++) {
+                    HsqlName name = references.get(j);
+
+                    // the dropped columns and the constraints dropped with them
+                    if (columnNames.contains(name)) {
                         continue;
                     }
 
-                    for (int j = 0; j < dependentConstraints.size(); j++) {
-                        Constraint c = dependentConstraints.get(j);
+                    for (int k = 0; k < dependentConstraints.size(); k++) {
+                        Constraint c = dependentConstraints.get(k);
 
                         if (c.getName() == name) {
                             continue mainLoop;
@@ -1147,6 +1207,8 @@ public class TableWorks {
                         name.getSchemaQualifiedStatementName());
                 }
             }
+
+            referencingObjects.addAll(references);
         }
 
         dependentConstraints.addAll(cascadingConstraints);
@@ -1186,16 +1248,20 @@ public class TableWorks {
             ColumnSchema.emptyArray,
             null,
             null,
-            new int[]{ colIndex },
+            columns,
             -1,
             constraintNameSet,
             indexNameSet);
 
-        moveData(table, tn, new int[]{ colIndex }, -1);
+        moveData(table, tn, columns, -1);
         database.schemaManager.removeSchemaObjects(referencingObjects);
         database.schemaManager.removeSchemaObjects(constraintNameSet);
         database.schemaManager.removeSchemaObjects(indexNameSet);
-        database.schemaManager.removeSchemaObject(columnName);
+
+        for (int i = 0; i < columnNames.size(); i++) {
+            database.schemaManager.removeSchemaObject(columnNames.get(i));
+        }
+
         setNewTableInSchema(tn);
         setNewTablesInSchema(tableSet);
         updateConstraints(tn, emptySet);

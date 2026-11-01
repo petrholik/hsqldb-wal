@@ -36,6 +36,7 @@ import org.hsqldb.error.Error;
 import org.hsqldb.error.ErrorCode;
 import org.hsqldb.error.HsqlException;
 import org.hsqldb.index.Index;
+import org.hsqldb.lib.ArrayUtil;
 import org.hsqldb.lib.HsqlArrayList;
 import org.hsqldb.lib.OrderedHashSet;
 import org.hsqldb.map.ValuePool;
@@ -702,6 +703,52 @@ public class StatementSchema extends Statement {
                                 newColumns.toArray(
                                     new ColumnSchema[newColumns.size()]),
                                 newLists);
+                            break;
+                        }
+
+                        case StatementTypes.DROP_COLUMNS : {
+                            String[]  names    = (String[]) arguments[2];
+                            Boolean[] cascades = (Boolean[]) arguments[3];
+                            Boolean[] ifExists = (Boolean[]) arguments[4];
+                            int[]     colIndex = new int[names.length];
+                            boolean[] cascade  = new boolean[names.length];
+                            int       count    = 0;
+
+                            for (int i = 0; i < names.length; i++) {
+                                int index = table.findColumn(names[i]);
+
+                                if (index == -1) {
+                                    if (ifExists[i].booleanValue()) {
+                                        continue;
+                                    }
+
+                                    throw Error.error(
+                                        ErrorCode.X_42501,
+                                        names[i]);
+                                }
+
+                                colIndex[count] = index;
+                                cascade[count]  = cascades[i].booleanValue();
+
+                                count++;
+                            }
+
+                            if (count == 0) {
+                                break;
+                            }
+
+                            colIndex = (int[]) ArrayUtil.resizeArray(
+                                colIndex,
+                                count);
+                            cascade = (boolean[]) ArrayUtil.resizeArray(
+                                cascade,
+                                count);
+
+                            TableWorks tableWorks = new TableWorks(
+                                session,
+                                table);
+
+                            tableWorks.dropColumns(colIndex, cascade);
                             break;
                         }
 
