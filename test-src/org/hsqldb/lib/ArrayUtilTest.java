@@ -119,4 +119,108 @@ public class ArrayUtilTest extends BaseTestCase {
         println(StringUtil.arrayToString(arr1));
         println(StringUtil.arrayToString(arr2));
     }
+
+    /**
+     * The row data of a table when several columns are dropped or added.
+     * Adjacent slots were not all skipped before.
+     */
+    @OfMethod("copyAdjustArray(java.lang.Object[],java.lang.Object[],int[],int)")
+    public void testCopyAdjustArraySeveralSlots() {
+
+        Object[] source = new Object[] {
+            "a", "b", "c", "d", "e"
+        };
+
+        assertCopyAdjust(source, new int[]{ 1, 2 }, -1, "a", "d", "e");
+        assertCopyAdjust(source, new int[]{ 0, 1, 2 }, -1, "d", "e");
+        assertCopyAdjust(source, new int[]{ 1, 3 }, -1, "a", "c", "e");
+        assertCopyAdjust(source, new int[]{ 3, 4 }, -1, "a", "b", "c");
+        assertCopyAdjust(source, new int[]{ 2 }, -1, "a", "b", "d", "e");
+        assertCopyAdjust(source, new int[]{ 5, 6 }, 1, "a", "b", "c", "d",
+                         "e", null, null);
+        assertCopyAdjust(source, new int[]{ 1, 2 }, 1, "a", null, null, "b",
+                         "c", "d", "e");
+        assertCopyAdjust(source, new int[]{ 0 }, 1, null, "a", "b", "c", "d",
+                         "e");
+    }
+
+    /**
+     * Compares copyAdjustArray with a plain copy for every set of slots
+     * removed from arrays of up to 7 elements, and for every set of up to 3
+     * slots added to them.
+     */
+    @OfMethod("copyAdjustArray(java.lang.Object[],java.lang.Object[],int[],int)")
+    public void testCopyAdjustArrayEverySetOfSlots() {
+
+        for (int length = 1; length <= 7; length++) {
+            Object[] source = new Object[length];
+
+            for (int i = 0; i < length; i++) {
+                source[i] = Integer.valueOf(i);
+            }
+
+            // removed: any subset of the slots of the source
+            for (int set = 0; set < 1 << length; set++) {
+                int[]    colindex = slots(set, length);
+                Object[] expected = new Object[length - colindex.length];
+
+                for (int i = 0, j = 0; i < length; i++) {
+                    if ((set & 1 << i) == 0) {
+                        expected[j++] = source[i];
+                    }
+                }
+
+                assertCopyAdjust(source, colindex, -1, expected);
+            }
+
+            // added: any 1 to 3 slots of the new array
+            for (int added = 1; added <= 3; added++) {
+                int width = length + added;
+
+                for (int set = 0; set < 1 << width; set++) {
+                    if (Integer.bitCount(set) != added) {
+                        continue;
+                    }
+
+                    int[]    colindex = slots(set, width);
+                    Object[] expected = new Object[width];
+
+                    for (int i = 0, j = 0; i < width; i++) {
+                        if ((set & 1 << i) == 0) {
+                            expected[i] = source[j++];
+                        }
+                    }
+
+                    assertCopyAdjust(source, colindex, 1, expected);
+                }
+            }
+        }
+    }
+
+    /**
+     * The positions of the bits of set, in ascending order.
+     */
+    private static int[] slots(int set, int width) {
+
+        int[] slots = new int[Integer.bitCount(set)];
+
+        for (int i = 0, j = 0; i < width; i++) {
+            if ((set & 1 << i) != 0) {
+                slots[j++] = i;
+            }
+        }
+
+        return slots;
+    }
+
+    private static void assertCopyAdjust(Object[] source, int[] colindex,
+                                         int adjust, Object... expected) {
+
+        Object[] dest = new Object[expected.length];
+
+        ArrayUtil.copyAdjustArray(source, dest, colindex, adjust);
+        assertEquals("slots " + java.util.Arrays.toString(colindex)
+                     + " adjust " + adjust, java.util.Arrays.toString(expected),
+                     java.util.Arrays.toString(dest));
+    }
 }

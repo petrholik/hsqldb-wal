@@ -1665,20 +1665,22 @@ public final class ArrayUtil {
 
         for (int i = 0, j = 0, counter = 0;
                 i < source.length && j < dest.length; i++, j++) {
-            if (counter < colindex.length) {
-                int adjustPos = colindex[counter];
 
-                if (adjust > 0) {
-                    if (adjustPos == j) {
-                        j++;
-                        counter++;
-                    }
-                } else {
-                    if (adjustPos == i) {
-                        i++;
-                        counter++;
-                    }
+            // skip all the adjacent slots, not only the first one
+            if (adjust > 0) {
+                while (counter < colindex.length && colindex[counter] == j) {
+                    j++;
+                    counter++;
                 }
+            } else {
+                while (counter < colindex.length && colindex[counter] == i) {
+                    i++;
+                    counter++;
+                }
+            }
+
+            if (i == source.length || j == dest.length) {
+                break;
             }
 
             dest[j] = source[i];
