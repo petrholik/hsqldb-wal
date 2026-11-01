@@ -929,6 +929,15 @@ public class ParserDDL extends ParserRoutine {
 
                         return compileAlterTableAddColumn(t);
 
+                    case Tokens.OPENBRACKET :
+                        if (cname != null) {
+                            throw unexpectedToken();
+                        }
+
+                        read();
+
+                        return compileAlterTableAddColumnList(t);
+
                     case Tokens.INDEX :
                     case Tokens.KEY :
                         if (!database.sqlSyntaxMys) {
@@ -2180,28 +2189,22 @@ public class ParserDDL extends ParserRoutine {
     Statement compileAlterTableAddColumn(Table table) {
 
         int                       colIndex    = table.getColumnCount();
-        HsqlArrayList<Constraint> list        = new HsqlArrayList<>();
-        Constraint constraint = new Constraint(
-            null,
-            null,
-            SchemaObject.ConstraintTypes.TEMP);
+        HsqlArrayList<Constraint> list        = newColumnConstraintList();
         Boolean                   ifNotExists = readIfNotExists();
+        ColumnSchema              column = readAddColumnDefinition(table, list);
 
-        list.add(constraint);
-        checkIsSimpleName();
-        checkIsSchemaObjectName();
+        if (token.tokenType == Tokens.COMMA) {
+            AddColumnList columns = new AddColumnList();
 
-        HsqlName hsqlName = database.nameManager.newColumnHsqlName(
-            table.getName(),
-            token.tokenString,
-            isDelimitedIdentifier());
+            columns.add(column, list, ifNotExists);
 
-        read();
+            while (readIfThis(Tokens.COMMA)) {
+                readThis(Tokens.ADD);
+                readIfThis(Tokens.COLUMN);
+                readAddColumn(table, columns);
+            }
 
-        ColumnSchema column = readColumnDefinitionOrNull(table, hsqlName, list);
-
-        if (column == null) {
-            throw Error.error(ErrorCode.X_42000);
+            return compileAlterTableAddColumns(table, columns);
         }
 
         if (token.tokenType == Tokens.BEFORE) {
@@ -2228,6 +2231,129 @@ public class ParserDDL extends ParserRoutine {
             args,
             null,
             writeLockNames);
+    }
+
+    /**
+     * ALTER TABLE ADD ( column definition { , column definition } ), after
+     * the open bracket.
+     */
+    Statement compileAlterTableAddColumnList(Table table) {
+
+        AddColumnList columns = new AddColumnList();
+
+        do {
+            readAddColumn(table, columns);
+        } while (readIfThis(Tokens.COMMA));
+
+        readThis(Tokens.CLOSEBRACKET);
+
+        return compileAlterTableAddColumns(table, columns);
+    }
+
+    /**
+     * ALTER TABLE with several new columns, which are added at the end of
+     * the table with one change of the table and its rows.
+     */
+    private Statement compileAlterTableAddColumns(
+            Table table,
+            AddColumnList columns) {
+
+        String         sql         = getLastPart();
+        ColumnSchema[] columnArray = new ColumnSchema[columns.columns.size()];
+        Boolean[]      ifNotExists = new Boolean[columns.ifNotExists.size()];
+
+        columns.columns.toArray(columnArray);
+        columns.ifNotExists.toArray(ifNotExists);
+
+        Object[] args = new Object[] {
+            Integer.valueOf(
+                StatementTypes.ADD_COLUMNS), table, columnArray,
+            columns.constraints, ifNotExists
+        };
+        HsqlName[] writeLockNames =
+            database.schemaManager.getCatalogAndBaseTableNames(
+                table.getName());
+
+        return new StatementSchema(
+            sql,
+            StatementTypes.ALTER_TABLE,
+            args,
+            null,
+            writeLockNames);
+    }
+
+    /**
+     * Reads [ IF NOT EXISTS ] column definition of one of several new
+     * columns. These are added at the end, so BEFORE is not allowed.
+     */
+    private void readAddColumn(Table table, AddColumnList columns) {
+
+        HsqlArrayList<Constraint> list        = newColumnConstraintList();
+        Boolean                   ifNotExists = readIfNotExists();
+        ColumnSchema              column = readAddColumnDefinition(table, list);
+
+        if (token.tokenType == Tokens.BEFORE) {
+            throw unexpectedToken();
+        }
+
+        columns.add(column, list, ifNotExists);
+    }
+
+    private ColumnSchema readAddColumnDefinition(
+            Table table,
+            HsqlArrayList<Constraint> list) {
+
+        checkIsSimpleName();
+        checkIsSchemaObjectName();
+
+        HsqlName hsqlName = database.nameManager.newColumnHsqlName(
+            table.getName(),
+            token.tokenString,
+            isDelimitedIdentifier());
+
+        read();
+
+        ColumnSchema column = readColumnDefinitionOrNull(table, hsqlName, list);
+
+        if (column == null) {
+            throw Error.error(ErrorCode.X_42000);
+        }
+
+        return column;
+    }
+
+    /**
+     * The constraint list of a new column starts with a TEMP constraint,
+     * which a PRIMARY KEY of the column replaces.
+     */
+    private static HsqlArrayList<Constraint> newColumnConstraintList() {
+
+        HsqlArrayList<Constraint> list = new HsqlArrayList<>();
+
+        list.add(
+            new Constraint(null, null, SchemaObject.ConstraintTypes.TEMP));
+
+        return list;
+    }
+
+    /**
+     * The new columns of ALTER TABLE ADD with several columns.
+     */
+    private static class AddColumnList {
+
+        final HsqlArrayList<ColumnSchema> columns = new HsqlArrayList<>();
+        final HsqlArrayList<HsqlArrayList<Constraint>> constraints =
+            new HsqlArrayList<>();
+        final HsqlArrayList<Boolean> ifNotExists = new HsqlArrayList<>();
+
+        void add(
+                ColumnSchema column,
+                HsqlArrayList<Constraint> list,
+                Boolean ifNotExistsColumn) {
+            columns.add(column);
+            constraints.add(list);
+            ifNotExists.add(ifNotExistsColumn);
+        }
     }
 
     Statement compileAlterTableAddPrimaryKey(

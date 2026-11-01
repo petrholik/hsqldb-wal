@@ -668,6 +668,43 @@ public class StatementSchema extends Statement {
                             break;
                         }
 
+                        case StatementTypes.ADD_COLUMNS : {
+                            ColumnSchema[] columns =
+                                (ColumnSchema[]) arguments[2];
+                            HsqlArrayList<HsqlArrayList<Constraint>> lists =
+                                (HsqlArrayList<HsqlArrayList<Constraint>>) arguments[3];
+                            Boolean[] ifNotExists = (Boolean[]) arguments[4];
+                            HsqlArrayList<ColumnSchema> newColumns =
+                                new HsqlArrayList<>();
+                            HsqlArrayList<HsqlArrayList<Constraint>> newLists =
+                                new HsqlArrayList<>();
+
+                            for (int i = 0; i < columns.length; i++) {
+                                if (ifNotExists[i].booleanValue()
+                                        && table.findColumn(
+                                            columns[i].getName().name) != -1) {
+                                    continue;
+                                }
+
+                                newColumns.add(columns[i]);
+                                newLists.add(lists.get(i));
+                            }
+
+                            if (newColumns.isEmpty()) {
+                                break;
+                            }
+
+                            TableWorks tableWorks = new TableWorks(
+                                session,
+                                table);
+
+                            tableWorks.addColumns(
+                                newColumns.toArray(
+                                    new ColumnSchema[newColumns.size()]),
+                                newLists);
+                            break;
+                        }
+
                         case StatementTypes.ALTER_COLUMN_TYPE : {
                             ColumnSchema column = (ColumnSchema) arguments[2];
                             Type         type   = (Type) arguments[3];

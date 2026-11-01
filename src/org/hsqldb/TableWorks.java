@@ -323,22 +323,106 @@ public class TableWorks {
             int colIndex,
             HsqlArrayList<Constraint> constraints) {
 
-        Index      index          = null;
-        Constraint mainConstraint = null;
-        boolean    addFK          = false;
-        boolean    addUnique      = false;
-        boolean    addCheck       = false;
+        HsqlArrayList<HsqlArrayList<Constraint>> constraintLists =
+            new HsqlArrayList<>();
 
-        checkAddColumn(column);
+        constraintLists.add(constraints);
+        addColumns(
+            new ColumnSchema[]{ column },
+            new int[]{ colIndex },
+            constraintLists);
+    }
 
-        Constraint c = constraints.get(0);
+    /**
+     * Adds the columns at the end of the table. The table definition is
+     * changed and the rows are copied once for all the columns, and either
+     * all the columns are added or none.
+     *
+     * @param columns the new columns
+     * @param constraintLists the constraints of each column: its primary key
+     *   or a TEMP constraint, then its UNIQUE, FOREIGN KEY and CHECK
+     *   constraints
+     */
+    void addColumns(
+            ColumnSchema[] columns,
+            HsqlArrayList<HsqlArrayList<Constraint>> constraintLists) {
 
-        if (c.getConstraintType() == SchemaObject.ConstraintTypes.PRIMARY_KEY) {
-            if (column.getDataType().isLobType()) {
+        int[] colIndex = new int[columns.length];
+
+        for (int i = 0; i < columns.length; i++) {
+            colIndex[i] = table.getColumnCount() + i;
+        }
+
+        addColumns(columns, colIndex, constraintLists);
+    }
+
+    /**
+     * Adds one column at any position, or several columns at the end.
+     */
+    private void addColumns(
+            ColumnSchema[] columns,
+            int[] colIndex,
+            HsqlArrayList<HsqlArrayList<Constraint>> constraintLists) {
+
+        OrderedHashSet<String> columnNames     = new OrderedHashSet<>();
+        OrderedHashSet<String> constraintNames = new OrderedHashSet<>();
+        boolean                hasIdentity     = false;
+
+        for (int i = 0; i < columns.length; i++) {
+            ColumnSchema column = columns[i];
+
+            checkAddColumn(column);
+
+            if (!columnNames.add(column.getName().name)) {
+                throw Error.error(ErrorCode.X_42504, column.getName().name);
+            }
+
+            if (column.isIdentity()) {
+                if (hasIdentity) {
+                    throw Error.error(ErrorCode.X_42525);
+                }
+
+                hasIdentity = true;
+            }
+
+            // all names are checked before any is registered
+            HsqlArrayList<Constraint> constraints = constraintLists.get(i);
+
+            for (int j = 0; j < constraints.size(); j++) {
+                Constraint c = constraints.get(j);
+
+                if (c.getConstraintType()
+                        == SchemaObject.ConstraintTypes.TEMP) {
+                    continue;
+                }
+
+                if (!constraintNames.add(c.getName().name)) {
+                    throw Error.error(ErrorCode.X_42504, c.getName().name);
+                }
+
+                database.schemaManager.checkSchemaObjectNotExists(c.getName());
+            }
+        }
+
+        Constraint primaryKey = null;
+
+        for (int i = 0; i < columns.length; i++) {
+            Constraint c = constraintLists.get(i).get(0);
+
+            if (c.getConstraintType()
+                    != SchemaObject.ConstraintTypes.PRIMARY_KEY) {
+                continue;
+            }
+
+            if (columns[i].getDataType().isLobType()) {
                 throw Error.error(ErrorCode.X_42534);
             }
 
-            c.core.mainCols = new int[]{ colIndex };
+            if (primaryKey != null) {
+                throw Error.error(ErrorCode.X_42532);
+            }
+
+            c.core.mainCols = new int[]{ colIndex[i] };
 
             database.schemaManager.checkSchemaObjectNotExists(c.getName());
 
@@ -346,24 +430,93 @@ public class TableWorks {
                 throw Error.error(ErrorCode.X_42530);
             }
 
-            addUnique = true;
-        } else {
-            c = null;
+            primaryKey = c;
         }
 
         Table tn = table.moveDefinition(
             session,
             table.tableType,
-            new ColumnSchema[]{ column },
-            c,
+            columns,
+            primaryKey,
             null,
-            new int[]{ colIndex },
+            colIndex,
             1,
             emptySet,
             emptySet);
+        HsqlArrayList<Constraint> mainConstraints = new HsqlArrayList<>();
+
+        for (int i = 0; i < columns.length; i++) {
+            HsqlArrayList<Constraint> constraints = constraintLists.get(i);
+            Constraint mainConstraint = addColumnConstraints(
+                tn,
+                columns[i],
+                colIndex[i],
+                constraints,
+                primaryKey != null && constraints.get(0) == primaryKey);
+
+            if (mainConstraint != null) {
+                mainConstraints.add(mainConstraint);
+            }
+        }
+
+        for (int i = 0; i < columns.length; i++) {
+            columns[i].compile(session, tn);
+        }
+
+        moveData(table, tn, colIndex, 1);
+
+        for (int i = 0; i < mainConstraints.size(); i++) {
+            Constraint mainConstraint = mainConstraints.get(i);
+
+            mainConstraint.getMain().addConstraint(mainConstraint);
+        }
+
+        for (int i = 0; i < constraintLists.size(); i++) {
+            registerConstraintNames(constraintLists.get(i));
+        }
+
+        setNewTableInSchema(tn);
+        updateConstraints(tn, emptySet);
+
+        for (int i = 0; i < columns.length; i++) {
+            database.schemaManager.addSchemaObject(columns[i]);
+        }
+
+        database.schemaManager.recompileDependentObjects(tn);
+        tn.compile(session, null);
+
+        TriggerDef[] triggers = table.getTriggers();
+
+        for (int i = 0; i < triggers.length; i++) {
+            if (triggers[i] instanceof TriggerDefSQL) {
+                triggers[i].compile(session, null);
+            }
+        }
+
+        table = tn;
+    }
+
+    /**
+     * Adds the UNIQUE, FOREIGN KEY and CHECK constraints of a new column to
+     * the new table. Returns the constraint to add to the referenced table
+     * for a FOREIGN KEY, or null.
+     *
+     * @param addUnique true when the column is the primary key
+     */
+    private Constraint addColumnConstraints(
+            Table tn,
+            ColumnSchema column,
+            int colIndex,
+            HsqlArrayList<Constraint> constraints,
+            boolean addUnique) {
+
+        Index      index          = null;
+        Constraint mainConstraint = null;
+        boolean    addFK          = false;
+        boolean    addCheck       = false;
 
         for (int i = 1; i < constraints.size(); i++) {
-            c = constraints.get(i);
+            Constraint c = constraints.get(i);
 
             switch (c.getConstraintType()) {
 
@@ -497,29 +650,7 @@ public class TableWorks {
             }
         }
 
-        column.compile(session, tn);
-        moveData(table, tn, new int[]{ colIndex }, 1);
-
-        if (mainConstraint != null) {
-            mainConstraint.getMain().addConstraint(mainConstraint);
-        }
-
-        registerConstraintNames(constraints);
-        setNewTableInSchema(tn);
-        updateConstraints(tn, emptySet);
-        database.schemaManager.addSchemaObject(column);
-        database.schemaManager.recompileDependentObjects(tn);
-        tn.compile(session, null);
-
-        TriggerDef[] triggers = table.getTriggers();
-
-        for (int i = 0; i < triggers.length; i++) {
-            if (triggers[i] instanceof TriggerDefSQL) {
-                triggers[i].compile(session, null);
-            }
-        }
-
-        table = tn;
+        return mainConstraint;
     }
 
     void updateConstraints(

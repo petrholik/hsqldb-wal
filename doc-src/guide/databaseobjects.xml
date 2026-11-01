@@ -2125,6 +2125,28 @@
       of the <literal>&lt;default clause&gt;</literal> or the generated
       value.</simpara>
 
+      <simpara><emphasis>add column list</emphasis></simpara>
+
+      <simpara><literal>&lt;add column list&gt; ::= &lt;add column
+      definition&gt; { &lt;comma&gt; &lt;add column definition&gt; }... | ADD
+      &lt;left paren&gt; [IF NOT EXISTS] &lt;column definition&gt; {
+      &lt;comma&gt; [IF NOT EXISTS] &lt;column definition&gt; }... &lt;right
+      paren&gt;</literal></simpara>
+
+      <simpara>Add several columns to an existing table in one statement.
+      The columns are added at the end of the table, in the given order, so
+      <literal>BEFORE</literal> cannot be used. The table and its rows are
+      changed once for all the columns, which is faster than one statement
+      for each column when the table has many rows. Either all the columns
+      are added or none: if one of them cannot be added, for example because
+      a column of that name exists or the table contains rows and a
+      <literal>NOT NULL</literal> column has no default, the statement fails
+      and the table is not changed. A column with <literal>IF NOT
+      EXISTS</literal> that already exists is skipped.</simpara>
+
+      <programlisting>ALTER TABLE t ADD COLUMN a INT DEFAULT 0, ADD COLUMN b VARCHAR(20)
+ALTER TABLE t ADD (a INT DEFAULT 0, b VARCHAR(20))</programlisting>
+
       <indexterm significance="preferred" type="sql">
         <primary>DROP COLUMN</primary>
       </indexterm>

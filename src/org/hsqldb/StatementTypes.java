@@ -290,6 +290,7 @@ public interface StatementTypes {
     int SET_TABLE_NEW_TABLESPACE = 1160;
     int SET_TABLE_SET_TABLESPACE = 1161;
     int LOG_SCHEMA_STATEMENT     = 1162;
+    int ADD_COLUMNS              = 1163;
 
     // hsqldb sql implementation
     int CONDITION = 1211;    // element of IF
