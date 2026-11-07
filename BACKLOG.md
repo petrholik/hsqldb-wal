@@ -16,6 +16,9 @@ Candidates to report to HSQLDB, each with its test:
   end up in a copy whose header says it is saved, so the restored database
   ignores the .backup file (`HotBackupTest`; with HSQLDB 2.7.5, 3 of 40
   backups were broken in a run with writes during each backup).
+- A NOT BLOCKING backup to a .tar or .tar.gz archive fails with "Seems that
+  the input data changed" when LOBs are written during the backup, as the
+  .lobs file grows while it is copied (`HotBackupTest`).
 - `ArrayUtil.copyAdjustArray` skips only the first of adjacent slots that
   are removed or added (`ArrayUtilTest`); HSQLDB itself does not call it
   with adjacent slots.

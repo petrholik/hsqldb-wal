@@ -332,6 +332,113 @@ public class HotBackupTest extends TestCase {
         }
     }
 
+    /**
+     * The .lobs file grows with the LOBs written during a backup. A .tar.gz
+     * archive records the size of each file before it copies the file, so
+     * the backup copies the .lobs file as it was when the backup started,
+     * which has all the LOBs of the backup.
+     */
+    public void testTarBackupWhileLobsAreWritten() throws Exception {
+
+        final int rows   = 300;
+        final int rounds = 2;
+        String    url    = url(new File(dir, "db"), "");
+
+        try (Connection c = DriverManager.getConnection(url, "SA", "")) {
+            execute(c, "CREATE CACHED TABLE L(ID INT PRIMARY KEY, C CLOB)");
+
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO L VALUES (?, ?)")) {
+                for (int i = 0; i < rows; i++) {
+                    ps.setInt(1, i);
+                    ps.setString(2, largeText(i));
+                    ps.executeUpdate();
+                }
+            }
+
+            AtomicBoolean           stop      = new AtomicBoolean();
+            AtomicInteger           committed = new AtomicInteger(rows);
+            AtomicReference<String> failure   = new AtomicReference<>();
+            Thread writer = new Thread(() -> {
+                try (Connection w = DriverManager.getConnection(url, "SA", "");
+                        PreparedStatement ps = w.prepareStatement(
+                            "INSERT INTO L VALUES (?, ?)")) {
+                    for (int id = rows; !stop.get(); id++) {
+                        ps.setInt(1, id);
+                        ps.setString(2, largeText(id));
+                        ps.executeUpdate();
+                        committed.set(id + 1);
+                    }
+                } catch (SQLException e) {
+                    failure.set(e.toString());
+                }
+            });
+
+            writer.start();
+
+            try {
+                for (int round = 0; round < rounds; round++) {
+                    File backup = new File(dir, "backup" + round);
+                    int  before = committed.get();
+
+                    backup(c, backup, false);
+
+                    int after = committed.get();
+
+                    extract(backup);
+
+                    try (Connection b = DriverManager.getConnection(
+                            url(backup, ""), "SA", "")) {
+                        int count = count(b, "SELECT COUNT(*) FROM L");
+
+                        assertTrue("round " + round + " rows " + count
+                                   + ", expected " + before + " to "
+                                   + (after + 1), count >= before
+                                                  && count <= after + 1);
+
+                        try (Statement st = b.createStatement();
+                                ResultSet rs = st.executeQuery(
+                                    "SELECT ID, C FROM L ORDER BY ID")) {
+                            while (rs.next()) {
+                                assertEquals("round " + round + " clob "
+                                             + rs.getInt(1),
+                                             largeText(rs.getInt(1)),
+                                             rs.getString(2));
+                            }
+                        }
+
+                        assertEquals(null, checkIndexes(b));
+                        execute(b, "SHUTDOWN");
+                    }
+
+                    deleteRecursively(backup);
+                }
+            } finally {
+                stop.set(true);
+                writer.join();
+            }
+
+            assertNull(failure.get());
+            execute(c, "SHUTDOWN");
+        }
+    }
+
+    /**
+     * About 20000 characters, which take two blocks of the .lobs file.
+     */
+    private static String largeText(int id) {
+
+        StringBuilder sb = new StringBuilder(20100);
+
+        sb.append(id).append(':');
+
+        while (sb.length() < 20000) {
+            sb.append("receipt line ").append(id).append(' ');
+        }
+
+        return sb.toString();
+    }
+
     public void testBackupsAreConsistentLocks() throws Exception {
         backupsAreConsistent("");
     }

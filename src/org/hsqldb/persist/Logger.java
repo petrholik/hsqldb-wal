@@ -2693,6 +2693,20 @@ public class Logger implements EventLogInterface {
                         isw.setSizeLimit(fileLength);
                         backup.setStream(logFileExtension, isw);
                     }
+
+                    // lobs, which grow with the new LOBs during the backup:
+                    // the LOBs of the backup are in the file already, a LOB
+                    // in a row is not changed in place (JDBC changes a copy)
+                    // and the space of deleted LOBs is reused only after a
+                    // checkpoint, which waits for the end of the backup
+                    file = new File(dbPath + lobsFileExtension);
+
+                    if (file.exists()) {
+                        isw = new InputStreamWrapper(new FileInputStream(file));
+
+                        isw.setSizeLimit(file.length());
+                        backup.setStream(lobsFileExtension, isw);
+                    }
                 }
 
                 if (asFiles) {
