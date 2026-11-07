@@ -253,6 +253,18 @@ run_suite() {
     fi
 }
 
+# prints the message and the start of the stack trace of a failed JUnit test
+# (class#method) from the log of the suite
+print_failure() {
+    local log=$1 test=$2
+    local class=${test%#*} method=${test#*#}
+
+    awk -v head=") $method($class)" '
+        /^[0-9]+\) / { show = index($0, head) > 0; lines = 0 }
+        show && lines < 25 { print "        " $0; lines++ }
+    ' "$log"
+}
+
 # prints the failures not ignored and the ignored tests that pass; returns 1
 # when a test fails that is not ignored
 compare_suite() {
@@ -298,6 +310,16 @@ compare_suite() {
     if [ -n "$new" ]; then
         echo "$suite: FAILURES ($(printf '%s\n' "$new" | wc -l)):"
         printf '%s\n' "$new" | sed 's/^/    /'
+
+        # the CI log has no other way to the reason of a failure
+        case "$suite" in
+            junit | alltests)
+                printf '%s\n' "$new" | while read -r test; do
+                    print_failure "$WORK/run/$suite.log" "$test"
+                done
+                ;;
+        esac
+
         return 1
     fi
 
