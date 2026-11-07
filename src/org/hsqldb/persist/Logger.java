@@ -2649,6 +2649,20 @@ public class Logger implements EventLogInterface {
                     InputStreamWrapper isw;
                     File               file = null;
 
+                    // The files are copied while they change. Before the
+                    // copy, they are set as modified, as after a crash: the
+                    // restored database applies the .backup file to the
+                    // copy of the .data file and replays the .log file.
+                    synchronized (this) {
+                        if (hasCache()) {
+                            getCache().setModifiedForBackup();
+                        }
+
+                        if (log != null) {
+                            log.setModifiedForBackup();
+                        }
+                    }
+
                     if (hasCache()) {
                         DataFileCache dataFileCache = getCache();
                         RAShadowFile  shadowFile =

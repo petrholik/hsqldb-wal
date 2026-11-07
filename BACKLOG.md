@@ -7,6 +7,22 @@ Nothing at the moment. Adding and dropping several columns in one
 `dropColumns`, `TestSelfAlterTableAddColumns.txt` and
 `TestSelfAlterTableDropColumns.txt`).
 
+## Upstream bugs fixed here
+
+Candidates to report to HSQLDB, each with its test:
+
+- A NOT BLOCKING backup made when no row was written to the .data file
+  since the last checkpoint can be corrupt: rows written during the copy
+  end up in a copy whose header says it is saved, so the restored database
+  ignores the .backup file (`HotBackupTest`; with HSQLDB 2.7.5, 3 of 40
+  backups were broken in a run with writes during each backup).
+- `ArrayUtil.copyAdjustArray` skips only the first of adjacent slots that
+  are removed or added (`ArrayUtilTest`); HSQLDB itself does not call it
+  with adjacent slots.
+- Statements in the .log are replayed as the system user, so a logged
+  `SET INITIAL SCHEMA DEFAULT` stops the replay and the rest of the log is
+  dropped (`LogReplaySessionUserTest`).
+
 ## Known upstream behaviour
 
 ### A CHECK constraint of an added column is not checked on existing rows

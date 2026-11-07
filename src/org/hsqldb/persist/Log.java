@@ -640,6 +640,14 @@ public class Log {
     }
 
     /**
+     * Saves the modified state before a NOT BLOCKING backup copies the
+     * files, so that the backup is restored as after a crash.
+     */
+    void setModifiedForBackup() {
+        setModified(null);
+    }
+
+    /**
      * Returns true if anything was written to the .log since the last
      * checkpoint.
      */

@@ -1401,6 +1401,40 @@ public class DataFileCache {
         return dataFile != null;
     }
 
+    /**
+     * Prepares the .data file for a NOT BLOCKING backup, which copies the
+     * files while rows are written to them. When no row was written since
+     * the checkpoint, the header of the .data file says that the file is
+     * saved, and a database restored from a copy that got rows written
+     * during the copy would not apply the .backup file to it. This sets the
+     * file as before the first row is written: the first page is copied to
+     * the .backup file, which is synced, then the header is set as not
+     * saved. The restored database then always applies the .backup file.
+     */
+    public void setModifiedForBackup() {
+
+        writeLock.lock();
+
+        try {
+            if (fileModified || shadowFile == null) {
+                return;
+            }
+
+            try {
+                shadowFile.copy(0, Positions.MIN_INITIAL_FREE_POS);
+                shadowFile.synch();
+            } catch (Throwable t) {
+                logSevereEvent("DataFileCache.setModifiedForBackup", t, 0);
+
+                throw Error.error(ErrorCode.DATA_FILE_ERROR, t);
+            }
+
+            setFileModified();
+        } finally {
+            writeLock.unlock();
+        }
+    }
+
     protected void setFileModified() {
 
         try {
