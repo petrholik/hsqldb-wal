@@ -431,6 +431,139 @@ public class HotBackupTest extends TestCase {
         }
     }
 
+    /**
+     * A backup started while a checkpoint runs waits for the end of the
+     * checkpoint, then it backs up the database. In the LOCKS and MVLOCKS
+     * modes the backup takes no locks, so nothing else holds it back; it
+     * failed with "backup in progress". In the MVCC mode the transaction
+     * manager holds it back.
+     */
+    public void testBackupDuringCheckpointWaitsLocks() throws Exception {
+        backupDuringCheckpoint(";hsqldb.tx=locks");
+    }
+
+    public void testBackupDuringCheckpointWaitsMvlocks() throws Exception {
+        backupDuringCheckpoint(";hsqldb.tx=mvlocks");
+    }
+
+    public void testBackupDuringCheckpointWaitsMvcc() throws Exception {
+        backupDuringCheckpoint(";hsqldb.tx=mvcc");
+    }
+
+    private void backupDuringCheckpoint(String txProperties) throws Exception {
+
+        final int rows      = 100000;
+        final int lobs      = 20;
+        String    url       = url(new File(dir, "db"), txProperties);
+        File      backup    = new File(dir, "backup");
+        File      newScript = new File(dir, "db/test.script.new");
+
+        try (Connection c = DriverManager.getConnection(url, "SA", "")) {
+
+            // the checkpoint writes the MEMORY table to the .script, which
+            // takes a while, and deletes the LOBs of the deleted rows
+            execute(c, "CREATE MEMORY TABLE M(ID INT PRIMARY KEY,"
+                       + " V VARCHAR(300))");
+            execute(c, "CREATE CACHED TABLE L(ID INT PRIMARY KEY, C CLOB)");
+            c.setAutoCommit(false);
+
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO M VALUES (?, ?)")) {
+                for (int i = 0; i < rows; i++) {
+                    ps.setInt(1, i);
+                    ps.setString(2, "padding padding padding padding"
+                                    + " padding padding padding padding"
+                                    + " padding padding padding padding"
+                                    + " padding padding padding padding"
+                                    + " padding padding padding " + i);
+                    ps.executeUpdate();
+                }
+            }
+
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO L VALUES (?, ?)")) {
+                for (int i = 0; i < lobs; i++) {
+                    ps.setInt(1, i);
+                    ps.setString(2, largeText(i));
+                    ps.executeUpdate();
+                }
+            }
+
+            execute(c, "DELETE FROM L WHERE ID >= " + lobs / 2);
+            c.commit();
+            c.setAutoCommit(true);
+
+            AtomicLong              checkpointEnd = new AtomicLong();
+            AtomicLong              backupStart   = new AtomicLong();
+            AtomicLong              backupEnd     = new AtomicLong();
+            AtomicReference<String> checkpointFailure =
+                new AtomicReference<>();
+            AtomicReference<String> backupFailure = new AtomicReference<>();
+
+            try (Connection k = DriverManager.getConnection(url, "SA", "");
+                    Connection b = DriverManager.getConnection(url, "SA",
+                        "")) {
+                Thread checkpoint = new Thread(() -> {
+                    try {
+                        execute(k, "CHECKPOINT");
+                    } catch (SQLException e) {
+                        checkpointFailure.set(e.toString());
+                    }
+
+                    checkpointEnd.set(System.nanoTime());
+                });
+                Thread backupThread = new Thread(() -> {
+                    backupStart.set(System.nanoTime());
+
+                    try {
+                        backup(b, backup, false);
+                    } catch (SQLException e) {
+                        backupFailure.set(e.toString());
+                    }
+
+                    backupEnd.set(System.nanoTime());
+                });
+
+                checkpoint.start();
+                waitForFile(newScript);
+                backupThread.start();
+                checkpoint.join();
+                backupThread.join();
+            }
+
+            assertNull(checkpointFailure.get());
+            assertTrue("the checkpoint ended before the backup started",
+                       backupStart.get() < checkpointEnd.get());
+            assertNull("the backup waits for the checkpoint, it does not fail",
+                       backupFailure.get());
+            assertTrue("the backup ended before the checkpoint",
+                       backupEnd.get() > checkpointEnd.get());
+
+            // not in the backup
+            execute(c, "INSERT INTO M VALUES (-1, 'after the backup')");
+            execute(c, "SHUTDOWN");
+        }
+
+        extract(backup);
+
+        try (Connection c = DriverManager.getConnection(url(backup, ""), "SA",
+                "")) {
+            assertEquals(rows, count(c, "SELECT COUNT(*) FROM M"));
+            assertEquals(lobs / 2, count(c, "SELECT COUNT(*) FROM L"));
+
+            try (Statement st = c.createStatement();
+                    ResultSet rs = st.executeQuery(
+                        "SELECT ID, C FROM L ORDER BY ID")) {
+                while (rs.next()) {
+                    assertEquals(largeText(rs.getInt(1)), rs.getString(2));
+                }
+            }
+
+            assertEquals(null, checkIndexes(c));
+            execute(c, "SHUTDOWN");
+        }
+    }
+
     private static Thread startBackup(String url, File backupDir,
                                       AtomicReference<String> failure) {
 

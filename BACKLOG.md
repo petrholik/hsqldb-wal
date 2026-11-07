@@ -19,6 +19,12 @@ Candidates to report to HSQLDB, each with its test:
 - A NOT BLOCKING backup to a .tar or .tar.gz archive fails with "Seems that
   the input data changed" when LOBs are written during the backup, as the
   .lobs file grows while it is copied (`HotBackupTest`).
+- A NOT BLOCKING backup started while a checkpoint runs, such as the
+  automatic one when the .log passes its size, fails with "backup in
+  progress" in the LOCKS and MVLOCKS modes: the backup takes no locks, so
+  it is not held back until the checkpoint ends. It now waits for the end
+  of the checkpoint (`HotBackupTest`). In the MVCC mode the transaction
+  manager holds it back.
 - `ArrayUtil.copyAdjustArray` skips only the first of adjacent slots that
   are removed or added (`ArrayUtilTest`); HSQLDB itself does not call it
   with adjacent slots.

@@ -168,6 +168,9 @@ public class Logger implements EventLogInterface {
     AtomicInteger backupState     = new AtomicInteger();
     AtomicInteger checkpointState = new AtomicInteger();
 
+    // a backup started while a checkpoint runs waits on this for its end
+    private final Object backupStateMonitor = new Object();
+
     //
     long maxLogSize;
 
@@ -1216,9 +1219,46 @@ public class Logger implements EventLogInterface {
                 }
             }
         } finally {
-            backupState.set(stateNormal);
+            setBackupStateNormal();
             checkpointState.set(stateCheckpointNormal);
             database.lobManager.unlock();
+        }
+    }
+
+    /**
+     * Starts a backup. A checkpoint that is running is waited for: in the
+     * LOCKS and MVLOCKS modes a NOT BLOCKING backup takes no locks, so it can
+     * start while a CHECKPOINT statement or an automatic checkpoint runs, and
+     * failing it then told the user that another backup was in progress.
+     */
+    private void setBackupStateBackup() {
+
+        synchronized (backupStateMonitor) {
+            while (!backupState.compareAndSet(stateNormal, stateBackup)) {
+                if (backupState.get() == stateBackup) {
+                    throw Error.error(
+                        ErrorCode.BACKUP_ERROR,
+                        "backup in progress");
+                }
+
+                try {
+                    backupStateMonitor.wait();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+
+                    throw Error.error(
+                        ErrorCode.BACKUP_ERROR,
+                        "interrupted while waiting for a checkpoint");
+                }
+            }
+        }
+    }
+
+    private void setBackupStateNormal() {
+
+        synchronized (backupStateMonitor) {
+            backupState.set(stateNormal);
+            backupStateMonitor.notifyAll();
         }
     }
 
@@ -2475,9 +2515,7 @@ public class Logger implements EventLogInterface {
             boolean compressed,
             boolean files) {
 
-        if (!backupState.compareAndSet(stateNormal, stateBackup)) {
-            throw Error.error(ErrorCode.BACKUP_ERROR, "backup in progress");
-        }
+        setBackupStateBackup();
 
         if (blocking) {
             database.lobManager.lock();
@@ -2492,14 +2530,14 @@ public class Logger implements EventLogInterface {
                         files);
                 }
             } finally {
-                backupState.set(stateNormal);
+                setBackupStateNormal();
                 database.lobManager.unlock();
             }
         } else {
             try {
                 backupInternal(destPath, script, blocking, compressed, files);
             } finally {
-                backupState.set(stateNormal);
+                setBackupStateNormal();
             }
         }
     }

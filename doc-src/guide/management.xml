@@ -1657,7 +1657,9 @@
       crash: the .backup file is applied to the copy of the .data file and
       the .log file is replayed. During a hot backup, statements that read
       or change data and DDL statements go on, while CHECKPOINT and SHUTDOWN
-      wait until the backup ends.</simpara>
+      wait until the backup ends. A hot backup started while a checkpoint
+      runs waits until the checkpoint ends. A hot backup started while
+      another backup runs fails.</simpara>
 
       <simpara>If AS FILES is specified, the database files are copied to a
       directory specified by &lt;file path&gt; without any compression. The
