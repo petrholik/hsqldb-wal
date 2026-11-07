@@ -47,6 +47,7 @@ import java.util.Properties;
 import java.util.Random;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.hsqldb.lib.tar.TarReader;
@@ -301,6 +302,130 @@ public class HotBackupTest extends TestCase {
             assertEquals(1000,
                          count(c, "SELECT COUNT(*) FROM T WHERE V = 'changed'"));
             assertEquals(0, count(c, "SELECT COUNT(J) FROM S"));
+            assertEquals(null, checkIndexes(c));
+            execute(c, "SHUTDOWN");
+        }
+    }
+
+    /**
+     * A CHECKPOINT during a backup, like the one started when the .log
+     * passes its size, waits for the end of the backup, while the other
+     * sessions go on committing; then it runs. MVLOCKS, as in the cash
+     * register application.
+     */
+    public void testCheckpointDuringBackupDoesNotStopWriters()
+            throws Exception {
+
+        final int rows   = 200000;
+        String    url    = url(new File(dir, "db"), ";hsqldb.tx=mvlocks");
+        File      backup = new File(dir, "backup");
+
+        try (Connection c = DriverManager.getConnection(url, "SA", "")) {
+            execute(c, "CREATE CACHED TABLE T(ID INT PRIMARY KEY,"
+                       + " V VARCHAR(300))");
+            execute(c, "CREATE CACHED TABLE W(ID INT PRIMARY KEY)");
+            c.setAutoCommit(false);
+
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO T VALUES (?, ?)")) {
+                for (int i = 0; i < rows; i++) {
+                    ps.setInt(1, i);
+                    ps.setString(2, "padding padding padding padding"
+                                    + " padding padding padding padding"
+                                    + " padding padding padding " + i);
+                    ps.executeUpdate();
+                }
+            }
+
+            c.commit();
+            c.setAutoCommit(true);
+            execute(c, "CHECKPOINT");
+
+            AtomicBoolean           stop    = new AtomicBoolean();
+            AtomicReference<String> failure = new AtomicReference<>();
+            java.util.List<Long>    commits =
+                java.util.Collections.synchronizedList(
+                    new java.util.ArrayList<>());
+            Thread writer = new Thread(() -> {
+                try (Connection w = DriverManager.getConnection(url, "SA", "");
+                        PreparedStatement ps = w.prepareStatement(
+                            "INSERT INTO W VALUES (?)")) {
+                    for (int id = 0; !stop.get(); id++) {
+                        ps.setInt(1, id);
+                        ps.executeUpdate();
+                        commits.add(System.nanoTime());
+                    }
+                } catch (SQLException e) {
+                    failure.set(e.toString());
+                }
+            });
+            AtomicLong              backupEnd     = new AtomicLong();
+            AtomicLong              checkpointEnd = new AtomicLong();
+            AtomicReference<String> backupFailure = new AtomicReference<>();
+            AtomicReference<String> checkpointFailure =
+                new AtomicReference<>();
+            Thread backupThread = new Thread(() -> {
+                try (Connection b = DriverManager.getConnection(url, "SA",
+                        "")) {
+                    backup(b, backup, false);
+                } catch (SQLException e) {
+                    backupFailure.set(e.toString());
+                }
+
+                backupEnd.set(System.nanoTime());
+            });
+            Thread checkpoint = new Thread(() -> {
+                try (Connection k = DriverManager.getConnection(url, "SA",
+                        "")) {
+                    execute(k, "CHECKPOINT");
+                } catch (SQLException e) {
+                    checkpointFailure.set(e.toString());
+                }
+
+                checkpointEnd.set(System.nanoTime());
+            });
+
+            writer.start();
+            backupThread.start();
+            waitForFile(new File(backup, "backup.tar.gz-partial"));
+
+            long checkpointStart = System.nanoTime();
+
+            checkpoint.start();
+            backupThread.join();
+            checkpoint.join();
+            stop.set(true);
+            writer.join();
+
+            assertNull(failure.get());
+            assertNull(backupFailure.get());
+            assertNull("the CHECKPOINT waits, it does not fail",
+                       checkpointFailure.get());
+            assertTrue("the CHECKPOINT ended before the backup",
+                       checkpointEnd.get() >= backupEnd.get());
+
+            // without a backup long enough, nothing can be said
+            if (backupEnd.get() - checkpointStart > 300 * 1000000L) {
+                long during;
+
+                synchronized (commits) {
+                    during = commits.stream().filter(
+                        t -> t > checkpointStart + 100 * 1000000L
+                             && t < backupEnd.get()).count();
+                }
+
+                assertTrue("no commit while the CHECKPOINT waited",
+                           during > 0);
+            }
+
+            execute(c, "SHUTDOWN");
+        }
+
+        extract(backup);
+
+        try (Connection c = DriverManager.getConnection(url(backup, ""), "SA",
+                "")) {
+            assertEquals(rows, count(c, "SELECT COUNT(*) FROM T"));
             assertEquals(null, checkIndexes(c));
             execute(c, "SHUTDOWN");
         }
