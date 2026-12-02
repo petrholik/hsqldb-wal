@@ -1,4 +1,4 @@
-/* Copyright (c) 2001-2025, The HSQL Development Group
+/* Copyright (c) 2001-2026, The HSQL Development Group
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -196,7 +196,7 @@ import org.hsqldb.types.Types;
  *
  * @author Campbell Burnet (campbell-burnet@users dot sourceforge.net)
  * @author Fred Toussi (fredt@users dot sourceforge.net)
- * @version 2.7.4
+ * @version 2.7.5
  * @since JDK 1.1, HSQLDB 1.9.0
  * @see JDBCConnection#prepareCall
  * @see JDBCResultSet
@@ -803,30 +803,7 @@ public class JDBCCallableStatement extends JDBCPreparedStatement
     public synchronized Timestamp getTimestamp(
             int parameterIndex)
             throws SQLException {
-
-        TimestampData tsd;
-        Object        value = getColumnValue(parameterIndex);
-
-        if (value == null) {
-            return null;
-        }
-
-        if (parameterTypes[parameterIndex - 1].typeCode
-                == Types.SQL_TIMESTAMP_WITH_TIME_ZONE) {
-            tsd = (TimestampData) value;
-
-            Timestamp ts = new Timestamp(tsd.getMillis());
-
-            ts.setNanos(tsd.getNanos());
-
-            return ts;
-        }
-
-        tsd = (TimestampData) getColumnInType(
-            parameterIndex,
-            Type.SQL_TIMESTAMP);
-
-        return (Timestamp) Type.SQL_TIMESTAMP.convertSQLToJava(session, tsd);
+        return getTimestamp(parameterIndex, null);
     }
 
     //----------------------------------------------------------------------
@@ -1227,11 +1204,7 @@ public class JDBCCallableStatement extends JDBCPreparedStatement
 
         TimestampData t = (TimestampData) getColumnInType(
             parameterIndex,
-            Type.SQL_DATE);
-
-        if (t == null) {
-            return null;
-        }
+            Type.SQL_TIMESTAMP);
 
         return (Date) Type.SQL_DATE.convertSQLToJava(session, t, cal);
     }
@@ -1272,13 +1245,20 @@ public class JDBCCallableStatement extends JDBCPreparedStatement
             Calendar cal)
             throws SQLException {
 
-        Object t = getColumnValue(parameterIndex);
+        checkParameterIndex(parameterIndex);
 
-        if (t == null) {
-            return null;
+        DateTimeType targetType;
+        Type valueType = parameterMetaData.columnTypes[parameterIndex - 1];
+
+        if (valueType.isTimeType()) {
+            targetType = (DateTimeType) valueType;
+        } else {
+            targetType = Type.SQL_TIME;
         }
 
-        return (Time) Type.SQL_TIME.convertSQLToJava(session, t, cal);
+        TimeData td = (TimeData) getColumnInType(parameterIndex, targetType);
+
+        return (Time) targetType.convertSQLToJava(session, td, cal);
     }
 
     /**
@@ -1299,17 +1279,19 @@ public class JDBCCallableStatement extends JDBCPreparedStatement
      * specification as follows:
      *
      * <ol>
-     * <li>If the SQL type of the column is WITH TIME ZONE, then the UTC value
-     * of the returned java.sql.Timestamp object is the UTC of the SQL value
-     * without modification. In other words, the Calendar object is not used.
+     * <li>If the SQL type of the column is TIMESTAMP WITH TIME ZONE, then the
+     * UTC value of the returned java.sql.Timestamp object is the UTC of the SQL
+     * value without modification. In other words, the Calendar object is not used.
      * </li>
-     * <li>If the SQL type of the column is WITHOUT TIME ZONE, then the
+     * <li>If the SQL type of the column is TIMESTAMP WITHOUT TIME ZONE, then the
      * UTC value of the returned java.sql.Timestamp will represent the correct
      * timestamp for the time zone (including daylight saving time) of the given
      * Calendar object. </li>
      * <li>In this case, if the cal argument is null, then the default Calendar
      * of the JVM is used, which results in the same Object as one returned by the
      * getTimestamp() methods without the Calendar parameter.</li>
+     * <li>If the SQL type of the column is not TIMESTAMP, the value is converted
+     * to TIMESTAMP and processed with the Calendar as above.</li>
      * </ol>
      * </div>
      * <!-- end release-specific documentation -->
@@ -1331,32 +1313,22 @@ public class JDBCCallableStatement extends JDBCPreparedStatement
             Calendar cal)
             throws SQLException {
 
-        TimestampData tsd;
-        Object        value = getColumnValue(parameterIndex);
+        checkParameterIndex(parameterIndex);
 
-        if (value == null) {
-            return null;
+        DateTimeType targetType;
+        Type valueType = parameterMetaData.columnTypes[parameterIndex - 1];
+
+        if (valueType.isTimestampType()) {
+            targetType = (DateTimeType) valueType;
+        } else {
+            targetType = Type.SQL_TIMESTAMP;
         }
 
-        if (parameterTypes[parameterIndex - 1].typeCode
-                == Types.SQL_TIMESTAMP_WITH_TIME_ZONE) {
-            tsd = (TimestampData) value;
-
-            Timestamp ts = new Timestamp(tsd.getMillis());
-
-            ts.setNanos(tsd.getNanos());
-
-            return ts;
-        }
-
-        tsd = (TimestampData) getColumnInType(
+        TimestampData tsd = (TimestampData) getColumnInType(
             parameterIndex,
-            Type.SQL_TIMESTAMP);
+            targetType);
 
-        return (Timestamp) Type.SQL_TIMESTAMP.convertSQLToJava(
-            session,
-            tsd,
-            cal);
+        return (Timestamp) targetType.convertSQLToJava(session, tsd, cal);
     }
 
     /**
@@ -4411,11 +4383,11 @@ public class JDBCCallableStatement extends JDBCPreparedStatement
                 if (columnType.isTimeType()) {
                     TimeData v = (TimeData) source;
 
-                    o = ((DateTimeType) columnType).toLocalTime(session, v);
+                    o = ((DateTimeType) columnType).toLocalTime(v);
                 } else if (columnType.isTimestampType()) {
                     TimestampData v = (TimestampData) source;
 
-                    o = ((DateTimeType) columnType).toLocalTime(session, v);
+                    o = ((DateTimeType) columnType).toLocalTime(v);
                 }
 
                 break;

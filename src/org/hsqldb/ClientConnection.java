@@ -105,13 +105,13 @@ public class ClientConnection implements SessionInterface, Cloneable {
     protected long               randomID;
 
     //
-    private boolean  isReadOnlyDefault = false;
-    private boolean  isAutoCommit      = true;
-    private TimeZone timeZone;
-    private Scanner  scanner;
-    private Calendar calendar;
-    private Calendar calendarGMT;
-    SimpleDateFormat simpleDateFormatGMT;
+    private boolean           isReadOnlyDefault = false;
+    private boolean           isAutoCommit      = true;
+    private TimeZone          timeZone;
+    private Scanner           scanner;
+    private Calendar          calendar;
+    private GregorianCalendar calendarGMT;
+    SimpleDateFormat          simpleDateFormatGMT;
 
     //
     JDBCConnection connection;

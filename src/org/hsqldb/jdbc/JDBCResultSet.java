@@ -844,28 +844,7 @@ public class JDBCResultSet implements ResultSet {
      *            called on a closed result set
      */
     public Timestamp getTimestamp(int columnIndex) throws SQLException {
-
-        TimestampData tsd;
-        Object        value = getColumnValue(columnIndex);
-
-        if (value == null) {
-            return null;
-        }
-
-        if (resultMetaData.columnTypes[columnIndex - 1].typeCode
-                == Types.SQL_TIMESTAMP_WITH_TIME_ZONE) {
-            tsd = (TimestampData) value;
-
-            Timestamp ts = new Timestamp(tsd.getMillis());
-
-            ts.setNanos(tsd.getNanos());
-
-            return ts;
-        }
-
-        tsd = (TimestampData) getColumnInType(columnIndex, Type.SQL_TIMESTAMP);
-
-        return (Timestamp) Type.SQL_TIMESTAMP.convertSQLToJava(session, tsd);
+        return getTimestamp(columnIndex, null);
     }
 
     /**
@@ -4641,11 +4620,7 @@ public class JDBCResultSet implements ResultSet {
 
         TimestampData t = (TimestampData) getColumnInType(
             columnIndex,
-            Type.SQL_DATE);
-
-        if (t == null) {
-            return null;
-        }
+            Type.SQL_TIMESTAMP);
 
         return (Date) Type.SQL_DATE.convertSQLToJava(session, t, cal);
     }
@@ -4714,13 +4689,20 @@ public class JDBCResultSet implements ResultSet {
      */
     public Time getTime(int columnIndex, Calendar cal) throws SQLException {
 
-        TimeData t = (TimeData) getColumnInType(columnIndex, Type.SQL_TIME);
+        checkColumn(columnIndex);
 
-        if (t == null) {
-            return null;
+        DateTimeType targetType;
+        Type         valueType = resultMetaData.columnTypes[columnIndex - 1];
+
+        if (valueType.isTimeType()) {
+            targetType = (DateTimeType) valueType;
+        } else {
+            targetType = Type.SQL_TIME;
         }
 
-        return (Time) Type.SQL_TIME.convertSQLToJava(session, t, cal);
+        TimeData td = (TimeData) getColumnInType(columnIndex, targetType);
+
+        return (Time) targetType.convertSQLToJava(session, td, cal);
     }
 
     /**
@@ -4783,17 +4765,19 @@ public class JDBCResultSet implements ResultSet {
      * specification as follows:
      *
      * <ol>
-     * <li>If the SQL type of the column is WITH TIME ZONE, then the UTC value
-     * of the returned java.sql.Timestamp object is the UTC of the SQL value
-     * without modification. In other words, the Calendar object is not used.
+     * <li>If the SQL type of the column is TIMESTAMP WITH TIME ZONE, then the
+     * UTC value of the returned java.sql.Timestamp object is the UTC of the SQL
+     * value without modification. In other words, the Calendar object is not used.
      * </li>
-     * <li>If the SQL type of the column is WITHOUT TIME ZONE, then the
+     * <li>If the SQL type of the column is TIMESTAMP WITHOUT TIME ZONE, then the
      * UTC value of the returned java.sql.Timestamp will represent the correct
      * timestamp for the time zone (including daylight saving time) of the given
      * Calendar object. </li>
      * <li>In this case, if the cal argument is null, then the default Calendar
      * of the JVM is used, which results in the same Object as one returned by the
      * getTimestamp() methods without the Calendar parameter.</li>
+     * <li>If the SQL type of the column is not TIMESTAMP, the value is converted
+     * to TIMESTAMP and processed with the Calendar as above.</li>
      * </ol>
      * </div>
      * <!-- end release-specific documentation -->
@@ -4814,30 +4798,22 @@ public class JDBCResultSet implements ResultSet {
             Calendar cal)
             throws SQLException {
 
-        TimestampData tsd;
-        Object        value = getColumnValue(columnIndex);
+        checkColumn(columnIndex);
 
-        if (value == null) {
-            return null;
+        DateTimeType targetType;
+        Type         valueType = resultMetaData.columnTypes[columnIndex - 1];
+
+        if (valueType.isTimestampType()) {
+            targetType = (DateTimeType) valueType;
+        } else {
+            targetType = Type.SQL_TIMESTAMP;
         }
 
-        if (resultMetaData.columnTypes[columnIndex - 1].typeCode
-                == Types.SQL_TIMESTAMP_WITH_TIME_ZONE) {
-            tsd = (TimestampData) value;
+        TimestampData tsd = (TimestampData) getColumnInType(
+            columnIndex,
+            targetType);
 
-            Timestamp ts = new Timestamp(tsd.getMillis());
-
-            ts.setNanos(tsd.getNanos());
-
-            return ts;
-        }
-
-        tsd = (TimestampData) getColumnInType(columnIndex, Type.SQL_TIMESTAMP);
-
-        return (Timestamp) Type.SQL_TIMESTAMP.convertSQLToJava(
-            session,
-            tsd,
-            cal);
+        return (Timestamp) targetType.convertSQLToJava(session, tsd, cal);
     }
 
     /**
@@ -7106,11 +7082,11 @@ public class JDBCResultSet implements ResultSet {
                 if (columnType.isTimeType()) {
                     TimeData v = (TimeData) source;
 
-                    o = ((DateTimeType) columnType).toLocalTime(session, v);
+                    o = ((DateTimeType) columnType).toLocalTime(v);
                 } else if (columnType.isTimestampType()) {
                     TimestampData v = (TimestampData) source;
 
-                    o = ((DateTimeType) columnType).toLocalTime(session, v);
+                    o = ((DateTimeType) columnType).toLocalTime(v);
                 }
 
                 break;
@@ -7418,15 +7394,15 @@ public class JDBCResultSet implements ResultSet {
 
     private Object getTimeWithZone(int columnIndex) throws SQLException {
 
-        DateTimeType columnType =
-            (DateTimeType) resultMetaData.columnTypes[columnIndex - 1];
-        TimeData v = (TimeData) getColumnValue(columnIndex);
+        TimeData v = (TimeData) getColumnInType(
+            columnIndex,
+            Type.SQL_TIME_WITH_TIME_ZONE);
 
         if (v == null) {
             return null;
         }
 
-        return columnType.convertSQLToJava(session, v);
+        return Type.SQL_TIME_WITH_TIME_ZONE.convertSQLToJava(session, v);
     }
 
 //------------------------ Internal Implementation -----------------------------
