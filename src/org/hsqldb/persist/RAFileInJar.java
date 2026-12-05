@@ -1,4 +1,4 @@
-/* Copyright (c) 2001-2024, The HSQL Development Group
+/* Copyright (c) 2001-2026, The HSQL Development Group
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -32,6 +32,7 @@
 package org.hsqldb.persist;
 
 import java.io.DataInputStream;
+import java.io.FileInputStream;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
@@ -46,7 +47,7 @@ import org.hsqldb.lib.HsqlByteArrayInputStream;
  * A proof-of-concept prototype was first contributed by winfriedthom@users.
  *
  * @author Fred Toussi (fredt@users dot sourceforge.net)
- * @version  2.3.0
+ * @version  2.7.5
  * @since  1.8.0
  */
 final class RAFileInJar implements RandomAccessInterface {
@@ -54,9 +55,9 @@ final class RAFileInJar implements RandomAccessInterface {
     DataInputStream          file;
     final String             fileName;
     long                     fileLength;
-    boolean                  bufferDirty = true;
-    byte[]                   buffer      = new byte[4096];
-    HsqlByteArrayInputStream ba          = new HsqlByteArrayInputStream(buffer);
+    boolean                  bufferInvalid = true;
+    byte[]                   buffer        = new byte[4096];
+    HsqlByteArrayInputStream ba = new HsqlByteArrayInputStream(buffer);
     long                     bufferOffset;
 
     //
@@ -75,11 +76,6 @@ final class RAFileInJar implements RandomAccessInterface {
         return fileLength;
     }
 
-    /**
-     * Some JVM's do not allow seek beyond end of file, so zeros are written
-     * first in that case. Reported by bohgammer@users in Open Disucssion
-     * Forum.
-     */
     public void seek(long position) {
         seekPosition = position;
     }
@@ -92,7 +88,7 @@ final class RAFileInJar implements RandomAccessInterface {
 
         long filePos = seekPosition;
 
-        bufferDirty = false;
+        bufferInvalid = false;
 
         long subOffset  = filePos % buffer.length;
         long readLength = fileLength - (filePos - subOffset);
@@ -118,7 +114,7 @@ final class RAFileInJar implements RandomAccessInterface {
             return -1;
         }
 
-        if (bufferDirty
+        if (bufferInvalid
                 || seekPosition < bufferOffset
                 || seekPosition >= bufferOffset + buffer.length) {
             readIntoBuffer();
@@ -144,7 +140,7 @@ final class RAFileInJar implements RandomAccessInterface {
 
     public int readInt() throws IOException {
 
-        if (bufferDirty
+        if (bufferInvalid
                 || seekPosition < bufferOffset
                 || seekPosition >= bufferOffset + buffer.length) {
             readIntoBuffer();
@@ -162,7 +158,7 @@ final class RAFileInJar implements RandomAccessInterface {
 
     public void read(byte[] b, int offset, int length) throws IOException {
 
-        if (bufferDirty
+        if (bufferInvalid
                 || seekPosition < bufferOffset
                 || seekPosition >= bufferOffset + buffer.length) {
             readIntoBuffer();
@@ -201,18 +197,21 @@ final class RAFileInJar implements RandomAccessInterface {
         return true;
     }
 
+    // version 2.7.5 uses calls to skip(...) as suggested by Martin Desruisseaux@users bug #1758
     private long getLength() throws IOException {
 
-        int count = 0;
+        long count = 0;
 
-        resetStream();
+        try (InputStream is = getInputStream()) {
+            while (true) {
+                count += is.skip(Integer.MAX_VALUE);
 
-        while (true) {
-            if (file.read() < 0) {
-                break;
+                if (is.read() < 0) {
+                    break;
+                }
+
+                count++;
             }
-
-            count++;
         }
 
         return count;
@@ -224,7 +223,15 @@ final class RAFileInJar implements RandomAccessInterface {
             file.close();
         }
 
-        InputStream fis = null;
+        InputStream fis = getInputStream();
+
+        file = new DataInputStream(fis);
+    }
+
+    private InputStream getInputStream() throws IOException {
+
+        Throwable   error = null;
+        InputStream fis   = null;
 
         try {
             fis = getClass().getResourceAsStream(fileName);
@@ -237,15 +244,15 @@ final class RAFileInJar implements RandomAccessInterface {
                 }
             }
         } catch (Throwable t) {
-
-            //
+            error = t;
         } finally {
             if (fis == null) {
-                throw new FileNotFoundException(fileName);
+                throw(IOException) new FileNotFoundException(
+                    fileName).initCause(error);
             }
         }
 
-        file = new DataInputStream(fis);
+        return fis;
     }
 
     private void fileSeek(long position) throws IOException {

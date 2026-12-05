@@ -1,4 +1,4 @@
-/* Copyright (c) 2001-2024, The HSQL Development Group
+/* Copyright (c) 2001-2026, The HSQL Development Group
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -40,7 +40,7 @@ import org.hsqldb.server.ServerConstants;
  * Parses a connection URL into parts.
  *
  * @author Fred Toussi (fredt@users dot sourceforge.net)
- * @version 2.7.3
+ * @version 2.7.5
  * @since 1.8.0
  */
 
@@ -342,7 +342,9 @@ public final class DatabaseURL {
                 database = url.substring(pos, postUrlPos);
 
                 if (database.indexOf('/') != 0) {
-                    database = '/' + database;
+
+                    // bug #1761 - for compatibility wih module-path we don't add a / from 2.7.5
+                    // database = '/' + database;
                 }
             } else {
                 database = url.substring(pos, postUrlPos);
