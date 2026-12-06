@@ -33,7 +33,6 @@ package org.hsqldb.lib.java;
 
 import java.io.IOException;
 
-import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 
@@ -92,40 +91,15 @@ public final class JavaSystem {
                       .totalMemory() - Runtime.getRuntime().freeMemory();
     }
 
+    /**
+     * use of sun.misc.Unsafe removed in version 2.7.5
+     */
     public static Throwable unmap(MappedByteBuffer buffer) {
+
+        boolean thrown = false;
 
         if (buffer == null) {
             return null;
-        }
-
-        if (javaVersion > 8) {
-            try {
-                Class<?> unsafeClass = Class.forName("sun.misc.Unsafe");
-                Field    unsafeField = unsafeClass.getDeclaredField(
-                    "theUnsafe");
-
-                unsafeField.setAccessible(true);
-
-                Object unsafe = unsafeField.get(null);
-                Method invokeCleaner = unsafeClass.getMethod(
-                    "invokeCleaner",
-                    java.nio.ByteBuffer.class);
-
-                invokeCleaner.invoke(unsafe, buffer);
-
-                return null;
-            } catch (NoSuchMethodException e) {}
-            catch (NoSuchFieldException e) {}
-            catch (IllegalAccessException e) {}
-            catch (ClassNotFoundException e) {}
-            catch (InvocationTargetException e) {
-                return e;
-            } catch (Throwable t) {
-                return t;
-            }
-
-            // on any reflection error we assume that we made a mistake guessing the java version
-            // and try the old code instead
         }
 
         try {
@@ -139,9 +113,11 @@ public final class JavaSystem {
             cleanMethod.invoke(cleaner);
 
             return null;
-        } catch (NoSuchMethodException e) {}
-        catch (IllegalAccessException e) {}
-        catch (InvocationTargetException e) {
+        } catch (NoSuchMethodException e) {
+            thrown = true;
+        } catch (IllegalAccessException e) {
+            thrown = true;
+        } catch (InvocationTargetException e) {
 
             // means we're not dealing with a Sun JVM?
             return e;
@@ -149,18 +125,7 @@ public final class JavaSystem {
             return t;
         }
 
-        // try another fallback on any reflection error
-        // this is specific to older Android version 4 or older and works for java.nio.DirectByteBuffer and java.nio.MappedByteBufferAdapter
-        try {
-            Method freeMethod = buffer.getClass().getMethod("free");
-
-            freeMethod.setAccessible(true);
-            freeMethod.invoke(buffer);
-
-            return null;
-        } catch (Throwable t) {
-            return t;
-        }
+        return null;
     }
 
     public static IOException toIOException(Throwable t) {
