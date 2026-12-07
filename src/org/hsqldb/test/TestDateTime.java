@@ -1,4 +1,4 @@
-/* Copyright (c) 2001-2021, The HSQL Development Group
+/* Copyright (c) 2001-2026, The HSQL Development Group
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -34,16 +34,25 @@ package org.hsqldb.test;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Statement;
+
 import java.text.DateFormat;
+
 import java.util.Calendar;
+import java.util.Date;
+import java.util.TimeZone;
 
 /**
  * Tests for normalisation of Time and Date values.
  * Based on the original test submission.
  * @author Miro Halas
  */
-public class TestDateTime extends TestBase {
+public class TestDateTime extends TestBase implements Categories.DateTime {
+
+    static {
+        TimeZone.setDefault(TimeZone.getTimeZone("Japan"));
+    }
 
     public TestDateTime(String s) {
         super(s);
@@ -88,7 +97,8 @@ public class TestDateTime extends TestBase {
         int               iUpdateCount = 0;
 
         // Set date of my birthday ;-)
-        calGenerate.set(1995, 9, 15, 1, 2, 3);
+        calGenerate.clear(Calendar.MILLISECOND);
+        calGenerate.set(1970, 0, 1, 1, 2, 3);
 
         insertDate      = new java.sql.Date(calGenerate.getTimeInMillis());
         insertStatement = connection.prepareStatement(INSERT_DATE);
@@ -99,8 +109,9 @@ public class TestDateTime extends TestBase {
 
         insertStatement.close();
         assertEquals(
-            "Exactly one record with date data shoud have been inserted.",
-            iUpdateCount, 1);
+            "Exactly one record with date data should have been inserted.",
+            iUpdateCount,
+            1);
 
         // Now select it back to be sure it is there
         PreparedStatement selectStatement = null;
@@ -112,10 +123,11 @@ public class TestDateTime extends TestBase {
 
         // Set different time, since when we are dealing with just dates it
         // shouldn't matter
-        calGenerate.set(1995, 9, 15, 2, 3, 4);
+        calGenerate.clear(Calendar.MILLISECOND);
+        calGenerate.set(1970, 0, 1, 1, 2, 3);
 
-        java.sql.Date selectDate =
-            new java.sql.Date(calGenerate.getTimeInMillis());
+        java.sql.Date selectDate = new java.sql.Date(
+            calGenerate.getTimeInMillis());
 
         selectStatement = connection.prepareStatement(SELECT_DATE);
 
@@ -125,8 +137,7 @@ public class TestDateTime extends TestBase {
         results = selectStatement.executeQuery();
 
         // Get the date from the database
-        assertTrue("The inserted date is not in the database.",
-                          results.next());
+        assertTrue("The inserted date is not in the database.", results.next());
 
         // try with setObject()
         selectStatement.setObject(1, selectDate);
@@ -134,9 +145,7 @@ public class TestDateTime extends TestBase {
         results = selectStatement.executeQuery();
 
         // Get the date from the database
-        assertTrue("The inserted date is not in the database.",
-                          results.next());
-
+        assertTrue("The inserted date is not in the database.", results.next());
 
         retrievedDate   = results.getDate(1);
         deleteStatement = connection.prepareStatement(DELETE_DATE);
@@ -148,16 +157,20 @@ public class TestDateTime extends TestBase {
         deleteStatement.close();
         assertEquals(
             "Exactly one record with date data shoud have been deleted.",
-            iDeletedCount, 1);
+            iDeletedCount,
+            1);
 
-        boolean result = retrievedDate.toString().startsWith(
-            insertDate.toString().substring(0, 10));
+        boolean result = retrievedDate.toString()
+                                      .startsWith(
+                                          insertDate.toString()
+                                                  .substring(0, 10));
 
         assertTrue(
             "The date retrieved from database "
             + DateFormat.getDateTimeInstance().format(retrievedDate)
             + " is not the same as the inserted one "
-            + DateFormat.getDateTimeInstance().format(insertDate), result);
+            + DateFormat.getDateTimeInstance().format(insertDate),
+            result);
     }
 
     public void testBasicDefaultTimeSupport() throws Throwable {
@@ -184,7 +197,8 @@ public class TestDateTime extends TestBase {
         insertStatement.close();
         assertEquals(
             "Exactly one record with time data shoud have been inserted.",
-            iUpdateCount, 1);
+            iUpdateCount,
+            1);
 
         // Now select it back to be sure it is there
         PreparedStatement selectStatement = null;
@@ -202,8 +216,7 @@ public class TestDateTime extends TestBase {
         results = selectStatement.executeQuery();
 
         // Get the date from the database
-        assertTrue("The inserted time is not in the database.",
-                          results.next());
+        assertTrue("The inserted time is not in the database.", results.next());
 
         retrievedTime = results.getTime(1);
 
@@ -216,7 +229,8 @@ public class TestDateTime extends TestBase {
 
         assertEquals(
             "Exactly one record with time data shoud have been deleted.",
-            iDeletedCount, 1);
+            iDeletedCount,
+            1);
 
         // And now test the date
         assertNotNull(
@@ -232,7 +246,8 @@ public class TestDateTime extends TestBase {
             "The time retrieved from database "
             + DateFormat.getDateTimeInstance().format(retrievedTime)
             + " is not the same as the inserted one "
-            + DateFormat.getDateTimeInstance().format(insertTime), result);
+            + DateFormat.getDateTimeInstance().format(insertTime),
+            result);
     }
 
     /**
@@ -263,7 +278,8 @@ public class TestDateTime extends TestBase {
         int               iUpdateCount = 0;
 
         // Set date of my birthday ;-)
-        calGenerate.set(1995, 9, 15, 1, 2, 3);
+        calGenerate.clear(Calendar.MILLISECOND);
+        calGenerate.set(1970, 0, 1, 1, 2, 3);
 
         insertTime      = new java.sql.Time(calGenerate.getTime().getTime());
         insertStatement = connection.prepareStatement(INSERT_TIME);
@@ -275,7 +291,8 @@ public class TestDateTime extends TestBase {
         insertStatement.close();
         assertEquals(
             "Exactly one record with time data shoud have been inserted.",
-            iUpdateCount, 1);
+            iUpdateCount,
+            1);
 
         // Now select it back to be sure it is there
         PreparedStatement selectStatement = null;
@@ -290,7 +307,8 @@ public class TestDateTime extends TestBase {
         // Set different date, since when we are dealing with just time it
         // shouldn't matter
         // fredt - but make sure the date is in the same daylight saving range as today !
-        calGenerate.set(1975, 9, 16, 1, 2, 3);
+        calGenerate.clear(Calendar.MILLISECOND);
+        calGenerate.set(1970, 0, 1, 1, 2, 3);
 
         selectTime = new java.sql.Time(calGenerate.getTime().getTime());
 
@@ -299,8 +317,7 @@ public class TestDateTime extends TestBase {
         results = selectStatement.executeQuery();
 
         // Get the date from the database
-        assertTrue("The inserted time is not in the database.",
-                          results.next());
+        assertTrue("The inserted time is not in the database.", results.next());
 
         retrievedTime = results.getTime(1, calGenerate);
 
@@ -313,7 +330,8 @@ public class TestDateTime extends TestBase {
 
         assertEquals(
             "Exactly one record with time data shoud have been deleted.",
-            iDeletedCount, 1);
+            iDeletedCount,
+            1);
 
         // And now test the date
         assertNotNull(
@@ -329,6 +347,72 @@ public class TestDateTime extends TestBase {
             "The time retrieved from database "
             + DateFormat.getDateTimeInstance().format(retrievedTime)
             + " is not the same as the inserted one "
-            + DateFormat.getDateTimeInstance().format(insertTime), result);
+            + DateFormat.getDateTimeInstance().format(insertTime),
+            result);
+    }
+
+    public void testMergeBug() throws Exception {
+
+        Connection connection = newConnection();
+        Statement  st1        = connection.createStatement();
+
+        st1.execute("drop table tmerge if exists cascade");
+        st1.execute(
+            "CREATE TABLE TMERGE ( OP NVARCHAR(10) PRIMARY KEY, DT TIMESTAMP WITH TIME ZONE )");
+        st1.close();
+
+        // NG group
+        //java.util.Date now = new java.util.Date();
+        //java.time.OffsetDateTime now = java.time.OffsetDateTime.now();
+        // OK group
+        java.sql.Timestamp now = new java.sql.Timestamp(new Date().getTime());
+
+        //LocalDateTime now = LocalDateTime.now();
+
+        System.out.println(
+            "now(java) \t  =" + now + ", offset="
+            + TimeZone.getDefault().getRawOffset() / (60 * 60 * 1000));
+
+        PreparedStatement ps2 = connection.prepareStatement(
+            "INSERT INTO TMERGE (OP, DT) VALUES (?, ?)");
+
+        ps2.setString(1, "INSERT");
+        ps2.setObject(2, now);
+        ps2.execute();
+        ps2.close();
+
+        PreparedStatement st3 = connection.prepareStatement(
+            "" + "MERGE INTO TMERGE USING (VALUES ?, ?) I (OP, DT) ON (TMERGE.OP = I.OP) "
+            + "WHEN MATCHED THEN UPDATE SET TMERGE.DT = I.DT "
+            + "WHEN NOT MATCHED THEN INSERT (OP, DT) VALUES (I.OP, I.DT) ");
+
+        st3.setString(1, "MERGE");
+        st3.setObject(2, now);
+        st3.execute();
+        st3.close();
+
+        Statement st4 = connection.createStatement();
+        ResultSet rs  = st4.executeQuery("SELECT * FROM TMERGE");
+
+        print(rs);
+        rs.close();
+        st4.close();
+        connection.close();
+    }
+
+    public static void print(ResultSet rs) throws SQLException {
+
+        while (rs.next()) {
+            int columnCount = rs.getMetaData().getColumnCount();
+
+            for (int i = 1; i <= columnCount; i++) {
+                System.out.print(rs.getMetaData().getColumnLabel(i));
+                System.out.print("=");
+                System.out.print(rs.getObject(i));
+                System.out.print(i == columnCount
+                                 ? "\r\n"
+                                 : ",\t");
+            }
+        }
     }
 }
