@@ -102,27 +102,29 @@ public final class JavaSystem {
             return null;
         }
 
-        try {
-            Method cleanerMethod = buffer.getClass().getMethod("cleaner");
+        if (javaVersion <= 8) {
+            try {
+                Method cleanerMethod = buffer.getClass().getMethod("cleaner");
 
-            cleanerMethod.setAccessible(true);
+                cleanerMethod.setAccessible(true);
 
-            Object cleaner     = cleanerMethod.invoke(buffer);
-            Method cleanMethod = cleaner.getClass().getMethod("clean");
+                Object cleaner     = cleanerMethod.invoke(buffer);
+                Method cleanMethod = cleaner.getClass().getMethod("clean");
 
-            cleanMethod.invoke(cleaner);
+                cleanMethod.invoke(cleaner);
 
-            return null;
-        } catch (NoSuchMethodException e) {
-            thrown = true;
-        } catch (IllegalAccessException e) {
-            thrown = true;
-        } catch (InvocationTargetException e) {
+                return null;
+            } catch (NoSuchMethodException e) {
+                thrown = true;
+            } catch (IllegalAccessException e) {
+                thrown = true;
+            } catch (InvocationTargetException e) {
 
-            // means we're not dealing with a Sun JVM?
-            return e;
-        } catch (Throwable t) {
-            return t;
+                // means we're not dealing with a Sun JVM?
+                return e;
+            } catch (Throwable t) {
+                return t;
+            }
         }
 
         return null;
