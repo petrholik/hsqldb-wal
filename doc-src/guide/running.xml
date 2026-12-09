@@ -315,13 +315,13 @@
     <glossterm>res:</glossterm> protocol. As it is a Java resource, the
     database path is a Java URL (similar to the path to a class). In the
     example below, "resdb" is the root name of the database files, which
-    exists in the directory "org/my/path" within the classpath (probably in a
-    Jar). A Java resource is stored in a compressed format and is decompressed
-    in memory when it is used. For this reason, a <glossterm>res:</glossterm>
-    database should not contain large amounts of data and is always
-    read-only.</para>
+    exists in the directory "/dbdir" within myjar.jar, which is on the
+    classpath. A Java resource is stored in a compressed format and is
+    decompressed in memory when it is used. For this reason, a
+    <glossterm>res:</glossterm> database should not contain large amounts of
+    data and is always read-only.</para>
 
-    <programlisting> Connection c = DriverManager.getConnection("jdbc:hsqldb:res:org.my.path.resdb", "SA", "");</programlisting>
+    <programlisting> Connection c = DriverManager.getConnection("jdbc:hsqldb:res:myjar/dbdir/resdb", "SA", "");</programlisting>
 
     <para>The first time <glossterm>in-process</glossterm> connection is made
     to a database, some general data structures are initialised and a helper

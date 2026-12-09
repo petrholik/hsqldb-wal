@@ -211,7 +211,7 @@
             <entry>not available</entry>
 
             <entry><simplelist type="vert">
-                <member><literal>/adirectory/dbname</literal></member>
+                <member><literal>jarname/adirectory/dbname</literal></member>
               </simplelist></entry>
           </row>
 
@@ -219,8 +219,8 @@
             <entry nameend="c3" namest="c1"><para>Database files can be loaded
             from one of the jars specified as part of the
             <literal>Java</literal> command the same way as resource files are
-            accessed in Java programs. The <literal>/adirectory</literal>
-            above stands for a directory in one of the jars.</para></entry>
+            accessed in Java programs. The <literal>adirectory</literal> above
+            stands for a directory in one of the jars.</para></entry>
           </row>
         </tbody>
       </tgroup>
