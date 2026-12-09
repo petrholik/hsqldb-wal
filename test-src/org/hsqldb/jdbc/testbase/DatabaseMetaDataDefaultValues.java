@@ -642,7 +642,7 @@ public class DatabaseMetaDataDefaultValues {
     public int getJDBCMajorVersion() {
         final double javaVersion = javaVersion();
 
-        if (javaVersion > 18) {
+        if (javaVersion > 30) {
             throw new RuntimeException(
                     "JDBC Version is unknown for java version " + javaVersion);
         }
