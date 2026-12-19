@@ -39,7 +39,6 @@ import java.sql.SQLException;
 
 import java.util.Properties;
 
-import java.sql.DriverAction;
 import java.sql.SQLFeatureNotSupportedException;
 
 import org.hsqldb.DatabaseURL;
@@ -74,10 +73,6 @@ import org.hsqldb.persist.HsqlProperties;
  * <p>
  * {@code Class.forName("foo.bah.Driver")}
  * <p>
- * A JDBC driver may create a {@linkplain DriverAction} implementation in order
- * to receive notifications when {@linkplain DriverManager#deregisterDriver} has
- * been called.
- *
  * <!-- start release-specific documentation -->
  * <div class="ReleaseSpecificDocumentation">
  * <p class="rshead">HSQLDB-Specific Information:</p>
@@ -122,7 +117,6 @@ import org.hsqldb.persist.HsqlProperties;
  *
  * @see java.sql.DriverManager
  * @see java.sql.Connection
- * @see java.sql.DriverAction
  */
 public class JDBCDriver implements Driver {
 
@@ -509,9 +503,7 @@ public class JDBCDriver implements Driver {
 
     static {
         try {
-            DriverManager.registerDriver(
-                driverInstance,
-                new EmptyDiverAction());
+            DriverManager.registerDriver(driverInstance);
         } catch (Exception e) {}
     }
 
@@ -523,9 +515,4 @@ public class JDBCDriver implements Driver {
      */
     public final ThreadLocal<JDBCConnection> threadConnection =
         new ThreadLocal<>();
-
-    //------------------------- JDBC 4.2 -----------------------------------
-    private static class EmptyDiverAction implements java.sql.DriverAction {
-        public void deregister() {}
-    }
 }

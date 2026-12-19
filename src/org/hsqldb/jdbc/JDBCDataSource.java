@@ -39,11 +39,6 @@ import java.sql.Wrapper;
 
 import java.util.Properties;
 
-import javax.naming.NamingException;
-import javax.naming.Reference;
-import javax.naming.Referenceable;
-import javax.naming.StringRefAddr;
-
 import javax.sql.DataSource;
 
 /**
@@ -94,6 +89,9 @@ import javax.sql.DataSource;
  *
  * The getter and setter methods of the parent class, {@link JDBCCommonDataSource},
  * can be used.
+ *
+ * In this fork it is not a {@code javax.naming.Referenceable}: Android has no
+ * javax.naming and would not load the class.
  * </div>
  * <!-- end Release-specific documentation -->
  * @author Campbell Burnet (campbell-burnet@users dot sourceforge.net)
@@ -103,7 +101,7 @@ import javax.sql.DataSource;
  */
 @SuppressWarnings("serial")
 public class JDBCDataSource extends JDBCCommonDataSource
-        implements DataSource, Serializable, Referenceable, Wrapper {
+        implements DataSource, Serializable, Wrapper {
 
     /**
      * Retrieves a new connection using the properties that have already been
@@ -227,27 +225,6 @@ public class JDBCDataSource extends JDBCCommonDataSource
             java.lang.Class<?> iface)
             throws java.sql.SQLException {
         return (iface != null && iface.isAssignableFrom(this.getClass()));
-    }
-
-    /**
-     * Retrieves the Reference of this object.
-     *
-     * @return The non-null Reference of this object.
-     * @throws NamingException If a naming exception was encountered
-     *          while retrieving the reference.
-     */
-    public Reference getReference() throws NamingException {
-
-        String    cname = "org.hsqldb.jdbc.JDBCDataSourceFactory";
-        Reference ref   = new Reference(getClass().getName(), cname, null);
-
-        ref.add(new StringRefAddr("database", getDatabase()));
-        ref.add(new StringRefAddr("user", getUser()));
-        ref.add(new StringRefAddr("password", password));
-        ref.add(
-            new StringRefAddr("loginTimeout", Integer.toString(loginTimeout)));
-
-        return ref;
     }
 
     // ------------------------ custom public methods ------------------------
