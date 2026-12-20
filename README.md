@@ -1,0 +1,190 @@
+# HSQLDB-WAL
+
+A fork of [HSQLDB](https://hsqldb.org) 2.7.5 that survives a power cut. It has a
+binary write-ahead log with checksums, syncs every commit to disk by default,
+fixes a number of bugs that could lose committed data or break a backup, and
+runs in a GraalVM native image.
+
+I use it in dozens of production systems. I came to HSQLDB from H2, which was
+brutally unreliable: dozens of broken H2 databases have gone through my hands.
+
+## Why a fork
+
+HSQLDB is a fundamentally good database. It is pure Java, it is one jar, it
+speaks real SQL and it has proper transactions. It would be a shame to let it
+rot in an SVN repository.
+
+And that is where it lives: in Subversion, a tool from more than twenty years
+ago, on SourceForge. I don't like SourceForge. It used to
+[bundle adware with other people's installers](https://www.gimp.org/news/2015/05/27/sourceforge-what-the/),
+and although new owners
+[stopped that in 2016](https://www.ghacks.net/2016/02/10/good-news-sourceforge-stops-bundling-adware-with-installers/),
+I don't want to depend on it.
+
+Fred Toussi, who maintains HSQLDB, is conservative about this and does not want
+to move the project to Git. That is the maintainer's decision to make, so I
+forked it.
+
+The fork does not cut itself off. Changes from the original HSQLDB are merged into
+it, see [Changes from the original HSQLDB](#changes-from-the-original-hsqldb).
+
+## What is new
+
+### Write-ahead log
+
+- **Binary log with checksums.** The `.log` file was a text file of SQL
+  statements. It is now a binary log in which every record has a length, a
+  CRC-32 and a sequence number. After a crash the replay stops exactly where the
+  valid records end, and rows are put back directly instead of being compiled
+  from SQL again. Encrypted databases keep the text log.
+- **A commit is on the disk when it returns.** `hsqldb.write_delay` is `false`
+  by default. In plain HSQLDB up to half a second of commits can be lost.
+- **Checksums in the `.backup` file** too, so a half-written record at its end is
+  recognised and ignored.
+- **Files are replaced atomically**, with a rename followed by a sync of the
+  directory where the platform supports it.
+
+### Checkpoint by time
+
+`SET FILES CHECKPOINT INTERVAL <seconds>`, or the property
+`hsqldb.checkpoint_interval`, runs a checkpoint in the background when something
+was written since the last one. The default is 10 minutes, 0 turns it off. A
+database that writes little no longer collects a log for weeks and then replays
+all of it after a crash.
+
+### Several columns in one ALTER TABLE
+
+```sql
+ALTER TABLE t ADD (a INT DEFAULT 0, b VARCHAR(20));
+ALTER TABLE t ADD COLUMN a INT, ADD COLUMN b VARCHAR(20);
+ALTER TABLE t DROP (a, b) CASCADE;
+ALTER TABLE t DROP COLUMN IF EXISTS a;
+```
+
+The rows are rewritten once for all the columns, not once for each, and either
+all the columns change or none does.
+
+### GraalVM native image
+
+The jar contains the metadata `native-image` needs, so an application with an
+embedded database builds into a native binary without any HSQLDB configuration
+of its own. Java classes you use as triggers or routines have to be registered by
+your application. The server mode has not been tried in a native image.
+
+## Bugs fixed
+
+### Lost or damaged data
+
+- Committed rows were lost after a crash when the log contained
+  `SET INITIAL SCHEMA DEFAULT`: its replay failed and the rest of the log was
+  dropped. `SET INITIAL SCHEMA` and `SET PASSWORD` also changed the system user
+  instead of the user who ran them.
+- A `GRANT` that granted nothing did grant the rights after a crash.
+- A commit succeeded even when writing or syncing the log failed, for example on
+  a full disk. It now reports the error.
+- A crash right after the first commit following a checkpoint could lose that
+  commit.
+- After a checkpoint that could not open its new log, commits were confirmed
+  without being written anywhere.
+- A power cut while the `.backup` file was being written could leave a database
+  that did not open, or overwrite a good page with a damaged one.
+- A power cut while a database or its first `CACHED` table was being created left
+  files that could not be opened.
+- When `CHECKPOINT DEFRAG` could not replace the `.data` file, for example because
+  another program had it open on Windows, HSQLDB went on with the old file and
+  rows were lost. The statement now fails, and the next open of the database
+  finishes the replacement.
+- A generated column with an `IN` expression was saved in a form the database
+  could not read, so it did not open again.
+
+### Online backup (`BACKUP DATABASE ... NOT BLOCKING`)
+
+- A backup could be corrupt, with missing rows and broken indexes, when rows were
+  written while it ran. In my test with writes during every backup, 3 of 40
+  backups made by HSQLDB 2.7.5 were broken.
+- A backup to a `.tar` or `.tar.gz` failed when LOBs were written while it ran.
+- A backup started during a checkpoint failed with "backup in progress". It now
+  waits for the checkpoint to end.
+
+### Errors and open files
+
+- Database files stayed open after I/O errors.
+- A failed checkpoint left a second writer open on the log.
+- A general error lost the original exception. It is now the cause.
+- A connection that only read data still wrote to the log.
+
+## Changes from the original HSQLDB
+
+The branch `upstream` follows the SVN trunk of HSQLDB and is merged into this
+fork. The last merged revision is r6863 of 9 December 2026, which is the 2.7.5
+under development; the last released HSQLDB is 2.7.4.
+
+One change is left out on purpose. Since r6858 HSQLDB no longer unmaps the `.data`
+file on Java 9 and later, as it stopped using `sun.misc.Unsafe`. Windows does not
+replace a file that is still mapped, so `CHECKPOINT DEFRAG` silently lost rows there:
+in my test 32,160 of 40,000 were gone after two rounds. This fork still unmaps the
+file. The price is a warning about `sun.misc.Unsafe` on recent Java versions.
+
+## How it is tested
+
+I added a lot of tests: 48 JUnit tests of the log, crash recovery, checkpoints,
+defragmentation, backups and `ALTER TABLE`, and a round trip that runs all of
+HSQLDB's own SQL scripts, stops the database without a checkpoint, opens it again
+from the log and compares the content.
+
+The most thorough one records every write, sync, rename and delete of the database
+files, simulates a power cut after an operation, and builds the files as they could
+really look on the disk: with unsynced writes applied, lost or torn. It then opens
+the database and checks that every confirmed transaction is there, indexes and
+LOBs included. The default run tries 250 such moments, a full run tries all of
+them.
+
+All these tests and HSQLDB's own tests run before each release. 71 of HSQLDB's own
+tests already failed before this fork changed anything. Those that still do are
+listed in [testkit/ignored](testkit/ignored) and do not stop the build.
+
+## Moving from plain HSQLDB
+
+It is the same database, with the same `org.hsqldb` classes and the same JDBC URL.
+Replace the jar and open your database, including one that was not shut down
+properly.
+
+- An existing database keeps its stored `WRITE DELAY`. To sync every commit there
+  too, run `SET FILES WRITE DELAY FALSE`.
+- **Run `SHUTDOWN` before you go back to plain HSQLDB.** It does not understand the
+  new log: it opens the database without any error, but everything written since
+  the last checkpoint is missing. After a `SHUTDOWN` there is no log and plain
+  HSQLDB opens the database as it is.
+
+## Building
+
+You need JDK 17 or later, Maven, and bash for the tests. The jar itself runs on
+Java 8 and later.
+
+```sh
+git clone https://github.com/petrholik/hsqldb-wal.git
+cd hsqldb-wal
+mvn -DskipTests install
+```
+
+```xml
+<dependency>
+    <groupId>com.holiklabs.lib</groupId>
+    <artifactId>hsqldb-wal</artifactId>
+    <version>2.7.5-wal.2-SNAPSHOT</version>
+</dependency>
+```
+
+Released versions are the tags `v2.7.5-wal.N`. The version in the pom is always a
+snapshot, so after the checkout of a tag set it first with
+`mvn versions:set -DnewVersion=2.7.5-wal.N`.
+
+Without `-DskipTests` all the tests run, which takes about ten minutes. The jar is
+not on Maven Central.
+
+## License
+
+BSD, as HSQLDB. See [hsqldb_lic.txt](doc-src/hsqldb_lic.txt) and
+[hypersonic_lic.txt](doc-src/hypersonic_lic.txt). HSQLDB is the work of the HSQL
+Development Group, which neither makes nor endorses this fork. The files added
+here are copyright Holik Labs s.r.o., under the same license.
