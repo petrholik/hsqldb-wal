@@ -1,0 +1,31 @@
+{
+  "reflection": [
+    {"type": "org.hsqldb.jdbc.JDBCDriver", "methods": [{"name": "<init>", "parameterTypes": []}]},
+    {"type": "org.hsqldb.dbinfo.DatabaseInformationFull", "methods": [{"name": "<init>", "parameterTypes": ["org.hsqldb.Database"]}]},
+    {"type": "org.hsqldb.dbinfo.DatabaseInformationMain", "methods": [{"name": "<init>", "parameterTypes": ["org.hsqldb.Database"]}]},
+    {"type": "org.hsqldb.Constraint[]"},
+    {"type": "org.hsqldb.Expression[]"},
+    {"type": "org.hsqldb.HsqlNameManager$HsqlName[]"},
+    {"type": "org.hsqldb.RangeGroup[]"},
+    {"type": "org.hsqldb.RangeVariable[]"},
+    {"type": "org.hsqldb.Routine[]"},
+    {"type": "org.hsqldb.RowAction[]"},
+    {"type": "org.hsqldb.SchemaObject[]"},
+    {"type": "org.hsqldb.TriggerDef[]"},
+    {"type": "org.hsqldb.index.Index[]"},
+    {"type": "org.hsqldb.index.Index$IndexUse[]"},
+    {"type": "org.hsqldb.navigator.RangeIterator[]"},
+    {"type": "org.hsqldb.persist.CachedObject[]"},
+    {"type": "sun.misc.Unsafe", "fields": [{"name": "theUnsafe"}], "methods": [{"name": "invokeCleaner", "parameterTypes": ["java.nio.ByteBuffer"]}]}
+  ],
+  "resources": [
+    {"glob": "org/hsqldb/resources/*.properties"},
+    {"glob": "org/hsqldb/resources/*.sql"}
+  ],
+  "bundles": [
+    {"name": "org.hsqldb.resources.info-column-remarks"},
+    {"name": "org.hsqldb.resources.info-table-remarks"},
+    {"name": "org.hsqldb.resources.org_hsqldb_DatabaseClassLoader"},
+    {"name": "org.hsqldb.resources.sql-state-messages"}
+  ]
+}
