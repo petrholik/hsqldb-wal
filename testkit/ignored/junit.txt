@@ -43,10 +43,6 @@ org.hsqldb.jdbc.JDBCConnectionPrepareStatementTest#testPrepareStatement_java.sql
 org.hsqldb.jdbc.JDBCConnectionPrepareStatementTest#testPrepareStatement_java.sql.ResultSet.TYPE_SCROLL_SENSITIVE <1005>_java.sql.ResultSet.CONCUR_UPDATABLE <1008>
 org.hsqldb.jdbc.JDBCConnectionPrepareStatementTest#testPrepareStatement_java.sql.ResultSet.TYPE_SCROLL_SENSITIVE <1005>_java.sql.ResultSet.CONCUR_UPDATABLE <1008>
 org.hsqldb.jdbc.JDBCConnectionPrepareStatementTest#testPrepareStatement_java.sql.ResultSet.TYPE_SCROLL_SENSITIVE <1005>_java.sql.ResultSet.CONCUR_UPDATABLE <1008>
-org.hsqldb.jdbc.JDBCDatabaseMetaDataTest#testGetDatabaseProductVersion
-org.hsqldb.jdbc.JDBCDatabaseMetaDataTest#testGetDriverVersion
-org.hsqldb.jdbc.JDBCDatabaseMetaDataTest#testGetJDBCMajorVersion
-org.hsqldb.jdbc.JDBCDatabaseMetaDataTest#testGetJDBCMinorVersion
 org.hsqldb.jdbc.JDBCPoolTest#testGetDataSourceName
 org.hsqldb.jdbc.JDBCPoolTest#testGetDatabase
 org.hsqldb.jdbc.JDBCPoolTest#testGetDatabaseName

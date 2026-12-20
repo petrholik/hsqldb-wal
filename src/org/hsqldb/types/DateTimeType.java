@@ -1,4 +1,4 @@
-/* Copyright (c) 2001-2025, The HSQL Development Group
+/* Copyright (c) 2001-2026, The HSQL Development Group
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -33,6 +33,8 @@ package org.hsqldb.types;
 
 import java.math.BigDecimal;
 
+import java.sql.Timestamp;
+
 import java.text.SimpleDateFormat;
 
 import java.time.Instant;
@@ -62,7 +64,7 @@ import org.hsqldb.lib.StringConverter;
  * Type subclass for DATE, TIME and TIMESTAMP.
  *
  * @author Fred Toussi (fredt@users dot sourceforge.net)
- * @version 2.7.3
+ * @version 2.7.5
  * @since 1.9.0
  */
 public final class DateTimeType extends DTIType {
@@ -1053,11 +1055,27 @@ public final class DateTimeType extends DTIType {
             }
 
             case Types.SQL_DATE :
-            case Types.SQL_TIMESTAMP :
-            case Types.SQL_TIMESTAMP_WITH_TIME_ZONE : {
-                LocalDateTime ldt = ld.atStartOfDay();
+            case Types.SQL_TIMESTAMP : {
+                Calendar cal = session.getCalendarGMT();
 
-                return convertJavaToSQL(session, ldt);
+                setDateComponents(cal, ld);
+
+                long millis = cal.getTimeInMillis();
+
+                return new TimestampData(millis / millisInSecond);
+            }
+
+            case Types.SQL_TIMESTAMP_WITH_TIME_ZONE : {
+                Calendar cal = session.getCalendar();
+
+                setDateComponents(cal, ld);
+
+                long millis  = cal.getTimeInMillis();
+                long seconds = millis / millisInSecond;
+                int zoneSeconds = cal.getTimeZone()
+                                     .getOffset(millis) / (int) millisInSecond;
+
+                return new TimestampData(seconds, 0, zoneSeconds);
             }
 
             default :
@@ -1077,30 +1095,37 @@ public final class DateTimeType extends DTIType {
             }
 
             case Types.SQL_DATE : {
-                ldt = LocalDateTime.of(ldt.toLocalDate(), LocalTime.MIDNIGHT);
+                return convertJavaToSQL(session, ldt.toLocalDate());
             }
 
-            // fall throught
             case Types.SQL_TIMESTAMP : {
-                long seconds = ldt.toEpochSecond(ZoneOffset.UTC);
-                int  nanos   = ldt.getNano();
+                Calendar cal = session.getCalendarGMT();
+
+                setDateTimeComponents(cal, ldt);
+
+                long millis = cal.getTimeInMillis();
+                int  nanos  = ldt.getNano();
 
                 nanos = normaliseFraction(nanos, scale);
 
-                return new TimestampData(seconds, nanos, 0);
+                return new TimestampData(millis / millisInSecond, nanos);
             }
 
             case Types.SQL_TIMESTAMP_WITH_TIME_ZONE : {
-                ZonedDateTime zdt = ZonedDateTime.of(
-                    ldt,
-                    session.getTimeZone().toZoneId());
-                long seconds     = zdt.toEpochSecond();
-                int  zoneSeconds = zdt.getOffset().getTotalSeconds();
-                int  nanos       = ldt.getNano();
+                Calendar cal = session.getCalendar();
 
-                nanos = normaliseFraction(nanos, scale);
+                setDateTimeComponents(cal, ldt);
 
-                return new TimestampData(seconds, nanos, zoneSeconds);
+                long millis = cal.getTimeInMillis();
+                int  nanos  = normaliseFraction(ldt.getNano(), scale);
+                int zoneSeconds = session.getTimeZone()
+                                         .getOffset(
+                                             millis) / (int) millisInSecond;
+
+                return new TimestampData(
+                    millis / millisInSecond,
+                    nanos,
+                    zoneSeconds);
             }
 
             default :
@@ -1131,11 +1156,16 @@ public final class DateTimeType extends DTIType {
             }
 
             case Types.SQL_TIMESTAMP_WITH_TIME_ZONE : {
-                long seconds     = odt.toEpochSecond();
-                int  zoneSeconds = odt.getOffset().getTotalSeconds();
-                int  nanos       = odt.getNano();
+                Calendar cal = session.getCalendarGMT();
 
-                nanos = normaliseFraction(nanos, scale);
+                setDateTimeComponents(cal, odt.toLocalDateTime());
+
+                int zoneSeconds = odt.getOffset().getTotalSeconds();
+
+                cal.add(Calendar.SECOND, -zoneSeconds);
+
+                long seconds = cal.getTimeInMillis() / millisInSecond;
+                int  nanos   = normaliseFraction(odt.getNano(), scale);
 
                 return new TimestampData(seconds, nanos, zoneSeconds);
             }
@@ -1220,8 +1250,37 @@ public final class DateTimeType extends DTIType {
         }
     }
 
+    /**
+        returns java.time.OffsetTime and OffsetDateTime
+     */
     public Object convertSQLToJava(SessionInterface session, Object a) {
-        return convertSQLToJava(session, a, null);
+
+        if (a == null) {
+            return null;
+        }
+
+        switch (typeCode) {
+
+            case Types.SQL_TIME :
+            case Types.SQL_DATE :
+            case Types.SQL_TIMESTAMP :
+                return convertSQLToJava(session, a, null);
+
+            case Types.SQL_TIME_WITH_TIME_ZONE : {
+                TimeData td = (TimeData) a;
+
+                return toOffsetTime(session, td);
+            }
+
+            case Types.SQL_TIMESTAMP_WITH_TIME_ZONE : {
+                TimestampData ts = (TimestampData) a;
+
+                return toOffsetDateTime(session, ts);
+            }
+
+            default :
+                throw Error.error(ErrorCode.X_42561);
+        }
     }
 
     public Object convertSQLToJava(
@@ -1250,13 +1309,10 @@ public final class DateTimeType extends DTIType {
             }
 
             case Types.SQL_TIME_WITH_TIME_ZONE : {
-                TimeData   ts      = (TimeData) a;
-                ZoneOffset zone    = ZoneOffset.ofTotalSeconds(ts.zone);
-                int        seconds = toTimeSeconds(ts.seconds + ts.zone);
-                long       nanos   = seconds * nanosInSecond;
-                LocalTime  ldt     = LocalTime.ofNanoOfDay(nanos + ts.nanos);
+                TimeData td     = (TimeData) a;
+                long     millis = td.getMillis();
 
-                return OffsetTime.of(ldt, zone);
+                return new java.sql.Time(millis);
             }
 
             case Types.SQL_DATE : {
@@ -1288,14 +1344,12 @@ public final class DateTimeType extends DTIType {
             }
 
             case Types.SQL_TIMESTAMP_WITH_TIME_ZONE : {
-                TimestampData ts   = (TimestampData) a;
-                ZoneOffset    zone = ZoneOffset.ofTotalSeconds(ts.zone);
-                LocalDateTime ldt = LocalDateTime.ofEpochSecond(
-                    ts.seconds,
-                    ts.nanos,
-                    zone);
+                TimestampData tsd = (TimestampData) a;
+                Timestamp     ts  = new Timestamp(tsd.getMillis());
 
-                return OffsetDateTime.of(ldt, zone);
+                ts.setNanos(tsd.getNanos());
+
+                return ts;
             }
 
             default :
@@ -3108,11 +3162,20 @@ public final class DateTimeType extends DTIType {
             SessionInterface session,
             TimestampData v) {
 
-        long     millis = (v.seconds + v.zone) * millisInSecond;
-        int      nanos  = v.nanos;
-        Calendar cal    = session.getCalendarGMT();
+        long seconds = (v.seconds + v.zone);
+        int  nanos   = v.nanos;
 
-        cal.setTimeInMillis(millis);
+        return getLocalDateTime(session, seconds, nanos);
+    }
+
+    LocalDateTime getLocalDateTime(
+            SessionInterface session,
+            long seconds,
+            int nanos) {
+
+        Calendar cal = session.getCalendarGMT();
+
+        cal.setTimeInMillis(seconds * millisInSecond);
 
         return LocalDateTime.of(
             cal.get(Calendar.YEAR),
@@ -3124,14 +3187,32 @@ public final class DateTimeType extends DTIType {
             nanos);
     }
 
-    public LocalTime toLocalTime(SessionInterface session, TimeData v) {
-        int seconds = toTimeSeconds(v.seconds + v.zone);
+    public LocalTime toLocalTime(TimeData v) {
+
+        long seconds;
+
+        if (withTimeZone) {
+            seconds = v.seconds + v.zone;
+        } else {
+            seconds = v.seconds;
+        }
+
+        seconds = toTimeSeconds(seconds);
 
         return LocalTime.ofNanoOfDay(seconds * nanosInSecond + v.nanos);
     }
 
-    public LocalTime toLocalTime(SessionInterface session, TimestampData v) {
-        int seconds = toTimeSeconds(v.getSeconds() + v.zone);
+    public LocalTime toLocalTime(TimestampData v) {
+
+        long seconds;
+
+        if (withTimeZone) {
+            seconds = v.seconds + v.zone;
+        } else {
+            seconds = v.seconds;
+        }
+
+        seconds = toTimeSeconds(seconds);
 
         return LocalTime.ofNanoOfDay(seconds * nanosInSecond + v.nanos);
     }
@@ -3142,45 +3223,36 @@ public final class DateTimeType extends DTIType {
                                  ? v.zone
                                  : session.getZoneSeconds();
         ZoneOffset zone        = ZoneOffset.ofTotalSeconds(zoneSeconds);
-        LocalTime  lt          = toLocalTime(session, v);
+        LocalTime  lt          = toLocalTime(v);
 
         return OffsetTime.of(lt, zone);
     }
 
     public OffsetTime toOffsetTime(SessionInterface session, TimestampData v) {
+        OffsetDateTime odt = toOffsetDateTime(session, v);
 
-        int        zoneSeconds = withTimeZone
-                                 ? v.zone
-                                 : session.getZoneSeconds();
-        ZoneOffset zone        = ZoneOffset.ofTotalSeconds(zoneSeconds);
-        LocalTime  lt          = toLocalTime(session, v);
-
-        return OffsetTime.of(lt, zone);
+        return odt.toOffsetTime();
     }
 
     public OffsetDateTime toOffsetDateTime(
             SessionInterface session,
             TimestampData v) {
 
-        int zoneSeconds;
+        long seconds;
+        int  zoneSeconds;
 
         if (withTimeZone) {
+            seconds     = v.seconds + v.zone;
             zoneSeconds = v.zone;
         } else {
-            long seconds = HsqlDateTime.convertSecondsFromCalendar(
-                session.getCalendarGMT(),
-                session.getCalendar(),
-                v.seconds);
-
-            zoneSeconds = getZoneSeconds(
-                seconds,
-                session.getCalendar().getTimeZone());
+            seconds     = v.seconds;
+            zoneSeconds = session.getZoneSeconds();
         }
 
         ZoneOffset    zone = ZoneOffset.ofTotalSeconds(zoneSeconds);
-        LocalDateTime lt   = toLocalDateTime(session, v);
+        LocalDateTime ldt  = getLocalDateTime(session, seconds, v.nanos);
 
-        return OffsetDateTime.of(lt, zone);
+        return OffsetDateTime.of(ldt, zone);
     }
 
     static String convertJavaDateTimeObjectToString(Object a) {

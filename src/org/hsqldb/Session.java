@@ -1880,15 +1880,15 @@ public class Session implements SessionInterface {
     }
 
     // session calendars
-    private Calendar calendar;
-    private Calendar calendarGMT;
+    private Calendar          calendar;
+    private GregorianCalendar calendarGMT;
 
     public TimeZone getTimeZone() {
         return currentTimeZone;
     }
 
     public int getZoneSeconds() {
-        return currentTimestamp.getZone();
+        return getCurrentTimestamp().getZone();
     }
 
     public void resetTimeZone() {

@@ -1,4 +1,4 @@
-/* Copyright (c) 2001-2024, The HSQL Development Group
+/* Copyright (c) 2001-2026, The HSQL Development Group
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -1778,7 +1778,7 @@ public class Scanner {
             case '_' :
 
                 /*
-                 * @todo 1.9.0 - review following
+                 * @todo 1.9.0 - review the following
                  * identifier chain must not have catalog identifier
                  * character set specification to be included in the token.dataType
                  */
@@ -2064,12 +2064,6 @@ public class Scanner {
         return new TimestampData(seconds);
     }
 
-    /*
-     * @todo 1.9.0 - review the following
-     *      - misses nano fractions
-     *      - misses displacement
-     *      - doesn't allow single digit components
-     */
     public TimestampData newTimestamp(String s) {
 
         long    zoneSeconds = 0;

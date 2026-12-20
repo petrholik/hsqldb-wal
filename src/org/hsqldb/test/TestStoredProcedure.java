@@ -31,6 +31,7 @@
 
 package org.hsqldb.test;
 
+import java.sql.Array;
 import java.sql.CallableStatement;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -38,6 +39,14 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+
+import org.hsqldb.jdbc.JDBCArrayBasic;
+import org.hsqldb.jdbc.JDBCConnection;
+import org.hsqldb.jdbc.JDBCResultSet;
+import org.hsqldb.navigator.RowSetNavigatorClient;
+import org.hsqldb.result.Result;
+import org.hsqldb.result.ResultMetaData;
+import org.hsqldb.types.Type;
 
 import junit.framework.TestCase;
 import junit.framework.TestResult;
@@ -117,7 +126,7 @@ public class TestStoredProcedure extends TestBase {
             rs.next();
             assertEquals(value, 2);
         } catch (Exception e) {
-            assertTrue("unexpected error", false);
+            fail("unexpected error");
         } finally {
             conn.close();
         }
@@ -132,7 +141,7 @@ public class TestStoredProcedure extends TestBase {
         try {
             statement = conn.createStatement();
 
-            statement.execute("drop user testusert2 cascade");
+            //statement.execute("drop user testusert2 cascade");
             statement.execute("create user testusert2 password 'test'");
             statement.execute("drop table testtablet2 if exists cascade");
             statement.execute("create table testtablet2(v varchar(20))");
@@ -202,8 +211,8 @@ public class TestStoredProcedure extends TestBase {
             "create procedure proc_inout_result (inout intp int) "
             + " language java reads sql data external name 'CLASSPATH:org.hsqldb.test.TestStoredProcedure.procWithResultOne'");
 
-        CallableStatement cs =
-            conn.prepareCall("call proc_inout_result(varone)");
+        CallableStatement cs = conn.prepareCall(
+            "call proc_inout_result(varone)");
         boolean isResult = cs.execute();
 
         assertFalse(isResult);
@@ -228,8 +237,8 @@ public class TestStoredProcedure extends TestBase {
             "create procedure proc_inout_result_two (inout intp int) "
             + " language java reads sql data dynamic result sets 2 external name 'CLASSPATH:org.hsqldb.test.TestStoredProcedure.procWithResultTwo'");
 
-        CallableStatement cs =
-            conn.prepareCall("call proc_inout_result_two(varone)");
+        CallableStatement cs = conn.prepareCall(
+            "call proc_inout_result_two(varone)");
         boolean isResult = cs.execute();
 
         assertFalse(isResult);
@@ -256,14 +265,15 @@ public class TestStoredProcedure extends TestBase {
 
         Connection conn = newConnection();
         Statement  st   = conn.createStatement();
-        st.execute("drop procedure proc_inout_result_two_params if exists cascade");
 
+        st.execute(
+            "drop procedure proc_inout_result_two_params if exists cascade");
         st.execute(
             "create procedure proc_inout_result_two_params (inout intp int) "
             + " language java reads sql data dynamic result sets 2 external name 'CLASSPATH:org.hsqldb.test.TestStoredProcedure.procWithResultTwo'");
 
-        CallableStatement cs =
-            conn.prepareCall("{call proc_inout_result_two_params(?)}");
+        CallableStatement cs = conn.prepareCall(
+            "{call proc_inout_result_two_params(?)}");
 
         cs.setInt(1, 0);
 
@@ -446,12 +456,222 @@ public class TestStoredProcedure extends TestBase {
         rs.close();
     }
 
-    public static void procWithResultOne(Integer[] intparam,
-                                         ResultSet[] resultparam)
-                                         throws SQLException {
+    String testSevenProcedure =
+        "CREATE PROCEDURE get_columns_and_table_noarg() "
+        + "READS SQL DATA DYNAMIC RESULT SETS 2 " + "BEGIN ATOMIC "
+        + "DECLARE result1 CURSOR FOR SELECT * FROM information_schema.columns "
+        + "WHERE table_name = 'TABLES' AND table_schema = 'INFORMATION_SCHEMA'; "
+        + "DECLARE result2 CURSOR FOR SELECT * FROM information_schema.tables "
+        + "WHERE table_name = 'TABLES' AND table_schema = 'INFORMATION_SCHEMA'; "
+        + "OPEN result1; " + "OPEN result2; " + "END";
 
-        Connection conn =
-            DriverManager.getConnection("jdbc:default:connection");
+    public void testSeven() throws SQLException {
+
+        Connection conn = newConnection();
+        Statement  st   = conn.createStatement();
+
+        st.execute(testSevenProcedure);
+
+        CallableStatement cs = conn.prepareCall(
+            "call get_columns_and_table_noarg()");
+        boolean isResult = cs.execute();
+
+        assertFalse(isResult);
+
+        // isResult = cs.getMoreResults();
+        ResultSet rs = cs.getResultSet();
+
+        rs.next();
+        assertEquals("INFORMATION_SCHEMA", rs.getString(2));
+        rs.close();
+
+        boolean more = cs.getMoreResults();
+
+        assertTrue("returned only one result", more);
+
+        rs = cs.getResultSet();
+
+        rs.next();
+        assertEquals("INFORMATION_SCHEMA", rs.getString(2));
+        rs.close();
+    }
+
+    public void testEight() throws SQLException {
+
+        Connection conn = newConnection();
+        Statement  st   = conn.createStatement();
+
+        conn.setAutoCommit(false);
+        st.execute("DROP TABLE T1 IF EXISTS CASCADE");
+        st.execute("DROP TABLE RES IF EXISTS CASCADE");
+        st.execute("CREATE GLOBAL TEMPORARY TABLE T1 (c0 BIGINT)");
+        st.execute("CREATE INDEX T1_IDX ON T1(c0)");
+        st.execute("CREATE GLOBAL TEMPORARY TABLE RES (c0 BIGINT)");
+        st.execute(
+            "CREATE FUNCTION plusOne(BIGINT, BIGINT)\n"
+            + "RETURNS TABLE(c0 BIGINT, c1 BIGINT)\n"
+            + "NO SQL DETERMINISTIC\n" + "LANGUAGE JAVA PARAMETER STYLE JAVA\n"
+            + "EXTERNAL NAME 'CLASSPATH:org.hsqldb.test.TestStoredProcedure.plusOne'");
+        st.execute("INSERT INTO T1 VALUES(1)");
+        st.execute("INSERT INTO T1 VALUES(2)");
+        st.execute("INSERT INTO T1 VALUES(3)");
+
+        ResultSet rs = st.executeQuery(
+            "SELECT l.c0, b.c1 FROM T1 as l JOIN TABLE(plusOne(l.c0, NULL)) as b ON (true)");
+        int count = 0;
+
+        while (rs.next()) {
+            count++;
+        }
+
+        assertEquals(3, count);
+        rs.close();
+        st.execute("DROP TABLE T1");
+        st.execute("DROP TABLE RES");
+    }
+
+    public void testNine() throws SQLException {
+
+        Connection conn = newConnection();
+        Statement  st   = conn.createStatement();
+
+        conn.setAutoCommit(false);
+        st.execute(
+            "CREATE PROCEDURE NEXXUS_GENERATOR_API_GETNEXTBLOCK (IN realmIn  VARCHAR(20), "
+            + "IN nameIn VARCHAR(20), IN deltaIn BIGINT, OUT startIdOut BIGINT, OUT endIdOut BIGINT) "
+            + "LANGUAGE JAVA PARAMETER STYLE JAVA READS SQL DATA "
+            + "EXTERNAL NAME 'CLASSPATH:org.hsqldb.test.TestStoredProcedure.mockNextBlock'");
+    }
+
+    public void testTen() throws SQLException {
+
+        Connection conn = newConnection();
+        Statement  st   = conn.createStatement();
+
+        conn.setAutoCommit(false);
+        st.execute(
+            "create PROCEDURE get_data(IN ids VARCHAR(128) ARRAY, IN query LONGVARCHAR) "
+            + "MODIFIES SQL DATA LANGUAGE JAVA DYNAMIC RESULT SETS 1 "
+            + "EXTERNAL NAME 'CLASSPATH:org.hsqldb.test.TestStoredProcedure.getData'");
+
+        CallableStatement     proc = conn.prepareCall(
+            "{ call get_data(?, ?) }");
+        Object[]              data  = new Object[]{ "m", "d" };
+        org.hsqldb.types.Type type  = Type.SQL_VARCHAR_DEFAULT;
+        JDBCArrayBasic        array = new JDBCArrayBasic(data, type);
+
+        proc.setArray(1, array);
+        proc.setString(2, "modmdmo");
+        proc.execute();
+
+        if (proc.getMoreResults()) {
+            ResultSet rs = proc.getResultSet();
+
+            rs.close();
+        }
+
+        conn.commit();
+    }
+
+    String testElevenFunction =
+        "CREATE FUNCTION get_columns_and_table_list() "
+        + "RETURNS TABLE(COL VARCHAR(128)) READS SQL DATA " + "BEGIN ATOMIC "
+        + "RETURN TABLE(SELECT column_name FROM information_schema.columns "
+        + "WHERE table_name = 'TABLES' AND table_schema = 'INFORMATION_SCHEMA'); "
+        + "END";
+
+    public void testEleven() throws SQLException {
+
+        Connection conn = newConnection();
+        Statement  st   = conn.createStatement();
+
+        st.execute(testElevenFunction);
+
+        CallableStatement cs = conn.prepareCall(
+            "call get_columns_and_table_list()");
+        boolean   isResult = cs.execute();
+        ResultSet rs       = cs.getResultSet();
+        boolean   hasNext  = rs.next();
+
+        assertTrue("returned no rows", hasNext);
+
+        while (rs.next()) {}
+
+        rs.close();
+    }
+
+    String testTwelveProcedure =
+        "CREATE PROCEDURE get_table_count(IN tname VARCHAR(128), OUT ccount int) "
+        + "READS SQL DATA BEGIN ATOMIC "
+        + "SELECT COUNT(*) INTO ccount FROM information_schema.tables "
+        + "WHERE table_schema = tname; " + "END";
+
+    public void testTwelve() throws SQLException {
+
+        Connection conn = newConnection();
+        Statement  st   = conn.createStatement();
+
+        conn.setAutoCommit(false);
+        st.execute(testTwelveProcedure);
+
+        CallableStatement proc = conn.prepareCall(
+            "{ call get_table_count(cast(? as varchar(50)), ?) }");
+
+        proc.setString(1, "INFORMATION_SCHEMA");
+        proc.execute();
+
+        int count = proc.getInt(2);
+
+        assertTrue(count > 0);
+
+        proc = conn.prepareCall("{ call get_table_count(?, ?) }");
+
+        proc.setString(1, "INFORMATION_SCHEMA");
+        proc.execute();
+
+        count = proc.getInt(2);
+
+        assertTrue(count > 0);
+    }
+
+    public static ResultSet plusOne(
+            final Connection a_connection,
+            final Long c0,
+            final Long c1)
+            throws SQLException {
+
+        ResultMetaData meta = ResultMetaData.newSimpleResultMetaData(
+            new Type[]{ Type.SQL_BIGINT, Type.SQL_BIGINT });
+
+        if (c0 == null || c1 != null) {
+            throw new SQLException("only BF binding pattern is supported");
+        }
+
+        Result result = Result.newDataResult(meta);
+
+        result.setNavigator(new RowSetNavigatorClient());
+
+        Object[] row = new Object[2];
+
+        row[0] = c0;
+        row[1] = Long.valueOf(c0.longValue() + 1);
+
+        result.navigator.add(row);
+        result.navigator.reset();
+
+        return new JDBCResultSet(
+            (JDBCConnection) a_connection,
+            result,
+            result.metaData);
+    }
+
+    public static void procWithResultOne(
+            Integer[] intparam,
+            ResultSet[] resultparam)
+            throws SQLException {
+
+        Connection conn = DriverManager.getConnection(
+            "jdbc:default:connection");
 
         conn.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
 
@@ -469,10 +689,12 @@ public class TestStoredProcedure extends TestBase {
             "select table_schema, table_name from information_schema.tables where table_name='LOB_IDS' and table_schema='SYSTEM_LOBS'");
     }
 
-    public static void procWithResultTwo(Connection conn, Integer[] intparam,
-                                         ResultSet[] resultparamOne,
-                                         ResultSet[] resultparamTwo)
-                                         throws SQLException {
+    public static void procWithResultTwo(
+            Connection conn,
+            Integer[] intparam,
+            ResultSet[] resultparamOne,
+            ResultSet[] resultparamTwo)
+            throws SQLException {
 
         conn.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
 
@@ -492,8 +714,7 @@ public class TestStoredProcedure extends TestBase {
             "select table_schema, table_name from information_schema.tables where table_name='LOBS' and table_schema='SYSTEM_LOBS'");
     }
 
-    public static void procTest1(Connection conn)
-    throws java.sql.SQLException {
+    public static void procTest1(Connection conn) throws java.sql.SQLException {
 
         int                cols;
         java.sql.Statement stmt = conn.createStatement();
@@ -510,11 +731,14 @@ public class TestStoredProcedure extends TestBase {
         stmt.close();
     }
 
-    public static void procTest2(int p1, int p2,
-                                 Integer[] p3) throws java.sql.SQLException {
+    public static void procTest2(
+            int p1,
+            int p2,
+            Integer[] p3)
+            throws java.sql.SQLException {
 
-        Connection conn =
-            DriverManager.getConnection("jdbc:default:connection");
+        Connection conn = DriverManager.getConnection(
+            "jdbc:default:connection");
         java.sql.Statement stmt = conn.createStatement();
 
         stmt.execute("insert into mytable values(" + p1 + ",'test1')");
@@ -530,11 +754,13 @@ public class TestStoredProcedure extends TestBase {
         stmt.close();
     }
 
-    public static ResultSet funcTest1(int p1,
-                                      int p2) throws java.sql.SQLException {
+    public static ResultSet funcTest1(
+            int p1,
+            int p2)
+            throws java.sql.SQLException {
 
-        Connection conn =
-            DriverManager.getConnection("jdbc:default:connection");
+        Connection conn = DriverManager.getConnection(
+            "jdbc:default:connection");
         java.sql.PreparedStatement stmt = conn.prepareStatement(
             "select * from mytable where col1 = ? or col1 = ?");
 
@@ -546,18 +772,12 @@ public class TestStoredProcedure extends TestBase {
         return rs;
     }
 
-    public static boolean funcTest2(Connection conn,
-                                    String value)
-                                    throws java.sql.SQLException {
-
-        if (value != null && value.startsWith("te")) {
-            return true;
-        }
-
-        return false;
+    public static boolean funcTest2(
+            Connection conn,
+            String value)
+            throws java.sql.SQLException {
+        return value != null && value.startsWith("te");
     }
-
-    public static void procTest3(Integer value) throws java.sql.SQLException {}
 
     public static void main(String[] args) throws Exception {
 
@@ -580,5 +800,54 @@ public class TestStoredProcedure extends TestBase {
         while (failures.hasMoreElements()) {
             System.out.println(failures.nextElement());
         }
+    }
+
+    /**
+     * Used as external routine in stored procedure tests
+     */
+    public static void procTest3(Integer value) throws java.sql.SQLException {}
+
+    /**
+     * Used as external routine in stored procedure tests
+     */
+    public static void mockNextBlock(
+            String obj1,
+            String obj2,
+            long obj3,
+            Long[] obj4,
+            Long[] obj5)
+            throws java.sql.SQLException {
+
+        obj4[0] = Long.valueOf(2);
+
+        while (obj3 > 0) {
+            obj3--;
+        }
+
+        obj3--;
+
+        obj5[0] = Long.valueOf(5);
+    }
+
+    /**
+     * Used as external routine in stored procedure tests
+     */
+    public static void getData(
+            Array logicalIds,
+            String xpathCriteria,
+            ResultSet[] result)
+            throws SQLException {
+        Object[] array = (Object[]) logicalIds.getArray();
+
+        System.out.println(array[0]);
+    }
+
+    /**
+     * Used as external routine in stored procedure tests
+     */
+    public static void getDoubleArray(Array valuelist) throws SQLException {
+        Object[] array = (Object[]) valuelist.getArray();
+
+        System.out.println(array[0]);
     }
 }

@@ -1,4 +1,4 @@
-/* Copyright (c) 2001-2024, The HSQL Development Group
+/* Copyright (c) 2001-2026, The HSQL Development Group
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -316,7 +316,7 @@ public final class HsqlNameManager {
 
     public static String getAutoNoNameColumnString(int i) {
 
-        if (i < autoColumnNames.length) {
+        if (i < autoNoNameColumnNames.length) {
             return autoNoNameColumnNames[i];
         }
 

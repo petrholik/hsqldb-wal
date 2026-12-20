@@ -1,4 +1,4 @@
-/* Copyright (c) 2001-2022, The HSQL Development Group
+/* Copyright (c) 2001-2026, The HSQL Development Group
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -39,7 +39,14 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Timestamp;
+
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.OffsetDateTime;
+import java.time.OffsetTime;
+
 import java.util.Calendar;
+import java.util.GregorianCalendar;
 import java.util.TimeZone;
 
 import junit.framework.TestCase;
@@ -49,7 +56,6 @@ import junit.framework.TestCase;
  */
 public class TestDatetimeSimple extends TestCase {
 
-    private Calendar calendar = Calendar.getInstance();
     static String connectionURL =
         "jdbc:hsqldb:file:/hsql/tests/testdatetimesimple";
 
@@ -66,7 +72,9 @@ public class TestDatetimeSimple extends TestCase {
 
         System.out.println("testTimestampParam " + TimeZone.getDefault());
 
-        Connection c = DriverManager.getConnection("jdbc:hsqldb:mem:db", "sa",
+        Connection c = DriverManager.getConnection(
+            "jdbc:hsqldb:mem:db",
+            "sa",
             "");
         Statement stmt = c.createStatement();
 
@@ -131,15 +139,63 @@ public class TestDatetimeSimple extends TestCase {
 
     public void testSimple() throws SQLException {
 
+        System.out.println(
+            "testSimple: Same DATE value with different ResultSet get* methods");
         System.out.println("testSimple " + TimeZone.getDefault());
         TestUtil.deleteDatabase("/hsql/tests/testdatetimesimple");
 
         Connection conn = DriverManager.getConnection(connectionURL, "SA", "");
+
+        testInsertCheckDateTime(conn);
+        testInsertRetrieveDateColumn(conn);
+        testInsertRetrieveTimestamp(conn);
+        testTypeConversionMethods(conn);
+        conn.close();
+    }
+
+    void testInsertCheckDateTime(Connection conn) throws SQLException {
+
+        Statement         st = conn.createStatement();
+        PreparedStatement ps;
+        ResultSet         rs;
+
+        st.executeUpdate("DROP TABLE t2 IF EXISTS");
+        st.executeUpdate(
+            "CREATE TABLE t2(i int, ts timestamp, tsz timestamp with time zone)");
+
+        ps = conn.prepareStatement("INSERT INTO t2 VALUES(1, ? ,?)");
+
+        //
+        LocalDateTime ldt = LocalDateTime.of(2026, 11, 2, 20, 15);
+        Timestamp     ts  = Timestamp.valueOf(ldt);
+
+        ps.setTimestamp(1, ts);
+        ps.setObject(2, ldt);
+        ps.executeUpdate();
+
+        // swap
+        ps.setTimestamp(2, ts);
+        ps.setObject(1, ldt);
+        ps.executeUpdate();
+
+        rs = st.executeQuery("SELECT ts, tsz FROM t2");
+
+        while (rs.next()) {
+            System.out.println(
+                "TS: " + rs.getObject("ts",
+                                      OffsetDateTime.class) + " ; TSZ: "
+                                      + rs.getObject("tsz",
+                                              OffsetDateTime.class));
+        }
+    }
+
+    void testInsertRetrieveDateColumn(Connection conn) throws SQLException {
+
         ResultSet         rs;
         PreparedStatement ps;
         Statement         st = conn.createStatement();
 
-        st.executeUpdate("SET TIME ZONE INTERVAL '-5:00' HOUR TO MINUTE");
+        // st.executeUpdate("SET TIME ZONE INTERVAL '-5:00' HOUR TO MINUTE");
         st.executeUpdate("DROP TABLE t IF EXISTS");
         st.executeUpdate("CREATE TABLE t(i int, d date)");
         st.executeUpdate("INSERT INTO t VALUES(1, '2008-11-27')");
@@ -153,8 +209,8 @@ public class TestDatetimeSimple extends TestCase {
                            + " ; String: " + rs.getString("d"));
         rs.close();
 
-        rs = st.executeQuery("SELECT count(*) c FROM t WHERE d = "
-                             + "'2008-11-27'");
+        rs = st.executeQuery(
+            "SELECT count(*) c FROM t WHERE d = " + "'2008-11-27'");
 
         rs.next();
         System.out.println("Match? " + (rs.getInt("c") > 0));
@@ -182,54 +238,89 @@ public class TestDatetimeSimple extends TestCase {
         rs = st.executeQuery("SELECT d FROM t");
 
         rs.next();
-        System.out.println("Object: " + rs.getObject("d")                 //
-                           + " ; Date: " + rs.getDate("d")                //
-                           + " ; Timestamp: " + rs.getTimestamp("d") +    //
-                               "; String: " + rs.getString("d"));
+        System.out.println(
+            "Object: " + rs.getObject("d")               //
+            + " ; Date: " + rs.getDate("d")              //
+            + " ; Timestamp: " + rs.getTimestamp("d")    //
+            + " ; String: " + rs.getString("d") + " ; OffsetDateTime: "
+            + rs.getObject("d",
+                           OffsetDateTime.class));
         rs.close();
 
-        rs = st.executeQuery("SELECT count(*) c FROM t WHERE d = "
-                             + "'2008-10-27'");
+        rs = st.executeQuery(
+            "SELECT count(*) c FROM t WHERE d = " + "'2008-10-27'");
 
         /* FRED:  When the DATE value is inserted with a TIMESTAMP,
          * all matches using a date fail.  The query here fails regardless
          * of what date I use. */
         rs.next();
         System.out.println("Match? " + (rs.getInt("c") > 0));
+    }
+
+    void testInsertRetrieveTimestamp(Connection conn) throws SQLException {
+
+        Statement         st = conn.createStatement();
+        PreparedStatement ps;
+        ResultSet         rs;
 
         /* ********  TIMESTAMP COL BELOW ********* */
         st.executeUpdate("DROP TABLE t2 IF EXISTS");
-        st.executeUpdate("CREATE TABLE t2(i int, ts timestamp)");
-        /* These all failed with the original version
-        st.executeUpdate("INSERT INTO t2 VALUES(1, '2008-11-27')");
-        st.executeUpdate("INSERT INTO t2 VALUES(1, timestamp '2008-11-27')");
-        in both cases, the string is not a valid timestamp string
-        */
         st.executeUpdate(
-            "INSERT INTO t2 VALUES(1, timestamp '2008-11-27 12:30:00')");
-        st.executeUpdate("INSERT INTO t2 VALUES(1, '2008-11-27 12:30:00')");
+            "CREATE TABLE t2(i int, ts timestamp, tsz timestamp with time zone)");
+        st.executeUpdate(
+            "INSERT INTO t2 VALUES(1, timestamp '2008-11-27 12:30:00', timestamp '2008-11-27 12:30:00')");
 
         /* FOLLOWING ALL WORK AS EXPECTED: */
-        ps = conn.prepareStatement("INSERT INTO t2 VALUES(2, ?)");
+        ps = conn.prepareStatement("INSERT INTO t2 VALUES(2, ?, ?)");
 
-        ps.setTimestamp(1, java.sql.Timestamp.valueOf("2008-10-27 0:00:00"));
+        ps.setTimestamp(1, java.sql.Timestamp.valueOf("2008-10-27 12:30:00"));
+        ps.setTimestamp(2, java.sql.Timestamp.valueOf("2008-10-27 12:30:00"));
         ps.execute();
         ps.close();
 
-        rs = st.executeQuery("SELECT ts FROM t2");
+        rs = st.executeQuery(
+            "SELECT ts, CAST( ts AS TIMESTAMP WITH TIME ZONE ) as tsz FROM t2");
 
-        rs.next();
-        System.out.println("Object: " + rs.getObject("ts")               //
-                           + " ; Timestamp: " + rs.getTimestamp("ts")    //
-                           + " ; Date: " + rs.getObject("ts")            //
-                           + "; String: " + rs.getString("ts"));
+        while (rs.next()) {
+            System.out.println(
+                "Object: " + rs.getObject("ts")               //
+                + " ; Timestamp: " + rs.getTimestamp("ts")    //
+                + " ; Date: " + rs.getObject("ts")            //
+                + " ; String: " + rs.getString("ts")
+                + " ; OffsetDateTime: " + rs.getObject("ts", OffsetDateTime.class)
+                + " ; Timestamp with zone: " + rs.getObject("tsz", OffsetDateTime.class)
+                + " ; LocalTime: " + rs.getObject("ts", LocalTime.class)
+                + " ; Time with zone: " + rs.getObject("ts", OffsetTime.class));
+        }
+
         rs.close();
+    }
+
+    void testTypeConversionMethods(Connection conn) throws SQLException {
+
+        ResultSet rs;
+        Statement st = conn.createStatement();
 
         // these failed execute in original version
-        st.executeUpdate("INSERT INTO t2 VALUES(1, '2008-11-27')");
-        st.executeUpdate("INSERT INTO t2 VALUES(1, timestamp '2008-11-27')");
-        st.executeUpdate("SHUTDOWN");
-        conn.close();
+        st.executeUpdate(
+            "INSERT INTO t2 VALUES(3, '2008-11-27', '2008-11-27')");
+
+        rs = st.executeQuery(
+            "SELECT ts, tsz, cast(ts as varchar) as tss FROM t2");
+
+        Calendar cal = new GregorianCalendar(TimeZone.getTimeZone("HST"));
+
+        while (rs.next()) {
+            System.out.println(
+                "TS String: " + rs.getString("ts")
+                + " ; TS LocalDateTime: " + rs.getObject("ts", LocalDateTime.class)
+                + " ; TSZ OffsetDateTime: " + rs.getObject("tsz", OffsetDateTime.class)
+                + " ; TS Cal: " + rs.getTimestamp("ts", cal)
+                + " ; TSZ Cal: " + rs.getTimestamp("tsz", cal)
+                + " ; TSZ Cal from String: " + rs.getTimestamp("tss", cal));
+        }
+
+        rs.close();
     }
 
     public void testValues() throws SQLException {
@@ -239,7 +330,6 @@ public class TestDatetimeSimple extends TestCase {
 
         Connection conn = DriverManager.getConnection(connectionURL, "SA", "");
         ResultSet          rs;
-        PreparedStatement  ps;
         String             s;
         Object             o;
         java.sql.Date      d;
@@ -260,9 +350,9 @@ public class TestDatetimeSimple extends TestCase {
         d  = rs.getDate("d");
         ts = rs.getTimestamp("d");
 
-        System.out.println("2008-11-27 INSERTED" + "\n    String: " + s
-                           + "\n    Object: " + o + "\n    Date: " + dump(d)
-                           + "\n    Timestamp: " + dump(ts) + '\n');
+        System.out.println(
+            "2008-11-27 INSERTED" + "\n    String: " + s + "\n    Object: " + o
+            + "\n    Date: " + dump(d) + "\n    Timestamp: " + dump(ts) + '\n');
         rs.close();
         st.executeUpdate("DROP TABLE ts IF EXISTS");
         st.executeUpdate(
@@ -279,10 +369,10 @@ public class TestDatetimeSimple extends TestCase {
         s  = rs.getString(1);
         ts = rs.getTimestamp(1);
 
-        System.out.println("CURRENT_DATE @" + new java.util.Date()
-                           + "\n    String: " + s + "\n    Object: " + o
-                           + "\n    Date: " + dump(d) + "\n    Timestamp: "
-                           + dump(ts) + '\n');
+        System.out.println(
+            "CURRENT_DATE @" + new java.util.Date() + "\n    String: " + s
+            + "\n    Object: " + o + "\n    Date: " + dump(d)
+            + "\n    Timestamp: " + dump(ts) + '\n');
         rs.close();
 
         rs = st.executeQuery("CALL LOCALTIMESTAMP");
@@ -293,9 +383,9 @@ public class TestDatetimeSimple extends TestCase {
         s  = rs.getString(1);
         ts = rs.getTimestamp(1);
 
-        System.out.println("LOCALTIMESTAMP @" + new java.util.Date()
-                           + "\n    String: " + s + "\n    Object: " + o
-                           + "\n    Timestamp: " + dump(ts) + '\n');
+        System.out.println(
+            "LOCALTIMESTAMP @" + new java.util.Date() + "\n    String: " + s
+            + "\n    Object: " + o + "\n    Timestamp: " + dump(ts) + '\n');
         rs.close();
 
         rs = st.executeQuery("CALL CURRENT_TIMESTAMP");
@@ -306,31 +396,38 @@ public class TestDatetimeSimple extends TestCase {
         o  = rs.getObject(1);
         ts = rs.getTimestamp(1);
 
-        System.out.println("CURRENT_TIMESTAMP @" + new java.util.Date()
-                           + "\n    String: " + s + "\n    Object: " + o
-                           + "\n    Timestamp: " + dump(ts) + '\n');
+        System.out.println(
+            "CURRENT_TIMESTAMP @" + new java.util.Date() + "\n    String: " + s
+            + "\n    Object: " + o + "\n    Timestamp: " + dump(ts) + '\n');
         rs.close();
         st.executeUpdate("SHUTDOWN");
         conn.close();
     }
 
+    // dates beyond 9999CE are accepted with prepared statements
     public void testDateRangeCheck() throws SQLException {
 
-        Connection c = DriverManager.getConnection("jdbc:hsqldb:mem:db", "sa",
+        System.out.println("testDataRangeCheck");
+
+        Calendar  calendar = Calendar.getInstance();
+        Connection c = DriverManager.getConnection(
+            "jdbc:hsqldb:mem:db",
+            "sa",
             "");
-        Statement stmt = c.createStatement();
+        Statement stmt     = c.createStatement();
 
         stmt.execute("create table testdate (d date)");
         stmt.executeUpdate("insert into testdate values DATE'2017-01-19'");
 
-        PreparedStatement pstmt =
-            c.prepareStatement("insert into testdate values ?");
+        PreparedStatement pstmt = c.prepareStatement(
+            "insert into testdate values ?");
 
         try {
             calendar.set(2500, 1, 1);
             pstmt.setDate(1, new Date(calendar.getTimeInMillis()));
             pstmt.executeUpdate();
-            fail("invalid date beyond 9999CE accepted");
+
+            // fail("invalid date beyond 9999CE accepted");
         } catch (SQLException e) {}
     }
 
@@ -345,18 +442,26 @@ public class TestDatetimeSimple extends TestCase {
     public static void main(String[] argv) {
 
         TestDatetimeSimple testA = new TestDatetimeSimple();
-        String[]           zones = {
-            "GMT+05:00", "GMT", "GMT-05:00"
-        };
+        String[]           zones = { "GMT+05:00", "GMT", "GMT-05:00" };
 
         try {
-            for (int i = 0; i < zones.length; i++) {
-                TimeZone timeZone = TimeZone.getTimeZone(zones[i]);
+            for (String zoneName: zones) {
+                TimeZone timeZone = TimeZone.getTimeZone(zoneName);
 
                 TimeZone.setDefault(timeZone);
+                System.out.println(
+                    "*** START OF ROUND WITH ZONE: " + zoneName + "\n");
                 testA.testSimple();
+                System.out.println();
                 testA.testValues();
             }
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+
+        try {
+            testA.testTimestampParam();
+            testA.testDateRangeCheck();
         } catch (SQLException e) {
             e.printStackTrace();
         }

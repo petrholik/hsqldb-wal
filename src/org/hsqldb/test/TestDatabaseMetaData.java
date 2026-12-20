@@ -1,4 +1,4 @@
-/* Copyright (c) 2001-2024, The HSQL Development Group
+/* Copyright (c) 2001-2026, The HSQL Development Group
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -37,6 +37,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
 import java.sql.Types;
+
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
@@ -72,53 +73,64 @@ public class TestDatabaseMetaData extends TestBase {
 
             assertEquals("expected update count of zero", 0, updateCount);
 
-            pstmt = conn.prepareStatement("CREATE INDEX t1 ON t1 (cha );");
+            pstmt       = conn.prepareStatement(
+                "CREATE INDEX t1 ON t1 (cha );");
             updateCount = pstmt.executeUpdate();
-            pstmt       = conn.prepareStatement("DROP TABLE t2 IF EXISTS CASCADE");
+            pstmt = conn.prepareStatement("DROP TABLE t2 IF EXISTS CASCADE");
             updateCount = pstmt.executeUpdate();
             pstmt = conn.prepareStatement(
                 "CREATE TABLE t2 (cha CHARACTER, dec DECIMAL, doub DOUBLE, lon BIGINT, \"IN\" INTEGER, sma SMALLINT, tin TINYINT, "
                 + "dat DATE DEFAULT CURRENT_DATE, tim TIME DEFAULT CURRENT_TIME, timest TIMESTAMP DEFAULT CURRENT_TIMESTAMP );");
             updateCount = pstmt.executeUpdate();
-            pstmt = conn.prepareStatement("CREATE INDEX t2 ON t2 (cha );");
+            pstmt       = conn.prepareStatement(
+                "CREATE INDEX t2 ON t2 (cha );");
             updateCount = pstmt.executeUpdate();
 
             DatabaseMetaData dbmd = conn.getMetaData();
             ResultSet        rsp  = dbmd.getTablePrivileges(null, null, "T1");
 
             while (rsp.next()) {
-                System.out.println("Table: " + rsp.getString(3) + " priv: "
-                                   + rsp.getString(6));
+                System.out.println(
+                    "Table: " + rsp.getString(3) + " priv: "
+                    + rsp.getString(6));
             }
 
             rsp = dbmd.getIndexInfo(null, null, "T1", false, false);
 
             while (rsp.next()) {
-                System.out.println("Table: " + rsp.getString(3)
-                                   + " IndexName: " + rsp.getString(6));
+                System.out.println(
+                    "Table: " + rsp.getString(3) + " IndexName: "
+                    + rsp.getString(6));
             }
 
             rsp = dbmd.getIndexInfo(null, null, "T2", false, false);
 
             while (rsp.next()) {
-                System.out.println("Table: " + rsp.getString(3)
-                                   + " IndexName: " + rsp.getString(6));
+                System.out.println(
+                    "Table: " + rsp.getString(3) + " IndexName: "
+                    + rsp.getString(6));
             }
 
             pstmt       = conn.prepareStatement("DROP INDEX t2;");
             updateCount = pstmt.executeUpdate();
             rsp         = dbmd.getIndexInfo(null, null, "T2", false, false);
 
-            assertFalse("expected getIndexInfo returns empty resultset", rsp.next());
+            assertFalse(
+                "expected getIndexInfo returns empty resultset",
+                rsp.next());
 
-            ResultSet rs = dbmd.getTables(null, null, "T1",
-                                          new String[]{ "TABLE" });
+            ResultSet rs = dbmd.getTables(
+                null,
+                null,
+                "T1",
+                new String[]{ "TABLE" });
             ArrayList tablesarr = new ArrayList();
             int       i;
 
             for (i = 0; rs.next(); i++) {
-                String tempstr =
-                    rs.getString("TABLE_NAME").trim().toLowerCase();
+                String tempstr = rs.getString("TABLE_NAME")
+                                   .trim()
+                                   .toLowerCase();
 
                 tablesarr.add(tempstr);
             }
@@ -134,8 +146,7 @@ public class TestDatabaseMetaData extends TestBase {
                 String tablename = ((String) it.next()).trim();
                 List   collist   = new ArrayList(30);
 
-                rs = dbmd.getColumns(null, null, tablename.toUpperCase(),
-                                     null);
+                rs = dbmd.getColumns(null, null, tablename.toUpperCase(), null);
 
                 for (i = 0; rs.next(); i++) {
                     collist.add(
@@ -160,8 +171,9 @@ public class TestDatabaseMetaData extends TestBase {
             rs = dbmd.getTables(null, null, "T\\_1", new String[]{ "TABLE" });
 
             for (i = 0; rs.next(); i++) {
-                String tempstr =
-                    rs.getString("TABLE_NAME").trim().toLowerCase();
+                String tempstr = rs.getString("TABLE_NAME")
+                                   .trim()
+                                   .toLowerCase();
 
                 tablesarr.add(tempstr);
             }
@@ -169,7 +181,8 @@ public class TestDatabaseMetaData extends TestBase {
             rs.close();
 
             if (i != 1) {
-                System.out.println("expected table t_1 count of 1 but was " + i);
+                System.out.println(
+                    "expected table t_1 count of 1 but was " + i);
             }
 
             assertEquals("expected table t_1 count of 1", 1, i);
@@ -196,8 +209,11 @@ public class TestDatabaseMetaData extends TestBase {
             int               c  = md.getScale(1);
             int               d  = md.getScale(2);
             String            e  = md.getColumnClassName(10);
-            boolean testresult = (x == 10) && (y == 12) && (b == 10)
-                                 && (c == 0) && (d == 2)
+            boolean testresult = (x == 10)
+                                 && (y == 12)
+                                 && (b == 10)
+                                 && (c == 0)
+                                 && (d == 2)
                                  && e.equals("java.sql.Timestamp");
 
             assertTrue("wrong result metadata", testresult);
@@ -224,7 +240,7 @@ public class TestDatabaseMetaData extends TestBase {
         Connection conn = newConnection();
         int        updateCount;
         ResultSet  result = null;
-        String     s = "";
+        String     s      = "";
 
         try {
             TestUtil.testScript(conn, "testrun/hsqldb/TestSelf01Function.txt");
@@ -233,22 +249,33 @@ public class TestDatabaseMetaData extends TestBase {
             DatabaseMetaData dbmeta = conn.getMetaData();
 
             dbmeta.allProceduresAreCallable();
-            result = dbmeta.getBestRowIdentifier(null, null, "T_1",
-                                        DatabaseMetaData.bestRowTransaction,
-                                        true);
+
+            result = dbmeta.getBestRowIdentifier(
+                null,
+                null,
+                "T_1",
+                DatabaseMetaData.bestRowTransaction,
+                true);
             result = dbmeta.getCatalogs();
             result = dbmeta.getColumnPrivileges(null, "PUBLIC", "T_1", "%");
 
-            while(result.next()) {
+            while (result.next()) {
                 s = result.getString(3);
             }
+
             result = dbmeta.getColumns("PUBLIC", "PUBLIC", "T_1", "%");
-            result = dbmeta.getCrossReference(null, null, "T_1", null, null, "T_1");
+            result = dbmeta.getCrossReference(
+                null,
+                null,
+                "T_1",
+                null,
+                null,
+                "T_1");
             result = dbmeta.getExportedKeys(null, null, "T_1");
             result = dbmeta.getFunctionColumns(null, "%", "%", "%");
             result = dbmeta.getFunctions(null, "%", "%");
 
-            while(result.next()) {
+            while (result.next()) {
                 s = result.getString(3);
             }
 
@@ -258,14 +285,18 @@ public class TestDatabaseMetaData extends TestBase {
             result = dbmeta.getProcedureColumns(null, null, "%", "%");
             result = dbmeta.getProcedures("PUBLIC", "%", "%");
 
-            while(result.next()) {
+            while (result.next()) {
                 s = result.getString(3);
                 s = result.getString(9);
             }
 
             result = dbmeta.getSchemas(null, "#");
             result = dbmeta.getTablePrivileges(null, "%", "%");
-            result = dbmeta.getUDTs(null, "%", "%", new int[]{ Types.DISTINCT });
+            result = dbmeta.getUDTs(
+                null,
+                "%",
+                "%",
+                new int[]{ Types.DISTINCT });
         } catch (Exception e) {
             fail("unable to prepare or execute DDL");
         } finally {
@@ -288,7 +319,9 @@ public class TestDatabaseMetaData extends TestBase {
             int txIsolation = dbmeta.getDefaultTransactionIsolation();
             String           userName   = dbmeta.getUserName();
             boolean          isReadOnly = dbmeta.isReadOnly();
-            String           collation  = ((JDBCDatabaseMetaData) dbmeta).getDatabaseDefaultCollation();
+            String collation =
+                ((JDBCDatabaseMetaData) dbmeta).getDatabaseDefaultCollation();
+
             assertEquals("SQL_TEXT", collation);
         } catch (Exception e) {
             fail("unable to prepare or execute DDL");
