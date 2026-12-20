@@ -3,7 +3,7 @@
 A fork of [HSQLDB](https://hsqldb.org) 2.7.5 that survives a power cut. It has a
 binary write-ahead log with checksums, syncs every commit to disk by default,
 fixes a number of bugs that could lose committed data or break a backup, and
-runs in a GraalVM native image.
+runs in a GraalVM native image and on Android.
 
 I use it in dozens of production systems. I came to HSQLDB from H2, which was
 brutally unreliable: dozens of broken H2 databases have gone through my hands.
@@ -70,6 +70,12 @@ The jar contains the metadata `native-image` needs, so an application with an
 embedded database builds into a native binary without any HSQLDB configuration
 of its own. Java classes you use as triggers or routines have to be registered by
 your application. The server mode has not been tried in a native image.
+
+### Android
+
+The driver and `JDBCDataSource` load on Android, which has no `javax.naming` and no
+`java.sql.DriverAction`. I have run an embedded database inside an app on Android 13,
+with `hsqldb.nio_data_file=false`.
 
 ## Bugs fixed
 
@@ -151,6 +157,8 @@ properly.
 
 - An existing database keeps its stored `WRITE DELAY`. To sync every commit there
   too, run `SET FILES WRITE DELAY FALSE`.
+- `JDBCDataSource` is no longer `javax.naming.Referenceable`, so your own code cannot
+  bind it to JNDI.
 - **Run `SHUTDOWN` before you go back to plain HSQLDB.** It does not understand the
   new log: it opens the database without any error, but everything written since
   the last checkpoint is missing. After a `SHUTDOWN` there is no log and plain
