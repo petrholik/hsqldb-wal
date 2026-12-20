@@ -97,6 +97,13 @@ public class Log {
      * file has CACHED tables, or the cache was open at the checkpoint.
      */
     private boolean dataFileInCheckpoint;
+
+    /**
+     * True when the new files written by a defrag could not replace the old
+     * ones. They are complete and the next open replaces the old files with
+     * them, so until then nothing may be written to the files of the database.
+     */
+    private boolean filesNotReplaced;
     private boolean processingScript;
 
     Log(Database db) {
@@ -145,13 +152,19 @@ public class Log {
                 break;
 
             case HsqlDatabaseProperties.FILES_MODIFIED_NEW_DATA :
-                renameNewDataFile();
+                if (!renameNewDataFile()) {
+                    throw newFileError(dataFileName);
+                }
 
             // fall through
             case HsqlDatabaseProperties.FILES_MODIFIED_NEW :
                 database.logger.logInfoEvent("open start - state new files");
                 deleteBackupFile();
-                renameNewScriptFile();
+
+                if (!renameNewScriptFile()) {
+                    throw newFileError(scriptFileName);
+                }
+
                 properties.setDBModified(
                     HsqlDatabaseProperties.FILES_NOT_MODIFIED);
 
@@ -195,6 +208,12 @@ public class Log {
      * This is not used for filesReadOnly databases which use shutdown.
      */
     void close(boolean script) {
+
+        if (filesNotReplaced) {
+            closeImmediately();
+
+            return;
+        }
 
         database.logger.setFilesTimestamp(
             database.txManager.getSystemChangeNumber());
@@ -303,6 +322,8 @@ public class Log {
             return;
         }
 
+        checkFilesReplaced();
+
         if (cache == null) {
             defrag = false;
         } else if (forceDefrag()) {
@@ -326,6 +347,7 @@ public class Log {
             return true;
         }
 
+        checkFilesReplaced();
         database.logger.setFilesTimestamp(
             database.txManager.getSystemChangeNumber());
         database.logger.logInfoEvent("checkpointClose start");
@@ -462,8 +484,20 @@ public class Log {
             closeLog();
             deleteLogFile();
             deleteBackupFile();
-            renameNewDataFile();
-            renameNewScriptFile();
+
+            // the new .script file has the positions of the rows in the new
+            // .data file; used with the old one, rows would be lost
+            if (!renameNewDataFile()) {
+                filesNotReplaced = true;
+
+                throw newFileError(dataFileName);
+            }
+
+            if (!renameNewScriptFile()) {
+                filesNotReplaced = true;
+
+                throw newFileError(scriptFileName);
+            }
 
             dataFileInCheckpoint = true;
             database.getProperties()
@@ -478,6 +512,10 @@ public class Log {
             database.schemaManager.setIndexRoots(dfd.getIndexRoots());
             database.sessionManager.resetLoggedSchemas();
         } catch (HsqlException e) {
+            if (filesNotReplaced) {
+                database.logger.setLogFailure(e);
+            }
+
             throw e;
         } catch (Throwable e) {
             database.logger.logSevereEvent("defrag failure", e);
@@ -488,6 +526,23 @@ public class Log {
         database.logger.logInfoEvent("defrag end");
 
         return true;
+    }
+
+    /**
+     * Throws if the files of an earlier defrag still wait for the next open.
+     */
+    void checkFilesReplaced() {
+
+        if (filesNotReplaced) {
+            throw newFileError(dataFileName);
+        }
+    }
+
+    private static HsqlException newFileError(String fileName) {
+        return Error.error(
+            ErrorCode.FILE_IO_ERROR,
+            "could not replace " + fileName + " with " + fileName
+            + Logger.newFileExtension + ", restart the database");
     }
 
     /**

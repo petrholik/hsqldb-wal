@@ -2643,6 +2643,10 @@ public class Logger implements EventLogInterface {
             }
         }
 
+        if (log != null) {
+            log.checkFilesReplaced();
+        }
+
         if (blocking) {
             log.checkpointClose();
         }

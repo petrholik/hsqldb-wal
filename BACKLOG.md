@@ -11,6 +11,15 @@ Nothing at the moment. Adding and dropping several columns in one
 
 Candidates to report to HSQLDB, each with its test:
 
+- Since r6858 `JavaSystem.unmap` does nothing on Java 9 and later, so the
+  .data file stays mapped until the garbage collector runs. On Windows
+  `CHECKPOINT DEFRAG` then cannot replace the file and rows are silently lost
+  (32,160 of 40,000 after two rounds of inserts, deletes and a defrag), not
+  with `hsqldb.nio_data_file=false`. Not merged here, the fork keeps the
+  unmapping of r6855 (`JavaSystemUnmapTest`, `DefragTest`).
+- `Log.defrag` ignores that the .data file could not be replaced with the new
+  one and goes on with the new index positions and the old file. The defrag
+  now fails and the next open replaces the file (`DefragTest`).
 - A NOT BLOCKING backup made when no row was written to the .data file
   since the last checkpoint can be corrupt: rows written during the copy
   end up in a copy whose header says it is saved, so the restored database
