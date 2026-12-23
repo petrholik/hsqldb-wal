@@ -166,6 +166,8 @@ public class ScriptRunner {
                     case StatementLineTypes.ANY_STATEMENT :
                         String sqlStatement = scr.getLoggedStatement();
 
+                        current.sessionData.readDefaultLobIds(sqlStatement);
+
                         try {
                             Statement cs = current.compileStatement(
                                 sqlStatement);

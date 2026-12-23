@@ -92,6 +92,12 @@ public class SessionData {
     static final long noLobFloor  = -1;
     long              newLobFloor = noLobFloor;
 
+    // ids of the LOBs an ALTER TABLE ADD uses as defaults, 0 for a null
+    // default, or null: logged with the statement and set for its replay
+    private static final String defaultLobsStart = " /*LOB_IDS";
+    private static final String defaultLobsEnd   = "*/";
+    public long[]               defaultLobIds;
+
     public SessionData(Database database, Session session) {
 
         this.database = database;
@@ -302,6 +308,61 @@ public class SessionData {
                 it.remove();
             }
         }
+    }
+
+    /**
+     * Returns the statement to log: with the ids of the LOBs it uses as
+     * defaults, in a comment at its end, which older versions ignore.
+     */
+    String addDefaultLobIds(String sql) {
+
+        if (defaultLobIds == null) {
+            return sql;
+        }
+
+        StringBuilder sb = new StringBuilder(sql);
+
+        sb.append(defaultLobsStart);
+
+        for (int i = 0; i < defaultLobIds.length; i++) {
+            sb.append(' ').append(defaultLobIds[i]);
+        }
+
+        return sb.append(defaultLobsEnd).toString();
+    }
+
+    /**
+     * Sets the LOB ids for the replay of a logged statement.
+     */
+    public void readDefaultLobIds(String sql) {
+
+        defaultLobIds = null;
+
+        // the text log of an encrypted database has a line end here
+        sql = sql.trim();
+
+        int start = sql.lastIndexOf(defaultLobsStart);
+
+        if (start == -1 || !sql.endsWith(defaultLobsEnd)) {
+            return;
+        }
+
+        String[] list = sql.substring(
+            start + defaultLobsStart.length(),
+            sql.length() - defaultLobsEnd.length()).trim().split(" ");
+        long[] ids = new long[list.length];
+
+        try {
+            for (int i = 0; i < ids.length; i++) {
+                ids[i] = Long.parseLong(list[i]);
+            }
+        } catch (NumberFormatException e) {
+
+            // a comment of the user
+            return;
+        }
+
+        defaultLobIds = ids;
     }
 
     // lobs in transaction

@@ -100,6 +100,11 @@ with `hsqldb.nio_data_file=false`.
   another program had it open on Windows, HSQLDB went on with the old file and
   rows were lost. The statement now fails, and the next open of the database
   finishes the replacement.
+- After `ALTER TABLE t ADD c CLOB DEFAULT 'x'` on a table with rows, a crash before
+  the next checkpoint left a database that did not open, or that dropped the rest of
+  the log. The rows now share one LOB for the default. DDL that converts values of
+  each row to LOBs, such as `ALTER COLUMN v CLOB`, still has this problem: run
+  `CHECKPOINT` right after it.
 - A generated column with an `IN` expression was saved in a form the database
   could not read, so it did not open again.
 
@@ -133,7 +138,7 @@ file. The price is a warning about `sun.misc.Unsafe` on recent Java versions.
 
 ## How it is tested
 
-I added a lot of tests: 48 JUnit tests of the log, crash recovery, checkpoints,
+I added a lot of tests: 56 JUnit tests of the log, crash recovery, checkpoints,
 defragmentation, backups and `ALTER TABLE`, and a round trip that runs all of
 HSQLDB's own SQL scripts, stops the database without a checkpoint, opens it again
 from the log and compares the content.

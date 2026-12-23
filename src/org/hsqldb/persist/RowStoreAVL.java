@@ -55,7 +55,10 @@ import org.hsqldb.index.NodeAVL;
 import org.hsqldb.lib.ArrayUtil;
 import org.hsqldb.lib.LongKeyHashMap;
 import org.hsqldb.navigator.RowIterator;
+import org.hsqldb.result.Result;
 import org.hsqldb.rowio.RowInputInterface;
+import org.hsqldb.types.BlobDataID;
+import org.hsqldb.types.ClobDataID;
 import org.hsqldb.types.LobData;
 import org.hsqldb.types.Type;
 
@@ -569,10 +572,15 @@ public abstract class RowStoreAVL implements PersistentStore {
             int adjust) {
 
         try {
-            Table       table = (Table) this.table;
-            RowIterator it    = other.rowIterator();
+            Table       table       = (Table) this.table;
+            RowIterator it          = other.rowIterator();
+            Object[]    defaultLobs = null;
 
             while (it.next()) {
+                if (adjust > 0 && defaultLobs == null) {
+                    defaultLobs = getDefaultLobs(session, colIndex);
+                }
+
                 Row      row     = it.getCurrentRow();
                 Object[] olddata = row.getData();
                 Object[] data    = table.getEmptyRowData();
@@ -595,10 +603,12 @@ public abstract class RowStoreAVL implements PersistentStore {
                         table.systemSetIdentityColumn(session, data);
                     } else if (adjust > 0) {
                         ColumnSchema column = table.getColumn(colIndex[i]);
-                        Object value = table.getColumnDefaultOrGeneratedValue(
-                            session,
-                            column,
-                            data);
+                        Object value = isDefaultLob(column)
+                                       ? defaultLobs[i]
+                                       : table.getColumnDefaultOrGeneratedValue(
+                                           session,
+                                           column,
+                                           data);
 
                         data[colIndex[i]] = value;
 
@@ -623,44 +633,149 @@ public abstract class RowStoreAVL implements PersistentStore {
             }
 
             if (adjust <= 0) {
-                Type type = other.getTable().getColumnTypes()[colIndex[0]];
-
-                if (type != null && type.isLobType()) {
-                    it = other.rowIterator();
-
-                    while (it.next()) {
-                        Row      row      = it.getCurrentRow();
-                        Object[] olddata  = row.getData();
-                        LobData  oldvalue = (LobData) olddata[colIndex[0]];
-
-                        if (oldvalue != null) {
-                            session.sessionData.adjustLobUsageCount(
-                                oldvalue,
-                                -1);
-                        }
-                    }
-                }
+                adjustLobUsageCounts(session, other, colIndex, -1);
             }
 
             if (adjust >= 0) {
-                Type type = this.table.getColumnTypes()[colIndex[0]];
-
-                if (type != null && type.isLobType()) {
-                    it = rowIterator();
-
-                    while (it.next()) {
-                        Row      row   = it.getCurrentRow();
-                        Object[] data  = row.getData();
-                        LobData  value = (LobData) data[colIndex[0]];
-
-                        if (value != null) {
-                            session.sessionData.adjustLobUsageCount(value, +1);
-                        }
-                    }
-                }
+                adjustLobUsageCounts(session, this, colIndex, +1);
             }
         } catch (OutOfMemoryError e) {
             throw Error.error(ErrorCode.OUT_OF_MEMORY, e);
+        }
+    }
+
+    /**
+     * Whether an added column has a LOB default, which its rows share.
+     */
+    private static boolean isDefaultLob(ColumnSchema column) {
+        return column.getDataType().isLobType()
+               && !column.isGenerated()
+               && !column.isSystemPeriod();
+    }
+
+    /**
+     * Returns the default of each added LOB column, null for the other
+     * columns. One LOB is created for each column and all the rows share it,
+     * as rows copied with INSERT ... SELECT do. The LOB ids are logged with
+     * the statement: its replay uses the same LOBs, which have their own
+     * records in the log, as it cannot create any.
+     */
+    private Object[] getDefaultLobs(Session session, int[] colIndex) {
+
+        Table    table = (Table) this.table;
+        Object[] lobs  = new Object[colIndex.length];
+        int      count = 0;
+
+        for (int i = 0; i < colIndex.length; i++) {
+            if (isDefaultLob(table.getColumn(colIndex[i]))) {
+                count++;
+            }
+        }
+
+        if (count == 0) {
+            return lobs;
+        }
+
+        long[]  ids    = session.sessionData.defaultLobIds;
+        boolean replay = session.isProcessingLog() && ids != null
+                         && ids.length == count;
+
+        if (!replay) {
+            ids = new long[count];
+        }
+
+        for (int i = 0, n = 0; i < colIndex.length; i++) {
+            ColumnSchema column = table.getColumn(colIndex[i]);
+
+            if (!isDefaultLob(column)) {
+                continue;
+            }
+
+            if (!replay) {
+                lobs[i] = column.getDefaultValue(session);
+
+                if (lobs[i] != null) {
+                    ids[n] = ((LobData) lobs[i]).getId();
+                }
+            } else if (ids[n] != 0) {
+                lobs[i] = column.getDataType().isBinaryType()
+                          ? (Object) new BlobDataID(ids[n])
+                          : new ClobDataID(ids[n]);
+            }
+
+            n++;
+        }
+
+        session.sessionData.defaultLobIds = ids;
+
+        return lobs;
+    }
+
+    /**
+     * Adjusts the usage counts of the LOBs in all the given columns of the
+     * rows of the store. Columns of other types are skipped.<p>
+     *
+     * This is done in the replay of the log too: the counts are logged after
+     * the statement, so a crash can leave the statement without them. When
+     * they are in the log, they replace the counts set here.
+     */
+    private static void adjustLobUsageCounts(
+            Session session,
+            PersistentStore store,
+            int[] colIndex,
+            int adjust) {
+
+        Type[] types = store.getTable().getColumnTypes();
+
+        for (int i = 0; i < colIndex.length; i++) {
+            Type type = types[colIndex[i]];
+
+            if (type == null || !type.isLobType()) {
+                continue;
+            }
+
+            // one update for the successive rows that share a LOB
+            RowIterator it    = store.rowIterator();
+            long        lobId = 0;
+            int         count = 0;
+
+            while (it.next()) {
+                LobData lob =
+                    (LobData) it.getCurrentRow().getData()[colIndex[i]];
+
+                if (lob == null) {
+                    continue;
+                }
+
+                if (count > 0 && lob.getId() != lobId) {
+                    adjustLobUsageCount(session, lobId, count * adjust);
+
+                    count = 0;
+                }
+
+                lobId = lob.getId();
+
+                count++;
+            }
+
+            if (count > 0) {
+                adjustLobUsageCount(session, lobId, count * adjust);
+            }
+        }
+    }
+
+    private static void adjustLobUsageCount(
+            Session session,
+            long lobId,
+            int adjust) {
+
+        Result result = session.database.lobManager.adjustUsageCount(
+            session,
+            lobId,
+            adjust);
+
+        if (result.isError()) {
+            throw result.getException();
         }
     }
 

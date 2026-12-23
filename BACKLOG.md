@@ -40,6 +40,11 @@ Candidates to report to HSQLDB, each with its test:
 - Statements in the .log are replayed as the system user, so a logged
   `SET INITIAL SCHEMA DEFAULT` stops the replay and the rest of the log is
   dropped (`LogReplaySessionUserTest`).
+- `ALTER TABLE t ADD c CLOB DEFAULT 'x'` on a table with rows is not
+  replayed after a crash: the replay tries to create the LOBs again, so the
+  database does not open or drops the rest of the log. The rows now share
+  one LOB for each column and its id is logged with the statement
+  (`AlterTableColumnsTest`).
 
 ## Known upstream behaviour
 
@@ -61,3 +66,23 @@ generated column. The reference of the generated column is not found by
 `SchemaManager.getReferencesTo`, so the failure comes later, when the new
 table definition is compiled. The table is not changed. Dropping `b` and
 the generated column together works.
+
+### DDL that converts values to LOBs is not replayed after a crash
+
+`ALTER TABLE t ALTER COLUMN v CLOB` on a VARCHAR column, adding a generated
+LOB column and `CREATE TABLE ... AS (SELECT CAST(v AS CLOB) ...) WITH DATA`
+create a LOB for each row. When the database crashes before the next
+checkpoint, the statement fails in the replay of the .log with "The table
+data is read only" (`LobManager.setChars`). With
+`hsqldb.full_log_replay=true` the database does not open; without it the
+statement and the rest of the log, with commits made after it, are dropped.
+Same in HSQLDB 2.7.3. A `CHECKPOINT` right after the statement avoids it.
+The fix for ADD with a default does not help here, as each row has its own
+LOB.
+
+### LOBs are compared wrong in an encrypted database
+
+`WHERE c = 'text'` on a CLOB or BLOB column finds no rows in a database with
+`crypt_key`, while the values read are right: the comparison in `LobManager`
+reads the blocks of the .lobs file without decrypting them. Same in HSQLDB
+2.7.3. Casting the column to VARCHAR or VARBINARY avoids it.

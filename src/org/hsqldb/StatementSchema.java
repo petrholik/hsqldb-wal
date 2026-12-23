@@ -283,6 +283,10 @@ public class StatementSchema extends Statement {
 
         Result result;
 
+        if (!session.isProcessingLog()) {
+            session.sessionData.defaultLobIds = null;
+        }
+
         try {
             result = getResult(session);
         } catch (Throwable t) {
@@ -306,7 +310,9 @@ public class StatementSchema extends Statement {
             }
 
             if (isLogged && result != grantedNothingResult) {
-                session.database.logger.writeOtherStatement(session, sql);
+                session.database.logger.writeOtherStatement(
+                    session,
+                    session.sessionData.addDefaultLobIds(sql));
             }
         } catch (Throwable e) {
             return Result.newErrorResult(e, sql);
