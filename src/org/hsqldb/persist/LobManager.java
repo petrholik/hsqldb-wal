@@ -688,81 +688,35 @@ public class LobManager {
         }
     }
 
+    /**
+     * Compares the bytes of the BLOB with the given ones.
+     */
     public int compare(long lobId, byte[] b) {
 
         writeLock.lock();
 
         try {
-            Object[] data       = getLobHeader(lobId);
-            long     aLength    = ((Long) data[LOB_IDS.LOB_LENGTH]).longValue();
-            int[][]  aAddresses = getBlockAddresses(
-                lobId,
-                0,
-                Integer.MAX_VALUE);
-            int      aIndex     = 0;
-            int      bOffset    = 0;
-            int      aOffset    = 0;
+            long aLength = getLobLength(lobId);
+            long limit   = Math.min(aLength, b.length);
+            int  size    = getCompareSize();
 
-            if (aLength == 0) {
-                return b.length == 0
-                       ? 0
-                       : -1;
-            }
+            for (long offset = 0; offset < limit; offset += size) {
+                int    length = (int) Math.min(size, limit - offset);
+                byte[] aBytes = getBytesToCompare(lobId, offset, length);
+                int result = ArrayUtil.compare(
+                    aBytes,
+                    0,
+                    length,
+                    b,
+                    (int) offset,
+                    length);
 
-            if (b.length == 0) {
-                return 1;
-            }
-
-            while (true) {
-                int aBlockOffset = aAddresses[aIndex][LOBS.BLOCK_ADDR]
-                                   + aOffset;
-                byte[] aBytes    = getLobStore().getBlockBytes(aBlockOffset, 1);
-
-                for (int i = 0; i < aBytes.length; i++) {
-                    if (bOffset + i >= b.length) {
-                        if (aLength == b.length) {
-                            return 0;
-                        }
-
-                        return 1;
-                    }
-
-                    if (aBytes[i] == b[bOffset + i]) {
-                        continue;
-                    }
-
-                    return (((int) aBytes[i]) & 0xff)
-                           > (((int) b[bOffset + i]) & 0xff)
-                           ? 1
-                           : -1;
-                }
-
-                aOffset++;
-
-                bOffset += lobBlockSize;
-
-                if (aOffset == aAddresses[aIndex][LOBS.BLOCK_COUNT]) {
-                    aOffset = 0;
-
-                    aIndex++;
-                }
-
-                if (aIndex == aAddresses.length) {
-                    break;
-                }
-
-                if (bOffset >= b.length) {
-                    break;
+                if (result != 0) {
+                    return result;
                 }
             }
 
-            if (aLength == b.length) {
-                return 0;
-            }
-
-            return aLength > b.length
-                   ? 1
-                   : -1;
+            return Long.compare(aLength, b.length);
         } finally {
             writeLock.unlock();
         }
@@ -777,97 +731,65 @@ public class LobManager {
         writeLock.lock();
 
         try {
-            if (compressLobs || cryptLobs) {
-                return compareBytesCompressed(a.getId(), b.getId());
-            } else {
-                return compareBytesNormal(a.getId(), b.getId());
+            long aLength = getLobLength(a.getId());
+            long bLength = getLobLength(b.getId());
+            long limit   = Math.min(aLength, bLength);
+            int  size    = getCompareSize();
+
+            for (long offset = 0; offset < limit; offset += size) {
+                int    length = (int) Math.min(size, limit - offset);
+                byte[] aBytes = getBytesToCompare(a.getId(), offset, length);
+                byte[] bBytes = getBytesToCompare(b.getId(), offset, length);
+                int result = ArrayUtil.compare(
+                    aBytes,
+                    0,
+                    length,
+                    bBytes,
+                    0,
+                    length);
+
+                if (result != 0) {
+                    return result;
+                }
             }
+
+            return Long.compare(aLength, bLength);
         } finally {
             writeLock.unlock();
         }
     }
 
-    /* @todo - implement as compareText() */
+    /**
+     * Compares the text of the CLOB with the given one. Longer texts are
+     * compared in parts of the same length.
+     */
+    /* @todo - word-separator issues */
     public int compare(Collation collation, long lobId, String b) {
 
         writeLock.lock();
 
         try {
-            Object[] data       = getLobHeader(lobId);
-            long     aLength    = ((Long) data[LOB_IDS.LOB_LENGTH]).longValue();
-            int[][]  aAddresses = getBlockAddresses(
-                lobId,
-                0,
-                Integer.MAX_VALUE);
-            int      aIndex     = 0;
-            int      bOffset    = 0;
-            int      aOffset    = 0;
+            long aLength = getLobLength(lobId);
+            long bLength = b.length();
+            int  size    = getCompareSize() / 2;
 
-            if (aLength == 0) {
-                return b.isEmpty()
-                       ? 0
-                       : -1;
-            }
-
-            if (b.isEmpty()) {
-                return 1;
-            }
-
-            while (true) {
-                int aBlockOffset = aAddresses[aIndex][LOBS.BLOCK_ADDR]
-                                   + aOffset;
-                byte[] aBytes    = getLobStore().getBlockBytes(aBlockOffset, 1);
-                long aLimit = aLength
-                              - ((long) aAddresses[aIndex][LOBS.BLOCK_OFFSET]
-                                 + aOffset) * lobBlockSize / 2;
-
-                if (aLimit > lobBlockSize / 2) {
-                    aLimit = lobBlockSize / 2;
-                }
-
-                String aString = new String(
-                    ArrayUtil.byteArrayToChars(aBytes),
-                    0,
-                    (int) aLimit);
-                int bLimit = b.length() - bOffset;
-
-                if (bLimit > lobBlockSize / 2) {
-                    bLimit = lobBlockSize / 2;
-                }
-
-                String bString = b.substring(bOffset, bOffset + bLimit);
-                int    diff    = collation.compare(aString, bString);
+            for (long offset = 0; offset < aLength && offset < bLength;
+                    offset += size) {
+                String aString = getTextToCompare(
+                    lobId,
+                    offset,
+                    Math.min(size, aLength - offset));
+                String bString = b.substring(
+                    (int) offset,
+                    (int) Math.min(offset + size, bLength));
+                int diff = collation.compare(aString, bString);
 
                 if (diff != 0) {
                     return diff;
                 }
-
-                aOffset++;
-
-                bOffset += lobBlockSize / 2;
-
-                if (aOffset == aAddresses[aIndex][LOBS.BLOCK_COUNT]) {
-                    aOffset = 0;
-
-                    aIndex++;
-                }
-
-                if (aIndex == aAddresses.length) {
-                    break;
-                }
-
-                if (bOffset >= b.length()) {
-                    break;
-                }
             }
 
-            if (aLength == b.length()) {
-                return 0;
-            }
-
-            return aLength > b.length()
-                   ? 1
-                   : -1;
+            return Long.compare(aLength, bLength);
         } finally {
             writeLock.unlock();
         }
@@ -882,177 +804,76 @@ public class LobManager {
         writeLock.lock();
 
         try {
-            if (compressLobs || cryptLobs) {
-                return compareTextCompressed(collation, a.getId(), b.getId());
-            } else {
-                return compareTextNormal(collation, a.getId(), b.getId());
+            long aLength = getLobLength(a.getId());
+            long bLength = getLobLength(b.getId());
+            int  size    = getCompareSize() / 2;
+
+            for (long offset = 0; offset < aLength && offset < bLength;
+                    offset += size) {
+                String aString = getTextToCompare(
+                    a.getId(),
+                    offset,
+                    Math.min(size, aLength - offset));
+                String bString = getTextToCompare(
+                    b.getId(),
+                    offset,
+                    Math.min(size, bLength - offset));
+                int diff = collation.compare(aString, bString);
+
+                if (diff != 0) {
+                    return diff;
+                }
             }
+
+            return Long.compare(aLength, bLength);
         } finally {
             writeLock.unlock();
         }
     }
 
-    private int compareBytesNormal(long aID, long bID) {
+    /**
+     * The number of bytes of a LOB that are read at once to be compared.
+     */
+    private int getCompareSize() {
 
-        Object[] data    = getLobHeader(aID);
-        long     aLength = ((Long) data[LOB_IDS.LOB_LENGTH]).longValue();
+        // the replay of the log can be the first to use the LOBs
+        getLobStore();
 
-        data = getLobHeader(bID);
-
-        long    bLength    = ((Long) data[LOB_IDS.LOB_LENGTH]).longValue();
-        int[][] aAddresses = getBlockAddresses(aID, 0, Integer.MAX_VALUE);
-        int[][] bAddresses = getBlockAddresses(bID, 0, Integer.MAX_VALUE);
-        int     aIndex     = 0;
-        int     bIndex     = 0;
-        int     aOffset    = 0;
-        int     bOffset    = 0;
-
-        if (aLength == 0) {
-            return bLength == 0
-                   ? 0
-                   : -1;
-        }
-
-        if (bLength == 0) {
-            return 1;
-        }
-
-        while (true) {
-            int    aBlockOffset = aAddresses[aIndex][LOBS.BLOCK_ADDR] + aOffset;
-            int    bBlockOffset = bAddresses[bIndex][LOBS.BLOCK_ADDR] + bOffset;
-            byte[] aBytes       = getLobStore().getBlockBytes(aBlockOffset, 1);
-            byte[] bBytes       = getLobStore().getBlockBytes(bBlockOffset, 1);
-            int    result       = ArrayUtil.compare(aBytes, bBytes);
-
-            if (result != 0) {
-                return result;
-            }
-
-            aOffset++;
-            bOffset++;
-
-            if (aOffset == aAddresses[aIndex][LOBS.BLOCK_COUNT]) {
-                aOffset = 0;
-
-                aIndex++;
-            }
-
-            if (bOffset == bAddresses[bIndex][LOBS.BLOCK_COUNT]) {
-                bOffset = 0;
-
-                bIndex++;
-            }
-
-            if (aIndex == aAddresses.length) {
-                break;
-            }
-
-            if (bIndex == bAddresses.length) {
-                break;
-            }
-        }
-
-        if (aLength == bLength) {
-            return 0;
-        }
-
-        return aLength > bLength
-               ? 1
-               : -1;
+        return compressLobs || cryptLobs
+               ? largeLobBlockSize
+               : lobBlockSize;
     }
 
-    /* @todo - word-separator and end block zero issues */
-    private int compareTextNormal(Collation collation, long aID, long bID) {
+    /**
+     * The length in bytes of a BLOB and in characters of a CLOB.
+     */
+    private long getLobLength(long lobID) {
 
-        Object[] data    = getLobHeader(aID);
-        long     aLength = ((Long) data[LOB_IDS.LOB_LENGTH]).longValue();
+        Object[] data = getLobHeader(lobID);
 
-        data = getLobHeader(bID);
-
-        long    bLength    = ((Long) data[LOB_IDS.LOB_LENGTH]).longValue();
-        int[][] aAddresses = getBlockAddresses(aID, 0, Integer.MAX_VALUE);
-        int[][] bAddresses = getBlockAddresses(bID, 0, Integer.MAX_VALUE);
-        int     aIndex     = 0;
-        int     bIndex     = 0;
-        int     aOffset    = 0;
-        int     bOffset    = 0;
-
-        if (aLength == 0) {
-            return bLength == 0
-                   ? 0
-                   : -1;
+        if (data == null) {
+            throw Error.error(ErrorCode.X_0F502);
         }
 
-        if (bLength == 0) {
-            return 1;
+        return ((Long) data[LOB_IDS.LOB_LENGTH]).longValue();
+    }
+
+    private byte[] getBytesToCompare(long lobID, long offset, int length) {
+
+        Result result = getBytes(lobID, offset, length);
+
+        if (result.isError()) {
+            throw result.getException();
         }
 
-        while (true) {
-            int    aBlockOffset = aAddresses[aIndex][LOBS.BLOCK_ADDR] + aOffset;
-            int    bBlockOffset = bAddresses[bIndex][LOBS.BLOCK_ADDR] + bOffset;
-            byte[] aBytes       = getLobStore().getBlockBytes(aBlockOffset, 1);
-            byte[] bBytes       = getLobStore().getBlockBytes(bBlockOffset, 1);
-            long aLimit = aLength
-                          - ((long) aAddresses[aIndex][LOBS.BLOCK_OFFSET]
-                             + aOffset) * lobBlockSize / 2;
+        return ((ResultLob) result).getByteArray();
+    }
 
-            if (aLimit > lobBlockSize / 2) {
-                aLimit = lobBlockSize / 2;
-            }
+    private String getTextToCompare(long lobID, long offset, long length) {
 
-            long bLimit = bLength
-                          - ((long) bAddresses[bIndex][LOBS.BLOCK_OFFSET]
-                             + bOffset) * lobBlockSize / 2;
+        byte[] bytes = getBytesToCompare(lobID, offset * 2, (int) length * 2);
 
-            if (bLimit > lobBlockSize / 2) {
-                bLimit = lobBlockSize / 2;
-            }
-
-            String aString = new String(
-                ArrayUtil.byteArrayToChars(aBytes),
-                0,
-                (int) aLimit);
-            String bString = new String(
-                ArrayUtil.byteArrayToChars(bBytes),
-                0,
-                (int) bLimit);
-            int diff = collation.compare(aString, bString);
-
-            if (diff != 0) {
-                return diff;
-            }
-
-            aOffset++;
-            bOffset++;
-
-            if (aOffset == aAddresses[aIndex][LOBS.BLOCK_COUNT]) {
-                aOffset = 0;
-
-                aIndex++;
-            }
-
-            if (bOffset == bAddresses[bIndex][LOBS.BLOCK_COUNT]) {
-                bOffset = 0;
-
-                bIndex++;
-            }
-
-            if (aIndex == aAddresses.length) {
-                break;
-            }
-
-            if (bIndex == bAddresses.length) {
-                break;
-            }
-        }
-
-        if (aLength == bLength) {
-            return 0;
-        }
-
-        return aLength > bLength
-               ? 1
-               : -1;
+        return new String(ArrayUtil.byteArrayToChars(bytes));
     }
 
     /**
@@ -2137,80 +1958,6 @@ public class LobManager {
         }
 
         return length;
-    }
-
-    private int compareBytesCompressed(long aID, long bID) {
-
-        long[][] aParts = getParts(aID, 0, Long.MAX_VALUE);
-        long[][] bParts = getParts(bID, 0, Long.MAX_VALUE);
-
-        for (int i = 0; i < aParts.length && i < bParts.length; i++) {
-            int aPartLength = (int) aParts[i][ALLOC_PART.PART_LENGTH];
-
-            getPartBytesCompressedInBuffer(aID, aParts[i]);
-
-            byte[] aPartBytes = new byte[aPartLength];
-
-            System.arraycopy(dataBuffer, 0, aPartBytes, 0, aPartLength);
-
-            int bPartLength = (int) bParts[i][ALLOC_PART.PART_LENGTH];
-
-            getPartBytesCompressedInBuffer(aID, bParts[i]);
-
-            int result = ArrayUtil.compare(
-                aPartBytes,
-                0,
-                aPartLength,
-                byteBuffer,
-                0,
-                bPartLength);
-
-            if (result != 0) {
-                return result;
-            }
-        }
-
-        if (aParts.length == bParts.length) {
-            return 0;
-        }
-
-        return aParts.length > bParts.length
-               ? 1
-               : -1;
-    }
-
-    private int compareTextCompressed(Collation collation, long aID, long bID) {
-
-        long[][] aParts = getParts(aID, 0, Long.MAX_VALUE);
-        long[][] bParts = getParts(bID, 0, Long.MAX_VALUE);
-
-        for (int i = 0; i < aParts.length && i < bParts.length; i++) {
-            int aPartLength = (int) aParts[i][ALLOC_PART.PART_LENGTH];
-
-            getPartBytesCompressedInBuffer(aID, aParts[i]);
-
-            String aString = new String(
-                ArrayUtil.byteArrayToChars(dataBuffer, aPartLength));
-            int bPartLength = (int) bParts[i][ALLOC_PART.PART_LENGTH];
-
-            getPartBytesCompressedInBuffer(bID, bParts[i]);
-
-            String bString = new String(
-                ArrayUtil.byteArrayToChars(dataBuffer, bPartLength));
-            int diff = collation.compare(aString, bString);
-
-            if (diff != 0) {
-                return diff;
-            }
-        }
-
-        if (aParts.length == bParts.length) {
-            return 0;
-        }
-
-        return aParts.length > bParts.length
-               ? 1
-               : -1;
     }
 
     private Result setBytesISCompressed(

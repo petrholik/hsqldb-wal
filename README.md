@@ -142,6 +142,11 @@ with `hsqldb.nio_data_file=false`.
 - A generated column with an `IN` expression was saved in a form the database
   could not read, so it did not open again.
 
+### Wrong results
+
+- `WHERE c = 'text'` on a `CLOB` or `BLOB` column found no rows in an encrypted
+  database or with `hsqldb.lob_compressed=true`.
+
 ### Online backup (`BACKUP DATABASE ... NOT BLOCKING`)
 
 - A backup could be corrupt, with missing rows and broken indexes, when rows were
@@ -172,7 +177,7 @@ file. The price is a warning about `sun.misc.Unsafe` on recent Java versions.
 
 ## How it is tested
 
-I added a lot of tests: 95 JUnit tests of the log, crash recovery, checkpoints,
+I added a lot of tests: 100 JUnit tests of the log, crash recovery, checkpoints,
 defragmentation, backups and `ALTER TABLE`, and a round trip that runs all of
 HSQLDB's own SQL scripts, stops the database without a checkpoint, opens it again
 from the log and compares the content.

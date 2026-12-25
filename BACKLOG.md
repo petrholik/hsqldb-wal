@@ -62,6 +62,11 @@ Candidates to report to HSQLDB, each with its test:
   TABLE` too. LOCKS has no such rows and MVCC waits for all transactions.
   Same in 2.5.0, 2.7.3 and r6863: 13 of the 17 tests in
   `AlterTableDeletedRowsTest` fail there, and all pass here.
+- `LobManager.compare` reads the blocks of the .lobs file as they are. In an
+  encrypted database or with `hsqldb.lob_compressed=true`, `WHERE c =
+  'text'` on a CLOB or BLOB finds no rows, and two different BLOB values are
+  compared with a wrong buffer. In any database, a BLOB of X'01' is greater
+  than X'0100'. Same in 2.7.3 (`LobCompareTest`).
 
 ## Known upstream behaviour
 
@@ -96,13 +101,6 @@ statement and the rest of the log, with commits made after it, are dropped.
 Same in HSQLDB 2.7.3. A `CHECKPOINT` right after the statement avoids it.
 The fix for ADD with a default does not help here, as each row has its own
 LOB.
-
-### LOBs are compared wrong in an encrypted database
-
-`WHERE c = 'text'` on a CLOB or BLOB column finds no rows in a database with
-`crypt_key`, while the values read are right: the comparison in `LobManager`
-reads the blocks of the .lobs file without decrypting them. Same in HSQLDB
-2.7.3. Casting the column to VARCHAR or VARBINARY avoids it.
 
 ### PERFORM CHECK fails with hsqldb.large_data
 
