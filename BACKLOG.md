@@ -45,6 +45,13 @@ Candidates to report to HSQLDB, each with its test:
   database does not open or drops the rest of the log. The rows now share
   one LOB for each column and its id is logged with the statement
   (`AlterTableColumnsTest`).
+- A statement compiled while DDL of another session rewrites its table gets
+  the same system change number as the schema change, so it does not count as
+  older and is not compiled again after the wait. It runs on the store of the
+  replaced table: an INSERT is lost (MEMORY) or fails with a general error
+  (CACHED), UPDATE, DELETE and SELECT find no rows. All three transaction
+  modes (`StatementDuringAlterTest`). The schema change now takes a new number
+  and a statement the number from before its compilation.
 
 ## Known upstream behaviour
 

@@ -164,8 +164,6 @@ public final class StatementManager {
                 return null;
             }
 
-            newStatement.setCompileTimestamp(
-                database.txManager.getSystemChangeNumber());
             newStatement.setID(statement.getID());
 
             sw.statement = newStatement;
@@ -238,9 +236,6 @@ public final class StatementManager {
                 return null;
             }
 
-            newStatement.setCompileTimestamp(
-                database.txManager.getSystemChangeNumber());
-
             if (setGenerated) {
                 StatementDML si = (StatementDML) cs;
 
@@ -266,8 +261,6 @@ public final class StatementManager {
     private long registerStatement(StatementWrapper wrapper) {
 
         Statement cs = wrapper.statement;
-
-        cs.setCompileTimestamp(database.txManager.getSystemChangeNumber());
 
         long csid = nextID();
 
@@ -350,8 +343,6 @@ public final class StatementManager {
                         wrapper.cursorProps);
 
                     wrapper.statement.setID(statementID);
-                    wrapper.statement.setCompileTimestamp(
-                        database.txManager.getSystemChangeNumber());
                 } finally {
                     if (wrapper.statement == null) {
                         removeStatement(statementID);

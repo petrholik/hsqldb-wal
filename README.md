@@ -105,6 +105,12 @@ with `hsqldb.nio_data_file=false`.
   the log. The rows now share one LOB for the default. DDL that converts values of
   each row to LOBs, such as `ALTER COLUMN v CLOB`, still has this problem: run
   `CHECKPOINT` right after it.
+- A statement sent while another session ran a long `ALTER TABLE` or
+  `CREATE INDEX` on the same table could run on the old copy of the table once the
+  DDL finished. An `INSERT` reported success and its row was gone, or it failed with
+  a general error on a `CACHED` table. An `UPDATE` or `DELETE` changed nothing and a
+  `SELECT` returned no rows, all without an error. It happened in every transaction
+  mode. Such statements are now compiled again before they run.
 - A generated column with an `IN` expression was saved in a form the database
   could not read, so it did not open again.
 

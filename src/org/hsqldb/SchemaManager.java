@@ -111,8 +111,13 @@ public class SchemaManager {
         } catch (HsqlException e) {}
     }
 
+    /**
+     * Statements compiled before this point have a lower timestamp and are
+     * compiled again. The number must be a new one: while a long ALTER TABLE
+     * runs, other sessions compile statements at the current number.
+     */
     public void setSchemaChangeTimestamp() {
-        schemaChangeTimestamp = database.txManager.getSystemChangeNumber();
+        schemaChangeTimestamp = database.txManager.getNextSystemChangeNumber();
     }
 
     public long getSchemaChangeTimestamp() {

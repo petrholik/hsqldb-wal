@@ -91,6 +91,10 @@ public class ParserCommand extends ParserDDL {
                 break;
             }
 
+            // taken before the schema objects are looked up, as the schema may
+            // change while the statement is compiled
+            long timestamp = database.txManager.getSystemChangeNumber();
+
             try {
                 lastError = null;
                 cs        = compilePart(cmd.getExecuteProperties());
@@ -107,7 +111,7 @@ public class ParserCommand extends ParserDDL {
                 throw Error.error(ErrorCode.X_42575);
             }
 
-            cs.setCompileTimestamp(database.txManager.getSystemChangeNumber());
+            cs.setCompileTimestamp(timestamp);
             list.add(cs);
         }
 
@@ -2860,6 +2864,7 @@ public class ParserCommand extends ParserDDL {
 
     public static Statement getAutoCheckpointStatement(Database database) {
 
+        long       timestamp = database.txManager.getSystemChangeNumber();
         HsqlName[] names = database.schemaManager.getCatalogAndBaseTableNames();
         Object[]   args  = new Object[]{ Boolean.FALSE };
         Statement cs = new StatementCommand(
@@ -2868,7 +2873,7 @@ public class ParserCommand extends ParserDDL {
             null,
             names);
 
-        cs.setCompileTimestamp(database.txManager.getSystemChangeNumber());
+        cs.setCompileTimestamp(timestamp);
         cs.setSQL(Tokens.T_CHECKPOINT);
 
         return cs;

@@ -982,9 +982,15 @@ public class Session implements SessionInterface {
 
     public Statement compileStatement(String sql, int props) {
 
+        // taken before the schema objects are looked up, as the schema may
+        // change while the statement is compiled
+        long timestamp = database.txManager.getSystemChangeNumber();
+
         parser.reset(this, sql);
 
         Statement cs = parser.compileStatement(props);
+
+        cs.setCompileTimestamp(timestamp);
 
         return cs;
     }
