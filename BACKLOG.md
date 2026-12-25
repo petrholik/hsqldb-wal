@@ -67,6 +67,9 @@ Candidates to report to HSQLDB, each with its test:
   'text'` on a CLOB or BLOB finds no rows, and two different BLOB values are
   compared with a wrong buffer. In any database, a BLOB of X'01' is greater
   than X'0100'. Same in 2.7.3 (`LobCompareTest`).
+- `PERFORM CHECK ALL TABLE INDEX` on a CACHED table fails with a
+  ClassCastException when `hsqldb.large_data=true`: `IndexAVLCheck` expected
+  `NodeAVLDisk`, but the nodes are `NodeAVLDiskLarge` (`IndexCheckTest`).
 
 ## Known upstream behaviour
 
@@ -101,12 +104,6 @@ statement and the rest of the log, with commits made after it, are dropped.
 Same in HSQLDB 2.7.3. A `CHECKPOINT` right after the statement avoids it.
 The fix for ADD with a default does not help here, as each row has its own
 LOB.
-
-### PERFORM CHECK fails with hsqldb.large_data
-
-`PERFORM CHECK ALL TABLE INDEX` on a CACHED table fails with a
-ClassCastException when `hsqldb.large_data=true`: `IndexAVLCheck` expects
-`NodeAVLDisk`, but the nodes are `NodeAVLDiskLarge`.
 
 ### COUNT(*) of a system-versioned table includes the history
 

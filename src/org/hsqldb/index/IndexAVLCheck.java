@@ -180,7 +180,7 @@ public class IndexAVLCheck {
         final Session         session;
         final PersistentStore store;
         final IndexAVL        index;
-        final NodeAVLDisk     rootNode;
+        final NodeAVL         rootNode;
 
         //
         IntKeyHashMap<BitMap> bitMaps;
@@ -222,7 +222,7 @@ public class IndexAVLCheck {
             this.index              = index;
             this.rootNode           = cache == null
                                       ? null
-                                      : (NodeAVLDisk) rootNode;
+                                      : rootNode;
         }
 
         public IndexStats getStats() {
@@ -327,8 +327,8 @@ public class IndexAVLCheck {
 
         int checkNodes(NodeAVL p, HsqlArrayList<String> list) {
 
-            NodeAVLDisk l      = (NodeAVLDisk) p.getLeft(store);
-            NodeAVLDisk r      = (NodeAVLDisk) p.getRight(store);
+            NodeAVL l      = p.getLeft(store);
+            NodeAVL r      = p.getRight(store);
             int         errors = 0;
 
             if (l != null && l.iBalance == -2) {
@@ -388,7 +388,7 @@ public class IndexAVLCheck {
          */
         private void getNodesFrom(
                 int depth,
-                NodeAVLDisk node,
+                NodeAVL node,
                 boolean include) {
 
             if (node == null) {
@@ -417,7 +417,7 @@ public class IndexAVLCheck {
                     return;
                 }
 
-                NodeAVLDisk next = (NodeAVLDisk) node.getLeft(store);
+                NodeAVL next = node.getLeft(store);
 
                 if (next != null) {
                     Row row = next.getRow(store);
@@ -427,9 +427,7 @@ public class IndexAVLCheck {
                         getNodesFrom(depth + 1, next, true);
 
                         if (next.getParentPos() != pos) {
-                            NodeAVLDisk parentNode =
-                                (NodeAVLDisk) node.getParent(
-                                    store);
+                            NodeAVL parentNode = node.getParent(store);
 
                             loopCount++;
                         }
@@ -444,11 +442,11 @@ public class IndexAVLCheck {
                     rowIn.ignoreDataErrors = true;
 
                     try {
-                        NodeAVLDisk next = (NodeAVLDisk) node.getLeft(store);
+                        NodeAVL next = node.getLeft(store);
 
                         getNodesFrom(depth + 1, next, false);
                     } catch (Throwable t) {
-                        badRows.add((int) leftPos);
+                        badRows.add(leftPos);
                     } finally {
                         rowIn.ignoreDataErrors = false;
                     }
@@ -466,7 +464,7 @@ public class IndexAVLCheck {
                     return;
                 }
 
-                NodeAVLDisk next = (NodeAVLDisk) node.getRight(store);
+                NodeAVL next = node.getRight(store);
 
                 if (next != null) {
                     Row row = next.getRow(store);
@@ -476,9 +474,7 @@ public class IndexAVLCheck {
                         getNodesFrom(depth + 1, next, true);
 
                         if (next.getParentPos() != pos) {
-                            NodeAVLDisk parentNode =
-                                (NodeAVLDisk) node.getParent(
-                                    store);
+                            NodeAVL parentNode = node.getParent(store);
 
                             loopCount++;
                         }
@@ -493,7 +489,7 @@ public class IndexAVLCheck {
                     rowIn.ignoreDataErrors = true;
 
                     try {
-                        NodeAVLDisk next = (NodeAVLDisk) node.getRight(store);
+                        NodeAVL next = node.getRight(store);
 
                         getNodesFrom(depth + 1, next, false);
                     } catch (Throwable t) {

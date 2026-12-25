@@ -73,6 +73,8 @@ package org.hsqldb.index;
 import org.hsqldb.Row;
 import org.hsqldb.RowAVL;
 import org.hsqldb.RowAVLDisk;
+import org.hsqldb.error.Error;
+import org.hsqldb.error.ErrorCode;
 import org.hsqldb.lib.LongLookup;
 import org.hsqldb.persist.CachedObject;
 import org.hsqldb.persist.PersistentStore;
@@ -171,6 +173,22 @@ public class NodeAVL implements CachedObject {
                 : 1) + (nRight == null
                         ? 0
                         : 1);
+    }
+
+    /**
+     * The positions of the rows this node points to, NO_POS for none. Only for
+     * the nodes of CACHED tables.
+     */
+    long getLeftPos() {
+        throw Error.runtimeError(ErrorCode.U_S0500, "NodeAVL");
+    }
+
+    long getRightPos() {
+        throw Error.runtimeError(ErrorCode.U_S0500, "NodeAVL");
+    }
+
+    long getParentPos() {
+        throw Error.runtimeError(ErrorCode.U_S0500, "NodeAVL");
     }
 
     /**

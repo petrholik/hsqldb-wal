@@ -682,8 +682,6 @@ public class TableRewriteTest extends TestCase {
      */
     public void testSystemVersionedTable() throws Exception {
 
-        // a count without a condition includes the history, see BACKLOG.md
-        String current = "SELECT COUNT(*) FROM C WHERE ID > 0";
         String history = "SELECT COUNT(*) FROM C FOR SYSTEM_TIME FROM"
                          + " TIMESTAMP '2000-01-01 00:00:00+0:00' TO"
                          + " TIMESTAMP '9000-01-01 00:00:00+0:00'";
@@ -713,13 +711,13 @@ public class TableRewriteTest extends TestCase {
             }) {
                 execute(c, sql);
                 assertEquals(sql, "350", query(c, history));
-                assertEquals(sql, "190", query(c, current));
+                assertEquals(sql, "190", query(c, "SELECT COUNT(*) FROM C"));
                 assertEquals(sql, 0, store(c, "C").copiedIndexCount
                                      + store(c, "C").builtIndexCount);
             }
 
             execute(c, "ALTER TABLE C DROP SYSTEM VERSIONING");
-            assertEquals("190", query(c, current));
+            assertEquals("190", query(c, "SELECT COUNT(*) FROM C"));
             checkIndexes(c, "C");
             execute(c, "SHUTDOWN");
         }
@@ -1095,11 +1093,6 @@ public class TableRewriteTest extends TestCase {
     }
 
     private static void checkIndexCounts(Connection c) throws SQLException {
-
-        // the statement does not work with this setting
-        if (session(c).getDatabase().logger.propLargeData) {
-            return;
-        }
 
         try (Statement st = c.createStatement();
                 ResultSet rs = st.executeQuery(
