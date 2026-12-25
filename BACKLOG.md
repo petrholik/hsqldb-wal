@@ -52,6 +52,16 @@ Candidates to report to HSQLDB, each with its test:
   (CACHED), UPDATE, DELETE and SELECT find no rows. All three transaction
   modes (`StatementDuringAlterTest`). The schema change now takes a new number
   and a statement the number from before its compilation.
+- With MVLOCKS, `RowStoreAVL.moveData` copies all the rows of the store,
+  including those that are deleted but kept for another open transaction, for
+  which `ALTER TABLE` does not wait unless it used the table. The deleted
+  rows and the old versions of updated ones are back, or the statement fails
+  with a unique violation. The commit of the other transaction then deletes
+  the rows from the store of the replaced table and fails with "RowAVLDisk -
+  keep count" or a NullPointerException (CACHED); this happens after `DROP
+  TABLE` too. LOCKS has no such rows and MVCC waits for all transactions.
+  Same in 2.5.0, 2.7.3 and r6863: 13 of the 17 tests in
+  `AlterTableDeletedRowsTest` fail there, and all pass here.
 
 ## Known upstream behaviour
 

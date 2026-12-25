@@ -54,7 +54,8 @@ import org.hsqldb.rowio.RowInputInterface;
  */
 public class RowStoreAVLMemory extends RowStoreAVL {
 
-    AtomicInteger rowIdSequence = new AtomicInteger();
+    AtomicInteger   rowIdSequence = new AtomicInteger();
+    private boolean isReleased;
 
     public RowStoreAVLMemory(Table table) {
 
@@ -119,11 +120,23 @@ public class RowStoreAVLMemory extends RowStoreAVL {
 
         if (action.getType() == RowAction.ACTION_DELETE_FINAL
                 && !action.isDeleteComplete()) {
-            action.setDeleteComplete();
+            writeLock();
 
-            Row row = action.getRow();
+            try {
 
-            delete(session, row);
+                // the table was replaced or dropped after the row was deleted
+                if (isReleased) {
+                    return;
+                }
+
+                action.setDeleteComplete();
+
+                Row row = action.getRow();
+
+                delete(session, row);
+            } finally {
+                writeUnlock();
+            }
         }
     }
 
@@ -209,10 +222,18 @@ public class RowStoreAVLMemory extends RowStoreAVL {
 
     public void release() {
 
-        destroyIndexes();
-        setTimestamp(0);
-        elementCount.set(0);
-        ArrayUtil.fillArray(accessorList, null);
+        writeLock();
+
+        try {
+            isReleased = true;
+
+            destroyIndexes();
+            setTimestamp(0);
+            elementCount.set(0);
+            ArrayUtil.fillArray(accessorList, null);
+        } finally {
+            writeUnlock();
+        }
     }
 
     public void readLock() {

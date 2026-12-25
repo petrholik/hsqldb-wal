@@ -111,6 +111,11 @@ with `hsqldb.nio_data_file=false`.
   a general error on a `CACHED` table. An `UPDATE` or `DELETE` changed nothing and a
   `SELECT` returned no rows, all without an error. It happened in every transaction
   mode. Such statements are now compiled again before they run.
+- In the `MVLOCKS` mode, rows deleted while another transaction was open came back
+  after an `ALTER TABLE`, or a `CREATE INDEX` on a `CACHED` table, and so did the old
+  versions of updated rows. With a primary key or a unique index the statement failed
+  instead. On a `CACHED` table the `COMMIT` of the other transaction then failed with
+  an internal error, also after a `DROP TABLE`.
 - A generated column with an `IN` expression was saved in a form the database
   could not read, so it did not open again.
 
@@ -144,7 +149,7 @@ file. The price is a warning about `sun.misc.Unsafe` on recent Java versions.
 
 ## How it is tested
 
-I added a lot of tests: 56 JUnit tests of the log, crash recovery, checkpoints,
+I added a lot of tests: 79 JUnit tests of the log, crash recovery, checkpoints,
 defragmentation, backups and `ALTER TABLE`, and a round trip that runs all of
 HSQLDB's own SQL scripts, stops the database without a checkpoint, opens it again
 from the log and compares the content.

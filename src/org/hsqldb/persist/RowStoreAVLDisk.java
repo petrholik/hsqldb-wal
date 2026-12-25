@@ -242,18 +242,24 @@ public class RowStoreAVLDisk extends RowStoreAVL {
 
     public void removeAll() {
 
-        if (cache.spaceManager.isMultiSpace()) {
-            if (tableSpace.isDefaultSpace()) {
-                LongLookup pointerLookup = getPointerList();
+        writeLock();
 
-                removeDefaultSpaces(pointerLookup);
-            } else {
-                cache.spaceManager.freeTableSpace(tableSpace.getSpaceID());
+        try {
+            if (cache.spaceManager.isMultiSpace()) {
+                if (tableSpace.isDefaultSpace()) {
+                    LongLookup pointerLookup = getPointerList();
+
+                    removeDefaultSpaces(pointerLookup);
+                } else {
+                    cache.spaceManager.freeTableSpace(tableSpace.getSpaceID());
+                }
             }
-        }
 
-        elementCount.set(0);
-        ArrayUtil.fillArray(accessorList, null);
+            elementCount.set(0);
+            ArrayUtil.fillArray(accessorList, null);
+        } finally {
+            writeUnlock();
+        }
     }
 
     public void remove(CachedObject object) {
@@ -284,15 +290,27 @@ public class RowStoreAVLDisk extends RowStoreAVL {
             }
         } else if (action.getType() == RowAction.ACTION_DELETE_FINAL
                    && !action.isDeleteComplete()) {
-            action.setDeleteComplete();
+            writeLock();
 
-            Row row = action.getRow();
+            try {
 
-            delete(session, row);
+                // the table was replaced or dropped after the row was deleted
+                if (cache == null) {
+                    return;
+                }
 
-            // remove info after delete but before removing persistence
-            rowActionMap.remove(row.getPos());
-            remove(row);
+                action.setDeleteComplete();
+
+                Row row = action.getRow();
+
+                delete(session, row);
+
+                // remove info after delete but before removing persistence
+                rowActionMap.remove(row.getPos());
+                remove(row);
+            } finally {
+                writeUnlock();
+            }
         }
     }
 
@@ -457,12 +475,18 @@ public class RowStoreAVLDisk extends RowStoreAVL {
 
     public void release() {
 
-        cache.adjustStoreCount(-1);
+        writeLock();
 
-        cache = null;
+        try {
+            cache.adjustStoreCount(-1);
 
-        elementCount.set(0);
-        ArrayUtil.fillArray(accessorList, null);
+            cache = null;
+
+            elementCount.set(0);
+            ArrayUtil.fillArray(accessorList, null);
+        } finally {
+            writeUnlock();
+        }
     }
 
     public CachedObject getAccessor(Index key) {

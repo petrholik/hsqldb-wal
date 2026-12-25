@@ -573,7 +573,7 @@ public abstract class RowStoreAVL implements PersistentStore {
 
         try {
             Table       table       = (Table) this.table;
-            RowIterator it          = other.rowIterator();
+            RowIterator it          = getReadableRows(session, other);
             Object[]    defaultLobs = null;
 
             while (it.next()) {
@@ -642,6 +642,32 @@ public abstract class RowStoreAVL implements PersistentStore {
         } catch (OutOfMemoryError e) {
             throw Error.error(ErrorCode.OUT_OF_MEMORY, e);
         }
+    }
+
+    /**
+     * Returns the rows of a store for moveData().<p>
+     *
+     * With the MVLOCKS transaction model, a deleted row, or the old version of
+     * an updated one, stays in the store until the transactions that were open
+     * when it was deleted have ended, and ALTER TABLE does not wait for those
+     * that did not use the table. Such rows are skipped: in the new store they
+     * would be undeleted, as the information about the deletion is not moved.
+     */
+    private static RowIterator getReadableRows(
+            Session session,
+            PersistentStore store) {
+
+        Index[] indexes = store.getAccessorKeys();
+        Index   index   = indexes[0];
+
+        for (int i = 0; i < indexes.length; i++) {
+            if (indexes[i].isClustered()) {
+                index = indexes[i];
+                break;
+            }
+        }
+
+        return index.firstRow(session, store, null, 0, null);
     }
 
     /**
@@ -735,7 +761,7 @@ public abstract class RowStoreAVL implements PersistentStore {
             }
 
             // one update for the successive rows that share a LOB
-            RowIterator it    = store.rowIterator();
+            RowIterator it    = getReadableRows(session, store);
             long        lobId = 0;
             int         count = 0;
 
