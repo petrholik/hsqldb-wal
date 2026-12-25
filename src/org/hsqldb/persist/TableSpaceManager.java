@@ -54,6 +54,13 @@ public interface TableSpaceManager {
      */
     long getFilePosition(int rowSize);
 
+    /**
+     * Allocates a block after the one allocated last, not one that was
+     * deallocated. The positions of successive blocks go up, except when the
+     * space continues in a part of the file that another table has left.
+     */
+    long getNewFilePosition(int rowSize);
+
     boolean hasFileRoom(long blockSize);
 
     void addFileBlock(long blockFreePos, long blockLimit);

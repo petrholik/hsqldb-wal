@@ -87,6 +87,10 @@ public class TableSpaceManagerSimple implements TableSpaceManager {
         }
     }
 
+    public long getNewFilePosition(int rowSize) {
+        return getFilePosition(rowSize);
+    }
+
     public boolean hasFileRoom(long blockSize) {
         return true;
     }

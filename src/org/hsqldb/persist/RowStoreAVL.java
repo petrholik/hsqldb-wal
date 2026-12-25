@@ -572,56 +572,35 @@ public abstract class RowStoreAVL implements PersistentStore {
             int adjust) {
 
         try {
-            Table       table       = (Table) this.table;
-            RowIterator it          = getReadableRows(session, other);
-            Object[]    defaultLobs = null;
+            Table       table = (Table) this.table;
+            RowIterator it    = getReadableRows(session, other);
 
-            while (it.next()) {
-                if (adjust > 0 && defaultLobs == null) {
-                    defaultLobs = getDefaultLobs(session, colIndex);
-                }
+            if (it.next()) {
+                Object[] defaultLobs = adjust > 0
+                                       ? getDefaultLobs(session, colIndex)
+                                       : null;
 
-                Row      row     = it.getCurrentRow();
-                Object[] olddata = row.getData();
-                Object[] data    = table.getEmptyRowData();
-
-                ArrayUtil.copyAdjustArray(olddata, data, colIndex, adjust);
-
-                for (int i = 0; i < colIndex.length; i++) {
-                    if (adjust == 0) {
-                        Type oldtype = other.getTable()
-                                            .getColumnTypes()[colIndex[i]];
-                        Type newtype = this.table.getColumnTypes()[colIndex[i]];
-                        Object oldvalue = olddata[colIndex[i]];
-                        Object value = newtype.convertToType(
+                if (!copyRows(session, other, colIndex, adjust, defaultLobs)) {
+                    do {
+                        Object[] data = getMovedData(
                             session,
-                            oldvalue,
-                            oldtype);
+                            other,
+                            it.getCurrentRow(),
+                            colIndex,
+                            adjust,
+                            defaultLobs);
 
-                        data[colIndex[i]] = value;
+                        table.enforceRowConstraints(session, data);
 
-                        table.systemSetIdentityColumn(session, data);
-                    } else if (adjust > 0) {
-                        ColumnSchema column = table.getColumn(colIndex[i]);
-                        Object value = isDefaultLob(column)
-                                       ? defaultLobs[i]
-                                       : table.getColumnDefaultOrGeneratedValue(
-                                           session,
-                                           column,
-                                           data);
+                        // get object without RowAction
+                        Row newrow = (Row) getNewCachedObject(
+                            session,
+                            data,
+                            false);
 
-                        data[colIndex[i]] = value;
-
-                        table.systemSetIdentityColumn(session, data);
-                    } else {}
+                        indexRow(session, newrow);
+                    } while (it.next());
                 }
-
-                table.enforceRowConstraints(session, data);
-
-                // get object without RowAction
-                Row newrow = (Row) getNewCachedObject(session, data, false);
-
-                indexRow(session, newrow);
             }
 
             if (table.isTemp()) {
@@ -642,6 +621,20 @@ public abstract class RowStoreAVL implements PersistentStore {
         } catch (OutOfMemoryError e) {
             throw Error.error(ErrorCode.OUT_OF_MEMORY, e);
         }
+    }
+
+    /**
+     * Copies all the rows for moveData() in a faster way than inserting them
+     * one by one, if the store can do it. Otherwise returns false and leaves
+     * this store empty.
+     */
+    boolean copyRows(
+            Session session,
+            PersistentStore other,
+            int[] colIndex,
+            int adjust,
+            Object[] defaultLobs) {
+        return false;
     }
 
     /**
@@ -671,9 +664,58 @@ public abstract class RowStoreAVL implements PersistentStore {
     }
 
     /**
+     * Returns the data of a row of the old store with the columns removed,
+     * converted or added.
+     */
+    final Object[] getMovedData(
+            Session session,
+            PersistentStore other,
+            Row row,
+            int[] colIndex,
+            int adjust,
+            Object[] defaultLobs) {
+
+        Table    table   = (Table) this.table;
+        Object[] olddata = row.getData();
+        Object[] data    = table.getEmptyRowData();
+
+        ArrayUtil.copyAdjustArray(olddata, data, colIndex, adjust);
+
+        for (int i = 0; i < colIndex.length; i++) {
+            if (adjust == 0) {
+                Type oldtype  = other.getTable().getColumnTypes()[colIndex[i]];
+                Type newtype  = table.getColumnTypes()[colIndex[i]];
+                Object oldvalue = olddata[colIndex[i]];
+                Object value = newtype.convertToType(
+                    session,
+                    oldvalue,
+                    oldtype);
+
+                data[colIndex[i]] = value;
+
+                table.systemSetIdentityColumn(session, data);
+            } else if (adjust > 0) {
+                ColumnSchema column = table.getColumn(colIndex[i]);
+                Object value = isDefaultLob(column)
+                               ? defaultLobs[i]
+                               : table.getColumnDefaultOrGeneratedValue(
+                                   session,
+                                   column,
+                                   data);
+
+                data[colIndex[i]] = value;
+
+                table.systemSetIdentityColumn(session, data);
+            } else {}
+        }
+
+        return data;
+    }
+
+    /**
      * Whether an added column has a LOB default, which its rows share.
      */
-    private static boolean isDefaultLob(ColumnSchema column) {
+    static boolean isDefaultLob(ColumnSchema column) {
         return column.getDataType().isLobType()
                && !column.isGenerated()
                && !column.isSystemPeriod();

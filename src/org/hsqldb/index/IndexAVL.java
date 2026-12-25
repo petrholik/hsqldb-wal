@@ -70,6 +70,8 @@
 
 package org.hsqldb.index;
 
+import java.util.Arrays;
+
 import org.hsqldb.Constraint;
 import org.hsqldb.HsqlNameManager.HsqlName;
 import org.hsqldb.OpTypes;
@@ -84,6 +86,7 @@ import org.hsqldb.Tokens;
 import org.hsqldb.TransactionManager;
 import org.hsqldb.error.Error;
 import org.hsqldb.error.ErrorCode;
+import org.hsqldb.error.HsqlException;
 import org.hsqldb.lib.ArrayUtil;
 import org.hsqldb.lib.OrderedHashSet;
 import org.hsqldb.navigator.RangeIterator;
@@ -821,14 +824,71 @@ public class IndexAVL implements Index {
             opType);
     }
 
+    /**
+     * Compares the keys of two rows, which have the values of the columns of
+     * this index only, in the order of the index. Returns 0 for equal values.
+     */
+    public int compareKeys(Session session, Object[] a, Object[] b) {
+
+        for (int j = 0; j < colIndex.length; j++) {
+            int i = colTypes[j].compare(session, a[j], b[j]);
+
+            if (i != 0) {
+                boolean nulls = a[j] == null || b[j] == null;
+
+                if (colDesc[j] && !nulls) {
+                    i = -i;
+                }
+
+                if (nullsLast[j] && nulls) {
+                    i = -i;
+                }
+
+                return i;
+            }
+        }
+
+        return 0;
+    }
+
+    /**
+     * Returns true if rows with the two keys cannot be both in the index.
+     */
+    public boolean isDuplicateKey(Session session, Object[] a, Object[] b) {
+        return isUnique
+               && compareKeys(session, a, b) == 0
+               && !hasNulls(session, a, defaultColMap);
+    }
+
+    /**
+     * The error for a row with the same values as another row has, when the
+     * index is unique.
+     */
+    public HsqlException getDuplicateException(Object[] rowData) {
+
+        Constraint c = null;
+
+        if (isConstraint) {
+            c = ((Table) table).getUniqueConstraintForIndex(this);
+        }
+
+        return c == null
+               ? Error.error(ErrorCode.X_23505, name.statementName)
+               : c.getException(rowData);
+    }
+
     boolean hasNulls(Session session, Object[] rowData) {
+        return hasNulls(session, rowData, colIndex);
+    }
+
+    private boolean hasNulls(Session session, Object[] rowData, int[] colMap) {
 
         boolean uniqueNulls = session == null
                               || session.database.sqlUniqueNulls;
         boolean compareId   = false;
 
-        for (int j = 0; j < colIndex.length; j++) {
-            if (rowData[colIndex[j]] == null) {
+        for (int j = 0; j < colMap.length; j++) {
+            if (rowData[colMap[j]] == null) {
                 compareId = true;
 
                 if (uniqueNulls) {
@@ -841,6 +901,38 @@ public class IndexAVL implements Index {
         }
 
         return compareId;
+    }
+
+    /**
+     * Returns true if this index puts the rows of its table in the same order
+     * as the other index does, when the columns of the other index are at the
+     * given positions in this table and the rows of both tables have the same
+     * order in the file. The nodes of one can then be used for the other.
+     */
+    public boolean hasSameOrder(Index other, int[] columns) {
+
+        if (!(other instanceof IndexAVL)) {
+            return false;
+        }
+
+        IndexAVL index = (IndexAVL) other;
+
+        if (isUnique != index.isUnique
+                || table.isSystemVersioned
+                || index.table.isSystemVersioned
+                || !Arrays.equals(colIndex, columns)
+                || !Arrays.equals(colDesc, index.colDesc)
+                || !Arrays.equals(nullsLast, index.nullsLast)) {
+            return false;
+        }
+
+        for (int i = 0; i < colTypes.length; i++) {
+            if (colTypes[i] != index.colTypes[i]) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**
@@ -890,17 +982,7 @@ public class IndexAVL implements Index {
             }
 
             if (compare == 0) {
-                Constraint c = null;
-
-                if (isConstraint) {
-                    c = ((Table) table).getUniqueConstraintForIndex(this);
-                }
-
-                if (c == null) {
-                    throw Error.error(ErrorCode.X_23505, name.statementName);
-                } else {
-                    throw c.getException(row.getData());
-                }
+                throw getDuplicateException(row.getData());
             }
 
             isleft = compare < 0;

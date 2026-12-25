@@ -161,6 +161,25 @@ public class NodeAVL implements CachedObject {
         return nParent;
     }
 
+    /**
+     * Returns the number of nodes this node points to as its children. Reads
+     * no other node, unlike getLeft() and getRight().
+     */
+    public int getChildCount() {
+        return (nLeft == null
+                ? 0
+                : 1) + (nRight == null
+                        ? 0
+                        : 1);
+    }
+
+    /**
+     * Returns true if the node points to a parent.
+     */
+    public boolean hasParent() {
+        return nParent != null;
+    }
+
     boolean isRoot(PersistentStore store) {
         return nParent == null;
     }

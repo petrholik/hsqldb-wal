@@ -1227,6 +1227,38 @@ public class DataFileCache {
         }
     }
 
+    /**
+     * Writes rows that were never in the cache, in one or more adjacent
+     * blocks that start at the given position. As with other rows, the old
+     * contents of the blocks are saved in the .backup file first.
+     */
+    void saveNewRows(long pos, byte[] rows, int length) {
+
+        writeLock.lock();
+
+        try {
+            long seekpos = pos * dataFileScale;
+
+            cacheModified = true;
+
+            if (shadowFile != null && shadowFile.copy(seekpos, length) > 0) {
+                shadowFile.synch();
+            }
+
+            setFileModified();
+            dataFile.seek(seekpos);
+            dataFile.write(rows, 0, length);
+        } catch (HsqlException e) {
+            throw e;
+        } catch (Throwable t) {
+            logSevereEvent("DataFileCache.saveNewRows", t, pos);
+
+            throw Error.error(ErrorCode.DATA_FILE_ERROR, t);
+        } finally {
+            writeLock.unlock();
+        }
+    }
+
     protected void saveRowNoLock(CachedObject row) {
 
         try {

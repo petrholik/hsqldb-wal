@@ -308,6 +308,17 @@ public class ColumnSchema extends ColumnBase implements SchemaObject {
     }
 
     /**
+     * Returns true if the default is the same for all the rows of a statement:
+     * no default, a literal, or a value such as CURRENT_TIMESTAMP or USER.
+     */
+    public boolean isDefaultStable() {
+        return defaultExpression == null
+               || defaultExpression.getType() == OpTypes.VALUE
+               || (defaultExpression.getClass() == FunctionSQL.class
+                   && ((FunctionSQL) defaultExpression).isValueFunction());
+    }
+
+    /**
      *  Returns generated value in the session context.
      */
     public Object getGeneratedValue(Session session) {

@@ -667,6 +667,15 @@ public class DoubleIntIndex implements LongLookup {
         return binaryFirstSearch();
     }
 
+    public int findFirstEqualKeyIndex(long value) {
+
+        if (value > Integer.MAX_VALUE || value < Integer.MIN_VALUE) {
+            return -1;
+        }
+
+        return findFirstEqualKeyIndex((int) value);
+    }
+
     public boolean compactLookupAsIntervals() {
 
         if (size() == 0) {

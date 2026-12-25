@@ -64,6 +64,29 @@ ALTER TABLE t DROP COLUMN IF EXISTS a;
 The rows are rewritten once for all the columns, not once for each, and either
 all the columns change or none does.
 
+### Faster changes of large CACHED tables
+
+`ALTER TABLE`, `CREATE INDEX` and `DROP INDEX` write the whole table again. HSQLDB
+inserts every row into every index of the new table one by one, and once the table is
+larger than the cache, that reads and writes rows all over the disk.
+
+Here the rows are copied together with the indexes that do not change. A new index is
+built from sorted keys, in at most an eighth of the memory; when the keys do not fit,
+the rows are inserted into it as before. The file format is the same.
+
+I measured a table of 200,000 rows with 12 indexes, with half a CPU core and a disk
+limited to 10 MB and 300 writes per second:
+
+| Statement | Row by row | Now |
+| --- | --- | --- |
+| `ADD COLUMN` | 68 s | 19 s |
+| `CREATE INDEX` | 185 s | 22 s |
+| `DROP COLUMN` | 155 s | 19 s |
+
+The table is still locked meanwhile and the `.data` file still grows by a copy of it.
+Adding an identity or generated column, converting a column to a LOB and any change of
+a system-versioned table work the old way.
+
 ### GraalVM native image
 
 The jar contains the metadata `native-image` needs, so an application with an
@@ -149,7 +172,7 @@ file. The price is a warning about `sun.misc.Unsafe` on recent Java versions.
 
 ## How it is tested
 
-I added a lot of tests: 79 JUnit tests of the log, crash recovery, checkpoints,
+I added a lot of tests: 95 JUnit tests of the log, crash recovery, checkpoints,
 defragmentation, backups and `ALTER TABLE`, and a round trip that runs all of
 HSQLDB's own SQL scripts, stops the database without a checkpoint, opens it again
 from the log and compares the content.

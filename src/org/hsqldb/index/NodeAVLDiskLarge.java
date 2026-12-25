@@ -220,6 +220,18 @@ public class NodeAVLDiskLarge extends NodeAVL {
         return node.iBalance;
     }
 
+    public int getChildCount() {
+        return (iLeft == NO_POS
+                ? 0
+                : 1) + (iRight == NO_POS
+                        ? 0
+                        : 1);
+    }
+
+    public boolean hasParent() {
+        return iParent != NO_POS;
+    }
+
     boolean isRoot(PersistentStore store) {
         NodeAVLDiskLarge node = findNode(store);
 
@@ -363,22 +375,36 @@ public class NodeAVLDiskLarge extends NodeAVL {
         long leftTemp   = getTranslatePointer(iLeft, lookup);
         long rightTemp  = getTranslatePointer(iRight, lookup);
         long parentTemp = getTranslatePointer(iParent, lookup);
-        int  ext        = 0;
 
-        ext |= (int) ((parentTemp & 0xff00000000L) >> 8);
-        ext |= (int) ((leftTemp & 0xff00000000L) >> 16);
-        ext |= (int) ((rightTemp & 0xff00000000L) >> 24);
+        write(out, iBalance, leftTemp, rightTemp, parentTemp);
+    }
+
+    /**
+     * Writes a node with the given positions of rows, 0 for none.
+     */
+    public static void write(
+            RowOutputInterface out,
+            int balance,
+            long left,
+            long right,
+            long parent) {
+
+        int ext = 0;
+
+        ext |= (int) ((parent & 0xff00000000L) >> 8);
+        ext |= (int) ((left & 0xff00000000L) >> 16);
+        ext |= (int) ((right & 0xff00000000L) >> 24);
 
         if (ext == 0) {
-            ext = iBalance;
+            ext = balance;
         } else {
-            ext |= (iBalance & 0xff);
+            ext |= (balance & 0xff);
         }
 
         out.writeInt(ext);
-        out.writeInt((int) leftTemp);
-        out.writeInt((int) rightTemp);
-        out.writeInt((int) parentTemp);
+        out.writeInt((int) left);
+        out.writeInt((int) right);
+        out.writeInt((int) parent);
     }
 
     private static long getTranslatePointer(long pointer, LongLookup lookup) {

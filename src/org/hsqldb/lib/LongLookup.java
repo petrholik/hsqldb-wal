@@ -50,6 +50,8 @@ public interface LongLookup {
 
     long lookup(long key, long def);
 
+    int findFirstEqualKeyIndex(long key);
+
     long getLongKey(int pos);
 
     long getLongValue(int pos);

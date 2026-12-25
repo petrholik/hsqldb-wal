@@ -288,6 +288,13 @@ public class TableSpaceManagerBlocks implements TableSpaceManager {
         return key;
     }
 
+    synchronized public long getNewFilePosition(int rowSize) {
+
+        requestGetCount++;
+
+        return getNewBlock(rowSize);
+    }
+
     public void reset() {
 
         if (freshBlockFreePos == 0) {

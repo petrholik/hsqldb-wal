@@ -103,3 +103,15 @@ LOB.
 `crypt_key`, while the values read are right: the comparison in `LobManager`
 reads the blocks of the .lobs file without decrypting them. Same in HSQLDB
 2.7.3. Casting the column to VARCHAR or VARBINARY avoids it.
+
+### PERFORM CHECK fails with hsqldb.large_data
+
+`PERFORM CHECK ALL TABLE INDEX` on a CACHED table fails with a
+ClassCastException when `hsqldb.large_data=true`: `IndexAVLCheck` expects
+`NodeAVLDisk`, but the nodes are `NodeAVLDiskLarge`.
+
+### COUNT(*) of a system-versioned table includes the history
+
+`SELECT COUNT(*) FROM t` and `COUNT(id)` without a condition return the number
+of all the rows in the store, also of the old versions and deleted rows, while
+`SELECT COUNT(*) FROM t WHERE id > 0` is right. Same in HSQLDB 2.7.3 and r6863.
