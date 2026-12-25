@@ -1324,7 +1324,9 @@ public class QuerySpecification extends QueryExpression {
                 case OpTypes.COUNT : {
                     if (!e.hasCondition()
                             && rangeVariables.length == 1
-                            && queryCondition == null) {
+                            && queryCondition == null
+                            && !rangeVariables[0].getTable()
+                                                 .isSystemVersioned()) {
                         if (expr.getType() == OpTypes.ASTERISK) {
                             isSimpleCount = true;
                             break;

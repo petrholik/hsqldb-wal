@@ -70,6 +70,10 @@ Candidates to report to HSQLDB, each with its test:
 - `PERFORM CHECK ALL TABLE INDEX` on a CACHED table fails with a
   ClassCastException when `hsqldb.large_data=true`: `IndexAVLCheck` expected
   `NodeAVLDisk`, but the nodes are `NodeAVLDiskLarge` (`IndexCheckTest`).
+- `SELECT COUNT(*) FROM t` and `COUNT(id)` without a condition return the
+  number of all the rows in the store, for a system-versioned table also of
+  the old versions and deleted rows, and `FOR SYSTEM_TIME AS OF` is ignored.
+  Same in 2.7.3 and r6863 (`SystemVersionedCountTest`).
 
 ## Known upstream behaviour
 
@@ -104,9 +108,3 @@ statement and the rest of the log, with commits made after it, are dropped.
 Same in HSQLDB 2.7.3. A `CHECKPOINT` right after the statement avoids it.
 The fix for ADD with a default does not help here, as each row has its own
 LOB.
-
-### COUNT(*) of a system-versioned table includes the history
-
-`SELECT COUNT(*) FROM t` and `COUNT(id)` without a condition return the number
-of all the rows in the store, also of the old versions and deleted rows, while
-`SELECT COUNT(*) FROM t WHERE id > 0` is right. Same in HSQLDB 2.7.3 and r6863.
