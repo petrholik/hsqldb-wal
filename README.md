@@ -152,6 +152,8 @@ with `hsqldb.nio_data_file=false`.
   the second update on.
 - With MVLOCKS, `TRUNCATE TABLE` could delete LOBs that another table still uses when a
   transaction was open. Other forms of `TRUNCATE` never freed the space of the LOBs.
+- In an encrypted database or with `hsqldb.lob_compressed=true`, a `CAST` of a `CLOB` or
+  `BLOB` to a shorter type gave zeros instead of the beginning of the value.
 
 ### Wrong results
 
@@ -199,7 +201,7 @@ file. The price is a warning about `sun.misc.Unsafe` on recent Java versions.
 
 ## How it is tested
 
-I added a lot of tests: 136 JUnit tests of the log, crash recovery, checkpoints,
+I added a lot of tests: 140 JUnit tests of the log, crash recovery, checkpoints,
 defragmentation, backups and `ALTER TABLE`, and a round trip that runs all of
 HSQLDB's own SQL scripts, stops the database without a checkpoint, opens it again
 from the log and compares the content.

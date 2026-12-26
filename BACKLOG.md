@@ -128,6 +128,10 @@ Candidates to report to HSQLDB, each with its test:
   `TestStoredProcedure` that failed now and then with "Connection refused".
   The shutdown waits for the thread now, and the thread of an earlier start
   does not stop a server that was started again (`ServerRestartTest`).
+- `LobManager.createDuplicateLob` copies the blocks of the .lobs file but
+  not the list of their compressed parts. In an encrypted database or with
+  `hsqldb.lob_compressed=true`, `CAST(c AS CLOB(4))` of a longer value gives
+  four zero characters, without an error. Same in r6863 (`LobCopyTest`).
 
 ## Known upstream behaviour
 

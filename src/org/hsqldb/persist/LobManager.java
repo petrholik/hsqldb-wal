@@ -944,6 +944,19 @@ public class LobManager {
                 byteLength *= 2;
             }
 
+            if (compressLobs || cryptLobs) {
+                result = copyCompressedParts(
+                    lobID,
+                    newLobID.longValue(),
+                    byteLength);
+
+                return result.isError()
+                       ? result
+                       : ResultLob.newLobSetResponse(
+                           newLobID.longValue(),
+                           newLength);
+            }
+
             int newBlockCount = (int) (byteLength / lobBlockSize);
 
             if (byteLength % lobBlockSize != 0) {
@@ -2102,6 +2115,39 @@ public class LobManager {
         storeModified = true;
 
         return ResultLob.newLobSetResponse(lobID, dataLength);
+    }
+
+    /**
+     * Copies the beginning of a LOB into a new one. The blocks can not be copied
+     * as they are, the last part is compressed again when it gets shorter.
+     */
+    private Result copyCompressedParts(
+            long lobID,
+            long newLobID,
+            long length) {
+
+        for (long offset = 0; offset < length; offset += largeLobBlockSize) {
+            int partLength = (int) Math.min(
+                largeLobBlockSize,
+                length - offset);
+            Result result = getBytesCompressed(lobID, offset, partLength);
+
+            if (result.isError()) {
+                return result;
+            }
+
+            result = setBytesBACompressedPart(
+                newLobID,
+                offset,
+                ((ResultLob) result).getByteArray(),
+                partLength);
+
+            if (result.isError()) {
+                return result;
+            }
+        }
+
+        return Result.updateZeroResult;
     }
 
     private Result getBytesCompressed(long lobID, long offset, int length) {
