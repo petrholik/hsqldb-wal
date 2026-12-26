@@ -231,10 +231,10 @@ public class StatementResultUpdate extends StatementDML {
                 newResultData = (Object[]) ArrayUtil.duplicateArray(
                     oldResultData);
 
-                ArrayUtil.projectRowReverse(
-                    newResultData,
+                ArrayUtil.projectRow(
+                    newRow.getData(),
                     baseColumnMap,
-                    newRow.getData());
+                    newResultData);
 
                 newResultData[result.metaData.getColumnCount() + ResultMetaData.SysOffsets.rowStatus] =
                     ResultMetaData.RowStatus.updated;
