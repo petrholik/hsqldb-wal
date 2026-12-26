@@ -211,6 +211,42 @@ public interface ExpressionJSON {
             append(session, sb, value, valueType, isJSON);
         }
 
+        /**
+         * Returns the optional clauses. The clause for unique keys is null for
+         * arrays.
+         */
+        String getClausesSQL(Boolean uniqueKeys) {
+
+            StringBuilder sb = new StringBuilder();
+
+            sb.append(' ')
+              .append(nullOnNull
+                      ? Tokens.T_NULL
+                      : Tokens.T_ABSENT)
+              .append(' ')
+              .append(Tokens.T_ON)
+              .append(' ')
+              .append(Tokens.T_NULL);
+
+            if (Boolean.TRUE.equals(uniqueKeys)) {
+                sb.append(' ')
+                  .append(Tokens.T_WITH)
+                  .append(' ')
+                  .append(Tokens.T_UNIQUE)
+                  .append(' ')
+                  .append(Tokens.T_KEYS);
+            }
+
+            if (dataType != Type.SQL_VARCHAR_LONG) {
+                sb.append(' ')
+                  .append(Tokens.T_RETURNING)
+                  .append(' ')
+                  .append(dataType.getTypeDefinition());
+            }
+
+            return sb.toString();
+        }
+
         Object getResult(Session session, StringBuilder sb) {
 
             if (sb.length() > dataType.precision) {
@@ -250,7 +286,8 @@ public interface ExpressionJSON {
         }
 
         public String getSQL() {
-            return nodes[LEFT].getSQL();
+            return nodes[LEFT].getSQL() + ' ' + Tokens.T_FORMAT + ' '
+                   + Tokens.T_JSON;
         }
 
         public String describe(Session session, int blanks) {
@@ -351,7 +388,22 @@ public interface ExpressionJSON {
         }
 
         public String getSQL() {
-            return Tokens.T_JSON_ARRAY + "()";
+
+            StringBuilder sb = new StringBuilder(64);
+
+            sb.append(Tokens.T_JSON_ARRAY).append('(');
+
+            for (int i = 0; i < nodes.length; i++) {
+                if (i > 0) {
+                    sb.append(',');
+                }
+
+                sb.append(nodes[i].getSQL());
+            }
+
+            sb.append(getClausesSQL(null)).append(')');
+
+            return sb.toString();
         }
 
         public String describe(Session session, int blanks) {
@@ -466,7 +518,24 @@ public interface ExpressionJSON {
         }
 
         public String getSQL() {
-            return Tokens.T_JSON_OBJECT + "()";
+
+            StringBuilder sb = new StringBuilder(64);
+
+            sb.append(Tokens.T_JSON_OBJECT).append('(');
+
+            for (int i = 0; i < nodes.length; i += 2) {
+                if (i > 0) {
+                    sb.append(',');
+                }
+
+                sb.append(nodes[i].getSQL())
+                  .append(':')
+                  .append(nodes[i + 1].getSQL());
+            }
+
+            sb.append(getClausesSQL(uniqueKeys)).append(')');
+
+            return sb.toString();
         }
 
         public String describe(Session session, int blanks) {
