@@ -515,7 +515,13 @@ public class BinaryType extends Type {
             long blobLength = b.length(session);
 
             if (blobLength > precision) {
-                throw Error.error(ErrorCode.X_22001);
+                if (!cast) {
+                    throw Error.error(ErrorCode.X_22001);
+                }
+
+                blobLength = precision;
+
+                session.addWarning(Error.error(ErrorCode.W_01004));
             }
 
             byte[] bytes = b.getBytes(session, 0, (int) blobLength);

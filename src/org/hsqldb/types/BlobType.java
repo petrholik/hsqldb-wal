@@ -186,8 +186,15 @@ public final class BlobType extends BinaryType {
             return a;
         }
 
+        if (otherType.isCharacterType()) {
+            a         = convertStringToBinary(session, a, otherType);
+            otherType = Type.SQL_VARBINARY;
+        }
+
         if (otherType.typeCode == Types.SQL_BINARY
-                || otherType.typeCode == Types.SQL_VARBINARY) {
+                || otherType.typeCode == Types.SQL_VARBINARY
+                || otherType.isBitType()
+                || otherType.isUUIDType()) {
             BlobData b          = (BlobData) a;
             long     blobLength = b.length(session);
 
@@ -197,7 +204,7 @@ public final class BlobType extends BinaryType {
                 session.addWarning(Error.error(ErrorCode.W_01004));
             }
 
-            BlobData blob = session.createBlob(b.length(session));
+            BlobData blob = session.createBlob(blobLength);
 
             blob.setBytes(session, 0, b.getBytes(), 0, (int) blobLength);
 
@@ -230,19 +237,15 @@ public final class BlobType extends BinaryType {
             return a;
         }
 
-        if (otherType.typeCode == Types.SQL_CLOB) {
-            a         = Type.SQL_VARCHAR.convertToType(session, a, otherType);
-            otherType = Type.SQL_VARCHAR;
-        }
-
-        if (otherType.typeCode == Types.SQL_VARCHAR
-                || otherType.typeCode == Types.SQL_CHAR) {
-            a         = session.getScanner().convertToBinary((String) a, false);
+        if (otherType.isCharacterType()) {
+            a         = convertStringToBinary(session, a, otherType);
             otherType = Type.SQL_VARBINARY;
         }
 
         if (otherType.typeCode == Types.SQL_BINARY
-                || otherType.typeCode == Types.SQL_VARBINARY) {
+                || otherType.typeCode == Types.SQL_VARBINARY
+                || otherType.isBitType()
+                || otherType.isUUIDType()) {
             b = (BlobData) a;
 
             long blobLength = b.length(session);
@@ -259,6 +262,18 @@ public final class BlobType extends BinaryType {
         }
 
         throw Error.error(ErrorCode.X_42561);
+    }
+
+    private static Object convertStringToBinary(
+            SessionInterface session,
+            Object a,
+            Type otherType) {
+
+        if (otherType.typeCode == Types.SQL_CLOB) {
+            a = Type.SQL_VARCHAR.convertToType(session, a, otherType);
+        }
+
+        return session.getScanner().convertToBinary((String) a, false);
     }
 
     public Object convertJavaToSQL(SessionInterface session, Object a) {

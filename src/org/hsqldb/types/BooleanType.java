@@ -171,7 +171,11 @@ public final class BooleanType extends Type {
             }
 
             case Types.SQL_CLOB :
-                a = Type.SQL_VARCHAR.convertToType(session, a, otherType);
+                a         = Type.SQL_VARCHAR.convertToType(
+                    session,
+                    a,
+                    otherType);
+                otherType = Type.SQL_VARCHAR;
 
             // fall through
             case Types.SQL_CHAR :

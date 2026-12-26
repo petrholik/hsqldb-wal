@@ -254,6 +254,10 @@ public final class BitType extends BinaryType {
 
         switch (otherType.typeCode) {
 
+            case Types.SQL_CLOB :
+                a = Type.SQL_VARCHAR.convertToType(session, a, otherType);
+
+            // fall through
             case Types.SQL_VARCHAR :
             case Types.SQL_CHAR : {
                 b         = session.getScanner().convertToBit((String) a);
@@ -319,9 +323,10 @@ public final class BitType extends BinaryType {
         int bytePrecision = (int) ((precision + 7) / 8);
 
         if (otherType.typeCode == Types.SQL_BLOB) {
-            byte[] bytes = b.getBytes(session, 0, bytePrecision);
+            int length = (int) Math.min(b.length(session), bytePrecision);
+            byte[] bytes = b.getBytes(session, 0, length);
 
-            b = new BinaryData(bytes, precision);
+            b = new BinaryData(bytes, Math.min(precision, length * 8L));
         }
 
         switch (typeCode) {

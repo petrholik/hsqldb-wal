@@ -619,6 +619,10 @@ public class CharacterType extends Type {
                             length = maxCharPrecision;
                         }
 
+                        if (cast && precision != 0 && length > precision) {
+                            length = precision;
+                        }
+
                         a = ((ClobData) a).getSubString(
                             session,
                             0,
@@ -662,7 +666,7 @@ public class CharacterType extends Type {
 
                 a = StringConverter.byteArrayToHexString(bytes);
 
-                return convertToTypeLimits(session, a);
+                return convertStringToTypeLimits(session, a);
 
             case Types.SQL_BIT :
             case Types.SQL_BIT_VARYING :
@@ -675,10 +679,19 @@ public class CharacterType extends Type {
                     throw Error.error(ErrorCode.X_22001);
                 }
 
-                a = s;
-
-                return convertToTypeLimits(session, a);
+                return convertStringToTypeLimits(session, s);
         }
+    }
+
+    private Object convertStringToTypeLimits(
+            SessionInterface session,
+            Object a) {
+
+        if (typeCode == Types.SQL_CLOB) {
+            a = convertToDefaultType(session, a);
+        }
+
+        return convertToTypeLimits(session, a);
     }
 
     public Object convertToType(
