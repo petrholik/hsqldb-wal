@@ -76,6 +76,8 @@ public class ExpressionOp extends Expression {
         switch (opType) {
 
             case OpTypes.CONCAT_WS :
+            case OpTypes.GREATEST :
+            case OpTypes.LEAST :
                 nodes = exprArray;
 
                 return;
@@ -321,6 +323,23 @@ public class ExpressionOp extends Expression {
                 sb.append(Tokens.T_CLOSEBRACKET);
                 break;
 
+            case OpTypes.GREATEST :
+            case OpTypes.LEAST :
+                sb.append(opType == OpTypes.GREATEST
+                          ? Tokens.T_GREATEST
+                          : Tokens.T_LEAST).append(Tokens.T_OPENBRACKET);
+
+                for (int i = 0; i < nodes.length; i++) {
+                    if (i > 0) {
+                        sb.append(',');
+                    }
+
+                    sb.append(nodes[i].getConstantSQL(true));
+                }
+
+                sb.append(Tokens.T_CLOSEBRACKET);
+                break;
+
             default :
                 throw Error.runtimeError(ErrorCode.U_S0500, "ExpressionOp");
         }
@@ -388,6 +407,20 @@ public class ExpressionOp extends Expression {
                 sb.append(Tokens.T_CONCAT_WS).append(' ');
                 break;
 
+            case OpTypes.GREATEST :
+            case OpTypes.LEAST :
+                sb.append(opType == OpTypes.GREATEST
+                          ? Tokens.T_GREATEST
+                          : Tokens.T_LEAST);
+
+                for (int i = 0; i < nodes.length; i++) {
+                    sb.append(" arg=[")
+                      .append(nodes[i].describe(session, blanks + 1))
+                      .append(']');
+                }
+
+                return sb.toString();
+
             default :
         }
 
@@ -421,6 +454,8 @@ public class ExpressionOp extends Expression {
         switch (opType) {
 
             case OpTypes.CASEWHEN :
+            case OpTypes.GREATEST :
+            case OpTypes.LEAST :
                 acceptsSequences = false;
                 break;
 
@@ -585,6 +620,11 @@ public class ExpressionOp extends Expression {
                 resolveTypesForConcatSeparator(session);
                 break;
 
+            case OpTypes.GREATEST :
+            case OpTypes.LEAST :
+                resolveTypesForGreatest();
+                break;
+
             case OpTypes.ALTERNATIVE :
                 resolveTypesForAlternative(session);
                 break;
@@ -662,6 +702,74 @@ public class ExpressionOp extends Expression {
                        Types.SQL_VARCHAR,
                        precision)
                    : Type.SQL_VARCHAR_DEFAULT;
+    }
+
+    private void resolveTypesForGreatest() {
+
+        for (int i = 0; i < nodes.length; i++) {
+            dataType = Type.getAggregateType(nodes[i].dataType, dataType);
+        }
+
+        if (dataType == null || dataType.typeCode == Types.SQL_ALL_TYPES) {
+            throw Error.error(ErrorCode.X_42567);
+        }
+
+        if (dataType.isLobType() || dataType.isArrayType()) {
+            throw Error.error(ErrorCode.X_42534);
+        }
+
+        for (int i = 0; i < nodes.length; i++) {
+            if (nodes[i].dataType == null) {
+                nodes[i].dataType = dataType;
+            }
+
+            // a value with a date and a TIME
+            if (dataType.isDateOrTimestampType()
+                    != nodes[i].dataType.isDateOrTimestampType()) {
+                throw Error.error(ErrorCode.X_42562);
+            }
+        }
+    }
+
+    /**
+     * Each argument is evaluated once. The result is null when the last
+     * argument is null, otherwise it is that of the arguments after the last
+     * null.
+     */
+    private Object getGreatest(Session session) {
+
+        Type   type   = dataType;
+        Object result = nodes[LEFT].getValue(session, dataType);
+
+        for (int i = 0; i < nodes.length; i++) {
+            type = ExpressionLogical.getComparisonType(type, nodes[i].dataType);
+        }
+
+        for (int i = 1; i < nodes.length; i++) {
+            Object value = nodes[i].getValue(session, dataType);
+
+            if (result != null && value != null) {
+                int compare = opType == OpTypes.GREATEST
+                              ? type.compare(
+                                  session,
+                                  result,
+                                  value,
+                                  OpTypes.GREATER)
+                              : -type.compare(
+                                  session,
+                                  result,
+                                  value,
+                                  OpTypes.SMALLER);
+
+                if (compare > 0) {
+                    continue;
+                }
+            }
+
+            result = value;
+        }
+
+        return result;
     }
 
     private static String getConcatString(Session session, Expression e) {
@@ -795,6 +903,54 @@ public class ExpressionOp extends Expression {
                 throw Error.error(ErrorCode.X_42567);
             }
         }
+    }
+
+    /**
+     * Returns the value of a CASE. The same operand can be compared by several
+     * conditions, and it can be the result, for example of COALESCE. It is
+     * evaluated only once.
+     *
+     * @param operand the operand that is already evaluated, or null
+     * @param operandValue the value of the operand
+     */
+    private Object getCaseValue(
+            Session session,
+            Expression operand,
+            Object operandValue) {
+
+        Expression compared = ExpressionLogical.getCaseOperand(nodes[LEFT]);
+
+        if (compared != null && compared != operand) {
+            operand      = compared;
+            operandValue = operand.getValue(session);
+        }
+
+        Boolean condition = compared == null
+                            ? (Boolean) nodes[LEFT].getValue(session)
+                            : ExpressionLogical.getCaseCondition(
+                                session,
+                                nodes[LEFT],
+                                operand,
+                                operandValue);
+        Expression result = nodes[RIGHT].nodes[Boolean.TRUE.equals(condition)
+                                               ? LEFT
+                                               : RIGHT];
+        Object     value;
+
+        if (result == operand) {
+            value = operandValue;
+        } else if (result.opType == OpTypes.CASEWHEN) {
+            value = ((ExpressionOp) result).getCaseValue(
+                session,
+                operand,
+                operandValue);
+        } else {
+            return result.getValue(session, dataType);
+        }
+
+        return value == null || result.dataType == dataType
+               ? value
+               : dataType.convertToType(session, value, result.dataType);
     }
 
     public Object getValue(Session session) {
@@ -1072,17 +1228,12 @@ public class ExpressionOp extends Expression {
                 return value;
             }
 
-            case OpTypes.CASEWHEN : {
-                Boolean result = (Boolean) nodes[LEFT].getValue(session);
+            case OpTypes.GREATEST :
+            case OpTypes.LEAST :
+                return getGreatest(session);
 
-                if (Boolean.TRUE.equals(result)) {
-                    return nodes[RIGHT].nodes[LEFT].getValue(session, dataType);
-                } else {
-                    return nodes[RIGHT].nodes[RIGHT].getValue(
-                        session,
-                        dataType);
-                }
-            }
+            case OpTypes.CASEWHEN :
+                return getCaseValue(session, null, null);
 
             case OpTypes.CONCAT_WS : {
                 String sep = getConcatString(session, nodes[LEFT]);

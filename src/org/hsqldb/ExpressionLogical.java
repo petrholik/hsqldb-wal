@@ -1489,7 +1489,9 @@ public class ExpressionLogical extends Expression {
             }
 
             case OpTypes.NOT_DISTINCT :
-                return testNotDistinctCondition(session);
+                return testNotDistinctCondition(
+                    session,
+                    nodes[LEFT].getRowValue(session));
 
             case OpTypes.UNIQUE : {
                 nodes[LEFT].materialise(session);
@@ -1565,29 +1567,9 @@ public class ExpressionLogical extends Expression {
                     return testAllAnyCondition(session);
                 }
 
-                Object o1 = nodes[LEFT].getValue(session);
-                Object o2 = nodes[RIGHT].getValue(session);
-
-                if (nodes[LEFT].dataType != null
-                        && nodes[LEFT].dataType.isArrayType()) {
-                    return compareValues(session, o1, o2);
-                }
-
-                if (o1 instanceof Object[]) {
-                    if (o2 != null && !(o2 instanceof Object[])) {
-                        throw Error.runtimeError(
-                            ErrorCode.U_S0500,
-                            "ExpressionLogical");
-                    }
-
-                    return compareValues(session, (Object[]) o1, (Object[]) o2);
-                } else {
-                    if (o2 instanceof Object[]) {
-                        o2 = ((Object[]) o2)[0];
-                    }
-
-                    return compareValues(session, o1, o2);
-                }
+                return compareRightValue(
+                    session,
+                    nodes[LEFT].getValue(session));
             }
 
             default :
@@ -1595,6 +1577,167 @@ public class ExpressionLogical extends Expression {
                     ErrorCode.U_S0500,
                     "ExpressionLogical");
         }
+    }
+
+    /**
+     * Evaluates the right side and compares the value of the left side with
+     * it.
+     */
+    private Boolean compareRightValue(Session session, Object o1) {
+
+        Object o2 = nodes[RIGHT].getValue(session);
+
+        if (nodes[LEFT].dataType != null
+                && nodes[LEFT].dataType.isArrayType()) {
+            return compareValues(session, o1, o2);
+        }
+
+        if (o1 instanceof Object[]) {
+            if (o2 != null && !(o2 instanceof Object[])) {
+                throw Error.runtimeError(
+                    ErrorCode.U_S0500,
+                    "ExpressionLogical");
+            }
+
+            return compareValues(session, (Object[]) o1, (Object[]) o2);
+        } else {
+            if (o2 instanceof Object[]) {
+                o2 = ((Object[]) o2)[0];
+            }
+
+            return compareValues(session, o1, o2);
+        }
+    }
+
+    /**
+     * Returns the single value that is compared first by a condition of a
+     * CASE, or null if there is none or it can be read again at no cost.
+     */
+    static Expression getCaseOperand(Expression condition) {
+
+        Expression operand;
+
+        switch (condition.opType) {
+
+            case OpTypes.OR :
+                return getCaseOperand(condition.nodes[LEFT]);
+
+            case OpTypes.IS_NULL :
+                operand = condition.nodes[LEFT];
+                break;
+
+            case OpTypes.EQUAL :
+                if (condition.exprSubType == OpTypes.ANY_QUANTIFIED
+                        || condition.exprSubType == OpTypes.ALL_QUANTIFIED) {
+                    return null;
+                }
+
+                operand = condition.nodes[LEFT];
+                break;
+
+            case OpTypes.NOT_DISTINCT :
+                operand = getSingleValue(condition.nodes[LEFT]);
+                break;
+
+            default :
+                return null;
+        }
+
+        switch (operand.opType) {
+
+            case OpTypes.VALUE :
+            case OpTypes.COLUMN :
+            case OpTypes.VARIABLE :
+            case OpTypes.PARAMETER :
+            case OpTypes.DYNAMIC_PARAM :
+            case OpTypes.ROW :
+            case OpTypes.TABLE :
+            case OpTypes.TABLE_SUBQUERY :
+                return null;
+
+            case OpTypes.ROW_SUBQUERY :
+                return operand.getDegree() == 1
+                       ? operand
+                       : null;
+
+            default :
+                return operand;
+        }
+    }
+
+    private static Expression getSingleValue(Expression e) {
+        return e.opType == OpTypes.ROW && e.nodes.length == 1
+               ? e.nodes[0]
+               : e;
+    }
+
+    /**
+     * Evaluates a condition of a CASE with the value of the operand returned
+     * by getCaseOperand().
+     */
+    static Boolean getCaseCondition(
+            Session session,
+            Expression condition,
+            Expression operand,
+            Object value) {
+
+        switch (condition.opType) {
+
+            case OpTypes.OR : {
+                Boolean r1 = getCaseCondition(
+                    session,
+                    condition.nodes[LEFT],
+                    operand,
+                    value);
+
+                if (Boolean.TRUE.equals(r1)) {
+                    return Boolean.TRUE;
+                }
+
+                Boolean r2 = getCaseCondition(
+                    session,
+                    condition.nodes[RIGHT],
+                    operand,
+                    value);
+
+                return r1 == null && !Boolean.TRUE.equals(r2)
+                       ? null
+                       : r2;
+            }
+
+            case OpTypes.IS_NULL :
+                if (condition.nodes[LEFT] == operand) {
+                    return Boolean.valueOf(value == null);
+                }
+
+                break;
+
+            case OpTypes.EQUAL :
+                if (condition.nodes[LEFT] == operand
+                        && getCaseOperand(condition) == operand) {
+                    return ((ExpressionLogical) condition).compareRightValue(
+                        session,
+                        value);
+                }
+
+                break;
+
+            case OpTypes.NOT_DISTINCT :
+                if (getSingleValue(condition.nodes[LEFT]) == operand
+                        && condition.nodes[LEFT] != operand) {
+                    ExpressionLogical e = (ExpressionLogical) condition;
+
+                    return e.testNotDistinctCondition(
+                        session,
+                        new Object[]{ value });
+                }
+
+                break;
+
+            default :
+        }
+
+        return (Boolean) condition.getValue(session);
     }
 
     /**
@@ -1662,7 +1805,7 @@ public class ExpressionLogical extends Expression {
      * is BINARY, the shorter one is extended with zeros. Strings with different
      * collations are compared in the same way in any order.
      */
-    private static Type getComparisonType(Type left, Type right) {
+    static Type getComparisonType(Type left, Type right) {
         return hasOtherComparison(left, right)
                ? right
                : left;
@@ -2032,9 +2175,10 @@ public class ExpressionLogical extends Expression {
         throw Error.runtimeError(ErrorCode.U_S0500, "ExpressionLogical");
     }
 
-    private Boolean testNotDistinctCondition(Session session) {
+    private Boolean testNotDistinctCondition(
+            Session session,
+            Object[] leftData) {
 
-        Object[] leftData  = nodes[LEFT].getRowValue(session);
         Object[] rightData = nodes[RIGHT].getRowValue(session);
 
         if (leftData == null || rightData == null) {

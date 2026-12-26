@@ -3178,7 +3178,7 @@ public class ParserDQL extends ParserBase {
                 return e;
 
             case Tokens.LEAST : {
-                e = readLeastExpressionOrNull();
+                e = readGreatestExpressionOrNull(OpTypes.LEAST);
 
                 if (e != null) {
                     return e;
@@ -3188,7 +3188,7 @@ public class ParserDQL extends ParserBase {
             }
 
             case Tokens.GREATEST : {
-                e = readGreatestExpressionOrNull();
+                e = readGreatestExpressionOrNull(OpTypes.GREATEST);
 
                 if (e != null) {
                     return e;
@@ -7090,38 +7090,13 @@ public class ParserDQL extends ParserBase {
         return new ExpressionOp(OpTypes.CONCAT_WS, expressions);
     }
 
-    private Expression readLeastExpressionOrNull() {
+    /**
+     * Reads a GREATEST or LEAST expression
+     */
+    private Expression readGreatestExpressionOrNull(int opType) {
 
-        int position = getPosition();
-
-        read();
-
-        if (!readIfThis(Tokens.OPENBRACKET)) {
-            rewind(position);
-
-            return null;
-        }
-
-        Expression casewhen = null;
-
-        do {
-            casewhen = readValue(casewhen, OpTypes.SMALLER);
-
-            if (token.tokenType == Tokens.COMMA) {
-                readThis(Tokens.COMMA);
-            } else {
-                break;
-            }
-        } while (true);
-
-        readThis(Tokens.CLOSEBRACKET);
-
-        return casewhen;
-    }
-
-    private Expression readGreatestExpressionOrNull() {
-
-        int position = getPosition();
+        HsqlArrayList<Expression> array    = new HsqlArrayList<>();
+        int                       position = getPosition();
 
         read();
 
@@ -7131,35 +7106,21 @@ public class ParserDQL extends ParserBase {
             return null;
         }
 
-        Expression casewhen = null;
-
         do {
-            casewhen = readValue(casewhen, OpTypes.GREATER);
-
-            if (token.tokenType == Tokens.COMMA) {
-                readThis(Tokens.COMMA);
-            } else {
-                break;
-            }
-        } while (true);
+            array.add(XreadValueExpression());
+        } while (readIfThis(Tokens.COMMA));
 
         readThis(Tokens.CLOSEBRACKET);
 
-        return casewhen;
-    }
-
-    private Expression readValue(Expression e, int opType) {
-
-        Expression r = XreadValueExpression();
-
-        if (e == null) {
-            return r;
+        if (array.size() == 1) {
+            return array.get(0);
         }
 
-        Expression l = new ExpressionLogical(opType, e, r);
-        Expression a = new ExpressionOp(OpTypes.ALTERNATIVE, e, r);
+        Expression[] expressions = new Expression[array.size()];
 
-        return new ExpressionOp(OpTypes.CASEWHEN, l, a);
+        array.toArray(expressions);
+
+        return new ExpressionOp(opType, expressions);
     }
 
     /**

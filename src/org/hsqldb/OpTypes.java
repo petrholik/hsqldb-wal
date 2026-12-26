@@ -144,7 +144,9 @@ public interface OpTypes {
         GROUPING                   = 105,    // grouping function
         STDDEV                     = 106,
         VARIANCE                   = 107,
-        ANY_VALUE                  = 108;
+        ANY_VALUE                  = 108,
+        GREATEST                   = 109,
+        LEAST                      = 110;
     //J-
     int[] aggOpTypes = new int[] {
 

@@ -3168,8 +3168,9 @@ VALUES FROM_TZ(TIMESTAMP'2022-03-28 11:00:00','-5:00')
     arguments with each other and returns the greatest argument. Arguments can
     be of any type, so long as they are comparable. The return type is the
     combined type of the arguments. For example comparing an integer value
-    with a double value will return the greatest value as a DOUBLE.
-    (SQL:2023)</para>
+    with a double value will return the greatest value as a DOUBLE. A null
+    argument and the arguments before it are left out, but the result is null
+    when the last argument is null. (SQL:2023)</para>
 
     <indexterm significance="preferred" type="sql">
       <primary>IFNULL function</primary>
@@ -3206,8 +3207,9 @@ VALUES FROM_TZ(TIMESTAMP'2022-03-28 11:00:00','-5:00')
     arguments with each other and returns the smallest argument. Arguments can
     be of any type, so long as they are comparable. The return type is the
     combined type of the arguments. For example comparing an integer value
-    with a double value will return the smallest value as a DOUBLE.
-    (SQL:2023)</para>
+    with a double value will return the smallest value as a DOUBLE. A null
+    argument and the arguments before it are left out, but the result is null
+    when the last argument is null. (SQL:2023)</para>
 
     <indexterm significance="preferred" type="sql">
       <primary>LOAD_FILE function</primary>
