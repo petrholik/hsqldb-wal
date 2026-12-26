@@ -1859,6 +1859,10 @@ public class ParserDML extends ParserDQL {
         ExpressionColumn.checkColumnsResolved(unresolved);
         expression.resolveTypes(session, null);
 
+        if (expression.getDegree() > 1) {
+            throw Error.error(ErrorCode.X_42564);
+        }
+
         StatementDMQL cs = new StatementProcedure(
             session,
             expression,
@@ -1935,6 +1939,10 @@ public class ParserDML extends ParserDQL {
 
         for (int i = 0; i < arguments.length; i++) {
             arguments[i].resolveTypes(session, null);
+
+            if (arguments[i].getDegree() > 1) {
+                throw Error.error(ErrorCode.X_42564);
+            }
 
             if (!routine.getParameter(i)
                         .getDataType()

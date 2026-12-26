@@ -1108,11 +1108,63 @@ public class Expression implements Cloneable {
 
                 nodeDataTypes = table.getColumnTypes();
                 dataType      = nodeDataTypes[0];
+
+                if (opType == OpTypes.ROW_SUBQUERY
+                        && nodeDataTypes.length > 1) {
+                    if (parent == null) {
+                        dataType = new RowType(nodeDataTypes);
+                    } else if (!parent.acceptsRow()) {
+                        throw Error.error(ErrorCode.X_42564);
+                    }
+                }
+
                 break;
             }
 
             default :
                 throw Error.runtimeError(ErrorCode.U_S0500, "Expression");
+        }
+    }
+
+    /**
+     * Returns true if an operand can be a row with several columns. Everything
+     * else needs a subquery with one column.
+     */
+    private boolean acceptsRow() {
+
+        switch (opType) {
+
+            case OpTypes.EQUAL :
+            case OpTypes.GREATER_EQUAL :
+            case OpTypes.GREATER_EQUAL_PRE :
+            case OpTypes.GREATER :
+            case OpTypes.SMALLER :
+            case OpTypes.SMALLER_EQUAL :
+            case OpTypes.NOT_EQUAL :
+            case OpTypes.IS_NULL :
+            case OpTypes.IS_NOT_NULL :
+            case OpTypes.NOT_DISTINCT :
+            case OpTypes.IN :
+            case OpTypes.EXISTS :
+            case OpTypes.UNIQUE :
+            case OpTypes.OVERLAPS :
+            case OpTypes.RANGE_CONTAINS :
+            case OpTypes.RANGE_EQUALS :
+            case OpTypes.RANGE_OVERLAPS :
+            case OpTypes.RANGE_PRECEDES :
+            case OpTypes.RANGE_SUCCEEDS :
+            case OpTypes.RANGE_IMMEDIATELY_PRECEDES :
+            case OpTypes.RANGE_IMMEDIATELY_SUCCEEDS :
+            case OpTypes.MATCH_SIMPLE :
+            case OpTypes.MATCH_PARTIAL :
+            case OpTypes.MATCH_FULL :
+            case OpTypes.MATCH_UNIQUE_SIMPLE :
+            case OpTypes.MATCH_UNIQUE_PARTIAL :
+            case OpTypes.MATCH_UNIQUE_FULL :
+                return true;
+
+            default :
+                return false;
         }
     }
 
