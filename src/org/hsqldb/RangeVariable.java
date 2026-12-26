@@ -1620,16 +1620,8 @@ public class RangeVariable {
                     break;
                 }
 
-                if (periodCondition != null) {
-                    if (!periodCondition.testCondition(session)) {
-                        continue;
-                    }
-                }
-
-                if (filterCondition != null) {
-                    if (!filterCondition.testCondition(session)) {
-                        continue;
-                    }
+                if (!isAccessible()) {
+                    continue;
                 }
 
                 if (conditions[condIndex].terminalCondition != null) {
@@ -1692,6 +1684,17 @@ public class RangeVariable {
             }
 
             return result;
+        }
+
+        /**
+         * Returns true if the row is in the period of the query and in the
+         * part of the table that is granted to the user.
+         */
+        boolean isAccessible() {
+            return (periodCondition == null
+                    || periodCondition.testCondition(session))
+                   && (filterCondition == null
+                       || filterCondition.testCondition(session));
         }
 
         private void addFoundRow() {
@@ -1775,6 +1778,10 @@ public class RangeVariable {
                 if (it.next()) {}
                 else {
                     break;
+                }
+
+                if (!isAccessible()) {
+                    continue;
                 }
 
                 if (conditions[condIndex].indexEndCondition != null

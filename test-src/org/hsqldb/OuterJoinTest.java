@@ -176,6 +176,101 @@ public class OuterJoinTest extends TestCase {
         testRandom(7, 500, "(SELECT * FROM # WHERE id <> o.k OFFSET 0 ROWS)");
     }
 
+    /** the user has rights to some rows only */
+    public void testRowFilter() throws Exception {
+
+        createTables(new Random(1));
+        st.execute("DELETE FROM t0");
+        st.execute("DELETE FROM t1");
+        st.execute("DELETE FROM t2");
+        st.execute("INSERT INTO t0 VALUES (1, 1, 1), (2, 2, 2), (3, 3, 3)");
+        st.execute("INSERT INTO t1 VALUES (1, 1, 1), (2, 5, 2), (4, 4, 4),"
+                   + " (5, 5, 5), (6, 6, 6)");
+        st.execute("INSERT INTO t2 SELECT * FROM t1");
+        st.execute("CREATE ROLE reader");
+        st.execute("GRANT SELECT ON t0 TO reader");
+        st.execute("GRANT SELECT ON t1 FILTER (WHERE id < 5) TO reader");
+        st.execute("GRANT SELECT ON t2 FILTER (WHERE id < 3 OR id = 6)"
+                   + " TO reader");
+        st.execute("CREATE USER u PASSWORD 'u'");
+        st.execute("GRANT reader TO u");
+
+        String[][] queries = {
+            { "SELECT id FROM t1", "[[1], [2], [4]]" },
+            { "SELECT a.id, b.id FROM t0 a RIGHT JOIN t1 b ON a.id = b.id",
+              "[[1, 1], [2, 2], [null, 4]]" },
+            { "SELECT a.id, b.id FROM t0 a FULL JOIN t1 b ON a.id = b.id",
+              "[[1, 1], [2, 2], [3, null], [null, 4]]" },
+            { "SELECT a.id, b.id FROM t0 a RIGHT JOIN t1 b ON FALSE",
+              "[[null, 1], [null, 2], [null, 4]]" },
+            { "SELECT a.id, b.id FROM t0 a RIGHT JOIN t1 b ON a.id = b.id"
+              + " WHERE b.id = 4 OR b.id = 5", "[[null, 4]]" },
+            { "SELECT a.id, b.id FROM t0 a RIGHT JOIN t1 b ON a.id = b.id"
+              + " WHERE b.id >= 2", "[[2, 2], [null, 4]]" },
+            { "SELECT a.id, b.id FROM t1 a LEFT JOIN t0 b ON a.id = b.id",
+              "[[1, 1], [2, 2], [4, null]]" },
+            { "SELECT a.id, b.id FROM t2 a FULL JOIN t1 b ON a.id = b.id",
+              "[[1, 1], [2, 2], [6, null], [null, 4]]" },
+            { "SELECT a.id, b.id, c.id FROM t2 a FULL JOIN t1 b ON a.id = b.id"
+              + " RIGHT JOIN t2 c ON b.id = c.id",
+              "[[1, 1, 1], [2, 2, 2], [null, null, 6]]" },
+            { "SELECT COUNT(*) FROM t0 a RIGHT JOIN (SELECT * FROM t1) b"
+              + " ON a.id = b.id", "[[3]]" },
+            { "SELECT (SELECT MAX(b.id) FROM t0 a RIGHT JOIN t1 b ON a.id = b.id"
+              + " AND a.id = c.id) FROM t0 c", "[[4], [4], [4]]" }
+        };
+
+        try (Connection user = DriverManager.getConnection(url, "U", "u");
+                Statement s = user.createStatement()) {
+            for (String[] query : queries) {
+                assertEquals(query[0], query[1],
+                             query(s, query[0]).toString());
+            }
+        }
+
+        // the owner reads all rows
+        check("[[1, 1], [2, 2], [null, 4], [null, 5], [null, 6]]",
+              queries[1][0]);
+    }
+
+    /** the old rows of a table are read only when the query asks for them */
+    public void testSystemVersions() throws Exception {
+
+        st.execute("CREATE TABLE a(id INT PRIMARY KEY)");
+        st.execute("INSERT INTO a VALUES (1), (2)");
+        st.execute("CREATE TABLE b(id INT PRIMARY KEY, x INT,"
+                   + " s TIMESTAMP GENERATED ALWAYS AS ROW START,"
+                   + " e TIMESTAMP GENERATED ALWAYS AS ROW END,"
+                   + " PERIOD FOR SYSTEM_TIME(s, e)) WITH SYSTEM VERSIONING");
+        st.execute("INSERT INTO b(id, x) VALUES (1, 1), (7, 7), (8, 8)");
+
+        String begin = query(st, "SELECT CAST(CURRENT_TIMESTAMP AS VARCHAR(40))"
+                             + " FROM (VALUES (0))").get(0);
+
+        begin = begin.substring(1, begin.length() - 1);
+
+        Thread.sleep(20);
+        st.execute("DELETE FROM b WHERE id = 7");
+        st.execute("UPDATE b SET x = 9 WHERE id = 8");
+
+        String join = "SELECT a.id, b.id, b.x FROM a RIGHT JOIN b # b"
+                      + " ON a.id = b.id";
+        String full = join.replace("RIGHT", "FULL");
+
+        check("[[1, 1, 1], [null, 8, 9]]", join.replace("# b", ""));
+        check("[[1, 1, 1], [2, null, null], [null, 8, 9]]",
+              full.replace("# b", ""));
+        check("[[1, 1, 1], [2, null, null], [null, 7, 7], [null, 8, 8]]",
+              full.replace("#", "FOR SYSTEM_TIME AS OF TIMESTAMP '" + begin
+                           + "'"));
+        check("[[1, 1, 1], [null, 7, 7], [null, 8, 8], [null, 8, 9]]",
+              join.replace("#", "FOR SYSTEM_TIME FROM TIMESTAMP '" + begin
+                           + "' TO CURRENT_TIMESTAMP + 1 HOUR"));
+        check("[[null, 8, 9]]", join.replace("# b", "") + " WHERE b.id > 5");
+        check("[[1, 1, 1], [null, 8, 9]]",
+              "SELECT a.id, b.id, b.x FROM b LEFT JOIN a ON a.id = b.id");
+    }
+
     /** a condition, with its value for the rows of the tables */
     private interface Condition {
         Boolean test(Integer[][] rows);
