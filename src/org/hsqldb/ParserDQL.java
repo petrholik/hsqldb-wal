@@ -8079,7 +8079,6 @@ public class ParserDQL extends ParserBase {
         final Session        session;
         final ParserBase     parser;
         final CompileContext baseContext;
-        final int            basePosition;
         boolean              isViewTable;
 
         //
@@ -8097,8 +8096,13 @@ public class ParserDQL extends ParserBase {
             new HsqlArrayList<>(
                 16,
                 true);
-        private final OrderedIntKeyHashMap<RangeVariable> rangeVariables =
-            new OrderedIntKeyHashMap<>();
+
+        // all range variables registered here or in a context based on this one,
+        // with the position of the parser of this context for each
+        private final HsqlArrayList<RangeVariable> rangeVariables =
+            new HsqlArrayList<>();
+        private final HsqlArrayList<Integer> rangePositions =
+            new HsqlArrayList<>();
         private final HsqlArrayList<SchemaObject> usedTypes =
             new HsqlArrayList<>(
                 16,
@@ -8130,11 +8134,9 @@ public class ParserDQL extends ParserBase {
 
             if (baseContext == null) {
                 initialRangeVarIndex = rangeVarIndex = 1;
-                basePosition         = 0;
             } else {
                 initialRangeVarIndex = rangeVarIndex =
                     baseContext.getRangeVarCount();
-                basePosition  = baseContext.parser.getPosition();
                 subqueryDepth = baseContext.getDepth();
             }
         }
@@ -8145,6 +8147,7 @@ public class ParserDQL extends ParserBase {
             subqueryDepth = 0;
 
             rangeVariables.clear();
+            rangePositions.clear();
             parameters.clear();
             usedSequences.clear();
             usedRoutines.clear();
@@ -8191,44 +8194,48 @@ public class ParserDQL extends ParserBase {
         }
 
         public void rewind(int position) {
-
-            if (baseContext != null) {
-                baseContext.rewind(basePosition + position);
-
-                return;
-            }
-
             rewindRangeVariables(position);
             rewindParameters(position);
         }
 
         private void rewindRangeVariables(int position) {
 
-            for (int i = rangeVariables.size() - 1; i >= 0; i--) {
-                int rangePos = rangeVariables.getKeyAt(i, -1);
+            int size = rangeVariables.size();
 
-                if (rangePos > position) {
-                    rangeVariables.removeEntry(i);
+            while (size > 0
+                    && rangePositions.get(size - 1).intValue() > position) {
+                size--;
+            }
+
+            if (size < rangeVariables.size()) {
+                removeRangeVariables(rangeVariables.get(size));
+            }
+        }
+
+        /**
+         * Removes the given range variable and those registered after it, here
+         * and in the base contexts, and uses their indexes again.
+         */
+        private void removeRangeVariables(RangeVariable first) {
+
+            for (int i = rangeVariables.size() - 1; i >= 0; i--) {
+                RangeVariable range = rangeVariables.remove(i);
+
+                rangePositions.remove(i);
+
+                if (range == first) {
+                    break;
                 }
             }
 
-            if (rangeVariables.size() > 0) {
-                RangeVariable range = (RangeVariable) rangeVariables.getValueAt(
-                    rangeVariables.size() - 1);
-
-                rangeVarIndex = range.rangePosition + 1;
+            if (baseContext == null) {
+                rangeVarIndex = first.rangePosition;
             } else {
-                rangeVarIndex = initialRangeVarIndex;
+                baseContext.removeRangeVariables(first);
             }
         }
 
         private void rewindParameters(int position) {
-
-            if (baseContext != null) {
-                baseContext.rewindParameters(basePosition + position);
-
-                return;
-            }
 
             Iterator<Integer> it = parameters.keySet().iterator();
 
@@ -8247,31 +8254,27 @@ public class ParserDQL extends ParserBase {
 
         public void registerRangeVariable(RangeVariable range) {
 
-            int nextRangePosition = basePosition;
-
-            if (parser != null) {
-                nextRangePosition += parser.getPosition();
-            }
-
             if (isViewTable) {
                 range.isViewSubquery = true;
             }
 
-            registerRangeVariable(range, nextRangePosition);
+            addRangeVariable(range);
         }
 
-        private void registerRangeVariable(RangeVariable range, int position) {
+        private void addRangeVariable(RangeVariable range) {
 
-            if (baseContext != null) {
-                baseContext.registerRangeVariable(range, position);
-
-                return;
+            if (baseContext == null) {
+                range.rangePosition = getNextRangeVarIndex();
+                range.level         = subqueryDepth;
+            } else {
+                baseContext.addRangeVariable(range);
             }
 
-            range.rangePosition = getNextRangeVarIndex();
-            range.level         = subqueryDepth;
-
-            rangeVariables.put(position, range);
+            rangeVariables.add(range);
+            rangePositions.add(
+                Integer.valueOf(parser == null
+                                ? 0
+                                : parser.getPosition()));
         }
 
         public void setNextRangeVarIndex(int n) {
@@ -8321,8 +8324,7 @@ public class ParserDQL extends ParserBase {
             HsqlArrayList<RangeVariable> list = new HsqlArrayList<>();
 
             for (int i = 0; i < rangeVariables.size(); i++) {
-                RangeVariable range = (RangeVariable) rangeVariables.getValueAt(
-                    i);
+                RangeVariable range = rangeVariables.get(i);
 
                 if (range.rangeType != RangeVariable.PLACEHOLDER_RANGE) {
                     list.add(range);
@@ -8556,8 +8558,7 @@ public class ParserDQL extends ParserBase {
             }
 
             for (int i = 0; i < rangeVariables.size(); i++) {
-                RangeVariable range = (RangeVariable) rangeVariables.getValueAt(
-                    i);
+                RangeVariable range = rangeVariables.get(i);
 
                 if (range.isViewSubquery) {
                     continue;
