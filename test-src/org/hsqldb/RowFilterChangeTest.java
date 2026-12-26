@@ -60,7 +60,7 @@ public class RowFilterChangeTest extends TestCase {
         "id NOT IN (SELECT i + 1 FROM f)"
     };
 
-    // # is the table, A is the FILTER for the change
+    // # is the table, A is the FILTER for the change, S the one for SELECT
     private static final String[] statements = {
         "UPDATE # SET y = 2 /*WHERE A*/",
         "UPDATE # SET x = x + 1 /*WHERE A*/",
@@ -88,12 +88,12 @@ public class RowFilterChangeTest extends TestCase {
         "INSERT INTO #(id, x, y) VALUES (20, 1, 1), (21, 3, 3)",
         "INSERT INTO #(id, y) VALUES (20, 1)",
         "INSERT INTO #(id, x, y) SELECT i + 20, i, i FROM f WHERE i IN (1, 3)",
-        "MERGE INTO # q USING f ON q.id = f.i"
+        "MERGE INTO # q USING f ON q.id = f.i /*AND S*/"
         + " WHEN MATCHED /*AND A*/ THEN UPDATE SET y = 2",
-        "MERGE INTO # q USING f ON q.id = f.i AND q.id IN (1, 2, 3)"
+        "MERGE INTO # q USING f ON q.id = f.i AND q.id IN (1, 2, 3) /*AND S*/"
         + " WHEN MATCHED AND q.x < 9 /*AND A*/ THEN DELETE",
         "MERGE INTO # q USING (VALUES (1, 2), (20, 1)) s(n, m) ON q.id = s.n"
-        + " WHEN MATCHED /*AND A*/ THEN UPDATE SET x = s.m"
+        + " /*AND S*/ WHEN MATCHED /*AND A*/ THEN UPDATE SET x = s.m"
         + " WHEN NOT MATCHED THEN INSERT (id, x, y) VALUES (s.n, s.m, s.m)"
     };
 
@@ -156,7 +156,7 @@ public class RowFilterChangeTest extends TestCase {
                           : " FILTER (WHERE " + filter + ")") + " TO r");
 
             for (String statement : statements) {
-                String expected = expected(statement, filter, filter);
+                String expected = expected(statement, null, filter);
 
                 assertEquals(filter + ": " + statement, expected,
                              change(userConnection, user,
@@ -176,17 +176,113 @@ public class RowFilterChangeTest extends TestCase {
     }
 
     /**
-     * Returns the result of the owner, with the condition for the changed rows
-     * and the one for the new rows.
+     * The rows that are changed must be accessible with the SELECT right too.
+     * It limits also the new rows, unless the right of the change has a FILTER.
+     */
+    public void testSelectFilters() throws Exception {
+
+        for (String selectFilter : filters) {
+            if (selectFilter == null) {
+                continue;
+            }
+
+            for (String filter : filters) {
+                st.execute("GRANT SELECT ON t FILTER (WHERE " + selectFilter
+                           + ") TO r");
+                st.execute("GRANT INSERT, UPDATE, DELETE ON t"
+                           + (filter == null
+                              ? ""
+                              : " FILTER (WHERE " + filter + ")") + " TO r");
+
+                for (String statement : statements) {
+                    assertEquals(
+                        selectFilter + ", " + filter + ": " + statement,
+                        expected(statement, selectFilter, filter),
+                        change(userConnection, user,
+                               statement.replace("#", "t")));
+                }
+
+                st.execute("REVOKE ALL ON t FROM r RESTRICT");
+            }
+        }
+    }
+
+    /**
+     * The referential actions change the rows of the same table which the user
+     * cannot access, like those of another table.
+     */
+    public void testReferentialActions() throws Exception {
+
+        for (String table : new String[]{ "s", "c" }) {
+            for (String filter : new String[]{ "", " FILTER (WHERE x = 1)" }) {
+                st.execute("CREATE TABLE s(id INT PRIMARY KEY, x INT)");
+
+                if (table.equals("s")) {
+                    st.execute("ALTER TABLE s ADD COLUMN pid INT");
+                } else {
+                    st.execute("CREATE TABLE c(id INT PRIMARY KEY, x INT,"
+                               + " pid INT)");
+                }
+
+                st.execute("ALTER TABLE " + table + " ADD FOREIGN KEY (pid)"
+                           + " REFERENCES s(id) ON UPDATE CASCADE"
+                           + " ON DELETE SET NULL");
+                st.execute("INSERT INTO s(id, x) VALUES (1, 1), (2, 1), (3, 2)");
+                st.execute("INSERT INTO " + table + "(id, x, pid) VALUES"
+                           + " (4, 2, 1), (5, 2, 2)");
+                st.execute("GRANT SELECT ON s" + filter + " TO r");
+                st.execute("GRANT UPDATE, DELETE ON s FILTER (WHERE x = 1)"
+                           + " TO r");
+                connection.commit();
+                user.execute("UPDATE s SET id = 11 WHERE id = 1");
+                user.execute("DELETE FROM s WHERE id = 2");
+                assertEquals(0, user.executeUpdate(
+                    "UPDATE s SET id = 6 WHERE id = 3"));
+                assertEquals(0, user.executeUpdate("DELETE FROM s WHERE x = 2"));
+
+                try {
+                    user.execute("UPDATE s SET id = 12, x = 2");
+                    fail();
+                } catch (SQLException e) {
+                    assertEquals("44000", e.getSQLState());
+                }
+
+                userConnection.commit();
+
+                try (ResultSet rs = st.executeQuery(
+                        "SELECT id, pid FROM " + table
+                        + " WHERE id IN (4, 5) ORDER BY id")) {
+                    rs.next();
+                    assertEquals(11, rs.getInt(2));
+                    rs.next();
+                    assertNull(rs.getString(2));
+                }
+
+                st.execute("DROP TABLE IF EXISTS c");
+                st.execute("DROP TABLE s");
+                connection.commit();
+            }
+        }
+    }
+
+    /**
+     * Returns the result of the owner, with the conditions of the filters of
+     * the SELECT right and of the right to change the rows.
      */
     private String expected(
             String statement,
-            String filter,
-            String check)
+            String selectFilter,
+            String filter)
             throws SQLException {
 
         String sql = statement.replace("#", "t").replace("/*", "").replace(
-            "*/", "").replaceAll("\\bA\\b", condition(filter));
+            "*/", "").replaceAll(
+            "\\bA\\b", condition(selectFilter) + " AND "
+            + condition(filter)).replaceAll(
+            "\\bS\\b", condition(selectFilter));
+        String check = filter == null
+                       ? selectFilter
+                       : filter;
 
         connection.rollback();
 

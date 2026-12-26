@@ -427,28 +427,34 @@ public class StatementResultUpdate extends StatementDML {
 
         filterRange = targetTable.getDefaultRanges()[0];
 
+        Expression selectFilter = getSelectFilter(session);
+
         switch (actionType) {
 
             case ResultConstants.UPDATE_CURSOR : {
                 right = grantee.checkUpdate(targetTable, getColumnCheckList());
-                rowFilter = getFilter(
+                dataFilter = getFilter(
                     session,
                     right,
                     GrantConstants.UPDATE,
                     getColumnCheckList(),
                     filterRange);
-                dataFilter = rowFilter;
+                rowFilter = ExpressionLogical.andExpressions(
+                    selectFilter,
+                    dataFilter);
                 break;
             }
 
             case ResultConstants.DELETE_CURSOR : {
                 right = grantee.checkDelete(targetTable);
-                rowFilter = getFilter(
-                    session,
-                    right,
-                    GrantConstants.DELETE,
-                    null,
-                    filterRange);
+                rowFilter = ExpressionLogical.andExpressions(
+                    selectFilter,
+                    getFilter(
+                        session,
+                        right,
+                        GrantConstants.DELETE,
+                        null,
+                        filterRange));
                 break;
             }
 
@@ -463,6 +469,37 @@ public class StatementResultUpdate extends StatementDML {
                 break;
             }
         }
+
+        if (dataFilter == null) {
+            dataFilter = selectFilter;
+        }
+    }
+
+    /** the FILTER for the columns that were read, or null */
+    private Expression getSelectFilter(Session session) {
+
+        Grantee grantee = session.getGrantee();
+
+        if (!grantee.isAccessible(
+                targetTable.getName(),
+                GrantConstants.SELECT)) {
+            return null;
+        }
+
+        boolean[] columnCheck = targetTable.getNewColumnCheckList();
+
+        for (int i = 0; i < targetColumnMap.length; i++) {
+            if (targetColumnMap[i] != -1) {
+                columnCheck[targetColumnMap[i]] = true;
+            }
+        }
+
+        return getFilter(
+            session,
+            grantee.checkSelect(targetTable, columnCheck),
+            GrantConstants.SELECT,
+            columnCheck,
+            filterRange);
     }
 
     private boolean[] getColumnCheckList() {
@@ -505,26 +542,10 @@ public class StatementResultUpdate extends StatementDML {
         return filter.testCondition(session);
     }
 
-    void performIntegrityChecks(
-            Session session,
-            Table table,
-            Row oldRow,
-            Object[] newData,
-            int[] updatedColumns,
-            boolean isActionRow) {
+    void checkRowFilter(Session session, Object[] data, boolean isInsert) {
 
-        if (table == baseTable && newData != null) {
-            if (!isAccepted(session, dataFilter, newData)) {
-                throw Error.error(ErrorCode.X_44000);
-            }
+        if (!isAccepted(session, dataFilter, data)) {
+            throw Error.error(ErrorCode.X_44000);
         }
-
-        super.performIntegrityChecks(
-            session,
-            table,
-            oldRow,
-            newData,
-            updatedColumns,
-            isActionRow);
     }
 }

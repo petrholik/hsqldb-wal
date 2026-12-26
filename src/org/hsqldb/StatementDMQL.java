@@ -468,69 +468,6 @@ public abstract class StatementDMQL extends Statement {
                 range.usedColumns,
                 range);
         }
-
-        Right     right     = null;
-        int       action    = 0;
-        boolean[] checkList = null;
-
-        switch (type) {
-
-            case StatementTypes.CALL : {
-                break;
-            }
-
-            case StatementTypes.INSERT : {
-                right = session.getGrantee()
-                               .checkInsert(targetTable, insertCheckColumns);
-                action    = GrantConstants.INSERT;
-                checkList = insertCheckColumns;
-                break;
-            }
-
-            case StatementTypes.SELECT_CURSOR :
-                break;
-
-            case StatementTypes.DELETE_WHERE : {
-                right  = session.getGrantee().checkDelete(targetTable);
-                action = GrantConstants.DELETE;
-                break;
-            }
-
-            case StatementTypes.UPDATE_WHERE : {
-                right = session.getGrantee()
-                               .checkUpdate(targetTable, updateCheckColumns);
-                action    = GrantConstants.UPDATE;
-                checkList = updateCheckColumns;
-                break;
-            }
-
-            case StatementTypes.MERGE :
-
-                // checked for each part of the statement
-                break;
-        }
-
-        if (right != null) {
-            RangeVariable range  = getChangedRange();
-            Expression    filter = getFilter(
-                session,
-                right,
-                action,
-                checkList,
-                range);
-
-            if (filter != null) {
-                range.filterCondition = filter;
-            }
-        }
-    }
-
-    /**
-     * Returns the range of the rows that are changed. The ranges for the
-     * values of IN conditions are before it.
-     */
-    RangeVariable getChangedRange() {
-        return targetRangeVariables[targetRangeVariables.length - 1];
     }
 
     /**

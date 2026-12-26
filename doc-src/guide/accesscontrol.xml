@@ -545,6 +545,15 @@ GRANT SELECT FILTER (WHERE EXTRACT(HOUR FROM CURRENT_TIMESTAMP) BETWEEN 9 AND 17
       object is created again, a statement that needs these rights is refused
       because the object is not found.</para>
 
+      <para>If a user has both a SELECT right and an UPDATE or DELETE right
+      with different FILTER conditions, only the rows that satisfy both
+      conditions are updated or deleted. A new row, or a row after the update,
+      must satisfy the condition of the INSERT or UPDATE right. If this right
+      has no FILTER, the row must satisfy the condition of the SELECT right,
+      otherwise the statement fails. The rows that are changed by the
+      referential actions of a FOREIGN KEY constraint need not satisfy any
+      condition.</para>
+
       <para>With a MERGE statement, which may contain INSERT, UPDATE, and
       DELETE clauses, each clause needs the right of the statement that does
       the same and uses the filter of that right.</para>

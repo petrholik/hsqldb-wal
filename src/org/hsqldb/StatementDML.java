@@ -79,8 +79,8 @@ public class StatementDML extends StatementDMQL {
     Expression mergeDeleteCondition;
 
     // the FILTER of the rights to insert and update with MERGE
-    private Expression mergeInsertFilter;
-    private Expression mergeUpdateFilter;
+    private Expression insertFilter;
+    private Expression updateFilter;
 
     //
     boolean        isSimpleInsert;
@@ -262,44 +262,98 @@ public class StatementDML extends StatementDMQL {
 
         super.checkAccessRights(session);
 
-        if (type != StatementTypes.MERGE) {
+        if (session.isAdmin()) {
             return;
         }
 
-        Grantee       grantee = session.getGrantee();
-        RangeVariable range   = getChangedRange();
+        RangeVariable range        = getChangedRange();
+        Expression    selectFilter = range.filterCondition;
 
-        if (insertExpression != null) {
-            mergeInsertFilter = getFilter(
-                session,
-                grantee.checkInsert(targetTable, insertCheckColumns),
-                GrantConstants.INSERT,
-                insertCheckColumns,
-                range);
+        // the rows that are changed must be accessible with both rights
+        switch (type) {
+
+            case StatementTypes.INSERT :
+                insertFilter = getInsertFilter(session);
+                break;
+
+            case StatementTypes.UPDATE_WHERE :
+                updateFilter = getUpdateFilter(session);
+                range.filterCondition = ExpressionLogical.andExpressions(
+                    selectFilter,
+                    updateFilter);
+                break;
+
+            case StatementTypes.DELETE_WHERE :
+                range.filterCondition = ExpressionLogical.andExpressions(
+                    selectFilter,
+                    getDeleteFilter(session));
+                break;
+
+            case StatementTypes.MERGE :
+                if (insertExpression != null) {
+                    insertFilter = getInsertFilter(session);
+                }
+
+                if (updateExpressions.length != 0) {
+                    updateFilter = getUpdateFilter(session);
+                    mergeUpdateCondition = ExpressionLogical.andExpressions(
+                        mergeUpdateCondition,
+                        updateFilter);
+                }
+
+                if (mergeDeleteCondition != null) {
+                    mergeDeleteCondition = ExpressionLogical.andExpressions(
+                        mergeDeleteCondition,
+                        getDeleteFilter(session));
+                }
+
+                break;
+
+            default :
         }
 
-        if (updateExpressions.length != 0) {
-            mergeUpdateFilter = getFilter(
-                session,
-                grantee.checkUpdate(targetTable, updateCheckColumns),
-                GrantConstants.UPDATE,
-                updateCheckColumns,
-                range);
-            mergeUpdateCondition = ExpressionLogical.andExpressions(
-                mergeUpdateCondition,
-                mergeUpdateFilter);
+        if (insertFilter == null) {
+            insertFilter = selectFilter;
         }
 
-        if (mergeDeleteCondition != null) {
-            mergeDeleteCondition = ExpressionLogical.andExpressions(
-                mergeDeleteCondition,
-                getFilter(
-                    session,
-                    grantee.checkDelete(targetTable),
-                    GrantConstants.DELETE,
-                    null,
-                    range));
+        if (updateFilter == null) {
+            updateFilter = selectFilter;
         }
+    }
+
+    /**
+     * Returns the range of the rows that are changed. The ranges for the
+     * values of IN conditions are before it.
+     */
+    private RangeVariable getChangedRange() {
+        return targetRangeVariables[targetRangeVariables.length - 1];
+    }
+
+    private Expression getInsertFilter(Session session) {
+        return getFilter(
+            session,
+            session.getGrantee().checkInsert(targetTable, insertCheckColumns),
+            GrantConstants.INSERT,
+            insertCheckColumns,
+            getChangedRange());
+    }
+
+    private Expression getUpdateFilter(Session session) {
+        return getFilter(
+            session,
+            session.getGrantee().checkUpdate(targetTable, updateCheckColumns),
+            GrantConstants.UPDATE,
+            updateCheckColumns,
+            getChangedRange());
+    }
+
+    private Expression getDeleteFilter(Session session) {
+        return getFilter(
+            session,
+            session.getGrantee().checkDelete(targetTable),
+            GrantConstants.DELETE,
+            null,
+            getChangedRange());
     }
 
     Result getResult(Session session) {
@@ -1115,6 +1169,7 @@ public class StatementDML extends StatementDMQL {
         while (newData.next()) {
             Object[] data = newData.getCurrent();
 
+            checkRowFilter(session, data, true);
             performIntegrityChecks(
                 session,
                 baseTable,
@@ -1160,6 +1215,7 @@ public class StatementDML extends StatementDMQL {
         }
 
         baseTable.insertSingleRow(session, store, data, null);
+        checkRowFilter(session, data, true);
         performIntegrityChecks(session, baseTable, null, data, null, false);
 
         if (baseTable.triggerLists[Trigger.INSERT_AFTER_ROW].length > 0) {
@@ -1460,14 +1516,19 @@ public class StatementDML extends StatementDMQL {
         checkRemovedKeys(session, navigator);
 
         for (int i = 0; navigator.next(); i++) {
-            Row   row          = navigator.getCurrentRow();
-            Table currentTable = ((Table) row.getTable());
+            Row      row          = navigator.getCurrentRow();
+            Object[] data         = navigator.getCurrentChangedData();
+            Table    currentTable = ((Table) row.getTable());
+
+            if (i < mainRowCount && data != null) {
+                checkRowFilter(session, data, false);
+            }
 
             performIntegrityChecks(
                 session,
                 currentTable,
                 row,
-                navigator.getCurrentChangedData(),
+                data,
                 getChangedColumns(session, navigator),
                 i >= mainRowCount
                 || navigator.getCurrentChangedColumns() != mainColumns);
@@ -2078,18 +2139,6 @@ public class StatementDML extends StatementDMQL {
                            ? null
                            : oldRow.getData();
 
-        // the filter is for the rows of the target, not for those of the
-        // tables that reference it
-        if (table == baseTable) {
-            checkFilter(session, getChangedRange().filterCondition, newData);
-            checkFilter(
-                session,
-                oldData == null
-                ? mergeInsertFilter
-                : mergeUpdateFilter,
-                newData);
-        }
-
         for (int i = 0, size = table.checkConstraints.length; i < size; i++) {
             table.checkConstraints[i].checkInsert(
                 session,
@@ -2123,10 +2172,15 @@ public class StatementDML extends StatementDMQL {
         }
     }
 
-    private void checkFilter(
-            Session session,
-            Expression filter,
-            Object[] data) {
+    /**
+     * Checks that the user has the right to a new or updated row. This is not
+     * used for the rows that are changed by the referential actions.
+     */
+    void checkRowFilter(Session session, Object[] data, boolean isInsert) {
+
+        Expression filter = isInsert
+                            ? insertFilter
+                            : updateFilter;
 
         if (filter == null) {
             return;

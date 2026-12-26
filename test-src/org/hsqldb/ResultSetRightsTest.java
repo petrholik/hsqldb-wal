@@ -65,7 +65,8 @@ public class ResultSetRightsTest extends TestCase {
 
     // null is no right
     private static final String[] SELECTS = {
-        "SELECT", "SELECT FILTER (WHERE v < 25)"
+        "SELECT", "SELECT FILTER (WHERE v < 25)",
+        "SELECT FILTER (WHERE id IN (SELECT a FROM x) OR v = 20)"
     };
     private static final String[][] RIGHTS = {
         { null, "UPDATE", "UPDATE(v)", "UPDATE(w)", "UPDATE(v, w)",
@@ -93,11 +94,6 @@ public class ResultSetRightsTest extends TestCase {
             for (String select : SELECTS) {
                 for (int kind = 0; kind < RIGHTS.length; kind++) {
                     for (String right : RIGHTS[kind]) {
-                        if (select.contains("FILTER") && right != null
-                                && right.contains("FILTER")) {
-                            continue;
-                        }
-
                         checkRights(table, select, right, counts);
                     }
                 }
