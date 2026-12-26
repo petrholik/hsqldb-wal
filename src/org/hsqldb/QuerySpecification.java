@@ -751,14 +751,11 @@ public class QuerySpecification extends QueryExpression {
                 false);
         }
 
-        if (sortAndSlice.limitCondition != null) {
-            unresolvedExpressions =
-                sortAndSlice.limitCondition.resolveColumnReferences(
-                    session,
-                    this,
-                    rangeGroups,
-                    unresolvedExpressions);
-        }
+        unresolvedExpressions = sortAndSlice.resolveLimitReferences(
+            session,
+            this,
+            rangeGroups,
+            unresolvedExpressions);
 
         sortAndSlice.prepare(indexStartOrderBy);
     }
@@ -1177,6 +1174,12 @@ public class QuerySpecification extends QueryExpression {
             set = queryCondition.collectRangeVariables(rangeVars, set);
         }
 
+        if (sortAndSlice.hasLimit()) {
+            set = sortAndSlice.limitCondition.collectRangeVariables(
+                rangeVars,
+                set);
+        }
+
         for (int i = 0; i < rangeVariables.length; i++) {
             set = rangeVariables[i].collectRangeVariables(rangeVars, set);
         }
@@ -1193,6 +1196,10 @@ public class QuerySpecification extends QueryExpression {
 
         if (queryCondition != null) {
             set = queryCondition.collectRangeVariables(set);
+        }
+
+        if (sortAndSlice.hasLimit()) {
+            set = sortAndSlice.limitCondition.collectRangeVariables(set);
         }
 
         return set;
@@ -3391,6 +3398,13 @@ public class QuerySpecification extends QueryExpression {
                 stopAtTypeSet);
         }
 
+        if (sortAndSlice.hasLimit()) {
+            set = sortAndSlice.limitCondition.collectAllExpressions(
+                set,
+                typeSet,
+                stopAtTypeSet);
+        }
+
         for (int i = 0; i < rangeVariables.length; i++) {
             set = rangeVariables[i].collectAllExpressions(
                 set,
@@ -3409,6 +3423,10 @@ public class QuerySpecification extends QueryExpression {
 
         if (queryCondition != null) {
             queryCondition.collectObjectNames(set);
+        }
+
+        if (sortAndSlice.hasLimit()) {
+            sortAndSlice.limitCondition.collectObjectNames(set);
         }
 
         for (int i = 0, len = rangeVariables.length; i < len; i++) {
@@ -3437,6 +3455,13 @@ public class QuerySpecification extends QueryExpression {
                 list);
         }
 
+        if (sortAndSlice.hasLimit()) {
+            sortAndSlice.limitCondition.replaceColumnReferences(
+                session,
+                range,
+                list);
+        }
+
         for (int i = 0, len = rangeVariables.length; i < len; i++) {
             rangeVariables[i].replaceColumnReferences(session, range, list);
         }
@@ -3452,6 +3477,12 @@ public class QuerySpecification extends QueryExpression {
 
         if (queryCondition != null) {
             queryCondition.replaceRangeVariables(ranges, newRanges);
+        }
+
+        if (sortAndSlice.hasLimit()) {
+            sortAndSlice.limitCondition.replaceRangeVariables(
+                ranges,
+                newRanges);
         }
 
         for (int i = 0, len = rangeVariables.length; i < len; i++) {
@@ -3472,6 +3503,12 @@ public class QuerySpecification extends QueryExpression {
 
         if (queryCondition != null) {
             queryCondition = queryCondition.replaceExpressions(
+                expressions,
+                resultRangePosition);
+        }
+
+        if (sortAndSlice.hasLimit()) {
+            sortAndSlice.limitCondition.replaceExpressions(
                 expressions,
                 resultRangePosition);
         }

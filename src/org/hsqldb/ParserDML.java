@@ -724,7 +724,7 @@ public class ParserDML extends ParserDQL {
         SortAndSlice sortAndSlice = null;
 
         if (token.tokenType == Tokens.LIMIT) {
-            sortAndSlice = XreadOrderByExpression();
+            sortAndSlice = readLimit(rangeGroups);
         }
 
         Table baseTable = table.isTriggerDeletable()
@@ -784,6 +784,24 @@ public class ParserDML extends ParserDQL {
             sortAndSlice);
 
         return cs;
+    }
+
+    /**
+     * Reads the LIMIT of a DELETE or UPDATE statement.
+     */
+    private SortAndSlice readLimit(RangeGroup[] rangeGroups) {
+
+        SortAndSlice sortAndSlice = XreadOrderByExpression();
+
+        ExpressionColumn.checkColumnsResolved(
+            sortAndSlice.resolveLimitReferences(
+                session,
+                RangeGroup.emptyGroup,
+                rangeGroups,
+                null));
+        sortAndSlice.limitCondition.resolveTypes(session, null);
+
+        return sortAndSlice;
     }
 
     /**
@@ -852,7 +870,7 @@ public class ParserDML extends ParserDQL {
         SortAndSlice sortAndSlice = null;
 
         if (token.tokenType == Tokens.LIMIT) {
-            sortAndSlice = XreadOrderByExpression();
+            sortAndSlice = readLimit(rangeGroups);
         }
 
         resolveUpdateExpressions(

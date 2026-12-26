@@ -1925,6 +1925,17 @@ public class ParserDQL extends ParserBase {
                : sortAndSlice;
     }
 
+    /**
+     * Returns true for a name after a word that is LIMIT or an alias. A name
+     * cannot follow an alias.
+     */
+    private boolean isLimitVariable() {
+        return isNonReservedIdentifier()
+               && token.tokenType != Tokens.LIMIT
+               && token.tokenType != Tokens.MINUS_EXCEPT
+               && !isJSONClause();
+    }
+
     private SortAndSlice XreadTopOrLimit() {
 
         Expression e1 = null;
@@ -2007,7 +2018,7 @@ public class ParserDQL extends ParserBase {
         if (token.tokenType == Tokens.OFFSET) {
             read();
 
-            e1 = XreadSimpleValueSpecificationOrNull();
+            e1 = XreadLimitValueOrNull();
 
             if (e1 == null) {
                 throw Error.error(ErrorCode.X_42563, ErrorCode.M_INVALID_LIMIT);
@@ -2022,7 +2033,7 @@ public class ParserDQL extends ParserBase {
         if (token.tokenType == Tokens.LIMIT) {
             read();
 
-            e2 = XreadSimpleValueSpecificationOrNull();
+            e2 = XreadLimitValueOrNull();
 
             if (e2 == null) {
                 throw Error.error(ErrorCode.X_42563, ErrorCode.M_INVALID_LIMIT);
@@ -2033,11 +2044,11 @@ public class ParserDQL extends ParserBase {
                     read();
 
                     e1 = e2;
-                    e2 = XreadSimpleValueSpecificationOrNull();
+                    e2 = XreadLimitValueOrNull();
                 } else if (token.tokenType == Tokens.OFFSET) {
                     read();
 
-                    e1 = XreadSimpleValueSpecificationOrNull();
+                    e1 = XreadLimitValueOrNull();
                 }
             }
 
@@ -2056,7 +2067,7 @@ public class ParserDQL extends ParserBase {
                 read();
             }
 
-            e2 = XreadSimpleValueSpecificationOrNull();
+            e2 = XreadLimitValueOrNull();
 
             if (e2 == null) {
                 if (!first) {
@@ -2105,6 +2116,26 @@ public class ParserDQL extends ParserBase {
         }
 
         throw Error.error(ErrorCode.X_42563, ErrorCode.M_INVALID_LIMIT);
+    }
+
+    /**
+     * Reads a number, a parameter, or the name of a variable or a column. The
+     * name can be a word that is not reserved, such as SIZE.
+     */
+    private Expression XreadLimitValueOrNull() {
+
+        Expression e = XreadSimpleValueSpecificationOrNull();
+
+        if (e == null && isNonReservedIdentifier()) {
+            e = new ExpressionColumn(
+                token.namePrePrefix,
+                token.namePrefix,
+                token.tokenString);
+
+            read();
+        }
+
+        return e;
     }
 
     private SortAndSlice XreadOrderBy() {
@@ -2428,7 +2459,8 @@ public class ParserDQL extends ParserBase {
             } else if (!hasAs && limit) {
                 if (token.tokenType == Tokens.COLON
                         || token.tokenType == Tokens.QUESTION
-                        || token.tokenType == Tokens.X_VALUE) {
+                        || token.tokenType == Tokens.X_VALUE
+                        || isLimitVariable()) {
                     alias = null;
 
                     rewind(position);

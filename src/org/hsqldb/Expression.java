@@ -1384,9 +1384,6 @@ public class Expression implements Cloneable {
     }
 
     /**
-     * Returns the data type
-     */
-    /**
      * Returns true while a database is opened. A definition of an older
      * version that is not valid now must not prevent this.
      */
@@ -1394,6 +1391,9 @@ public class Expression implements Cloneable {
         return session.isProcessingScript() || session.isProcessingLog();
     }
 
+    /**
+     * Returns the data type
+     */
     public Type getDataType() {
         return dataType;
     }

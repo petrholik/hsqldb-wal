@@ -639,6 +639,12 @@ public class ExpressionOp extends Expression {
                 break;
 
             case OpTypes.LIMIT :
+                if (isOpening(session)) {
+
+                    // an older version accepted some wrong types
+                    break;
+                }
+
                 if (nodes[LEFT] != null) {
                     if (nodes[LEFT].dataType == null) {
                         throw Error.error(ErrorCode.X_42567);

@@ -36,6 +36,7 @@ import org.hsqldb.error.ErrorCode;
 import org.hsqldb.index.Index;
 import org.hsqldb.lib.ArrayUtil;
 import org.hsqldb.lib.HsqlArrayList;
+import org.hsqldb.lib.List;
 import org.hsqldb.types.Collation;
 import org.hsqldb.types.Type;
 
@@ -500,10 +501,49 @@ public final class SortAndSlice {
     }
 
     /**
+     * Resolves the variables and the columns of outer queries in LIMIT and
+     * OFFSET. The columns of the query itself have no value there.
+     */
+    List<Expression> resolveLimitReferences(
+            Session session,
+            RangeGroup rangeGroup,
+            RangeGroup[] rangeGroups,
+            List<Expression> unresolvedSet) {
+
+        if (limitCondition == null) {
+            return unresolvedSet;
+        }
+
+        if (Expression.isOpening(session)) {
+
+            // an older version accepted the columns, but always failed later
+            for (int i = 0; i < limitCondition.nodes.length; i++) {
+                Expression e = limitCondition.nodes[i];
+
+                if (e != null && e.opType == OpTypes.COLUMN) {
+                    ((ExpressionColumn) e).isUnresolvedAllowed = true;
+                }
+            }
+        }
+
+        return limitCondition.resolveColumnReferences(
+            session,
+            rangeGroup,
+            0,
+            rangeGroups,
+            unresolvedSet,
+            false);
+    }
+
+    /**
      * Returns the number of rows, -1 for a NULL or a negative number. A result
      * never has more than Integer.MAX_VALUE rows.
      */
     private static int getRowCount(Session session, Expression e) {
+
+        if (!e.getDataType().isIntegralType()) {
+            throw Error.error(ErrorCode.X_42563);
+        }
 
         Number value = (Number) e.getValue(session);
 

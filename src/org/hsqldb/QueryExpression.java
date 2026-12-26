@@ -246,6 +246,12 @@ public class QueryExpression implements RangeGroup {
         leftQueryExpression.resolveReferences(session, rangeGroups);
         addUnresolvedExpressions(leftQueryExpression.unresolvedExpressions);
 
+        unresolvedExpressions = sortAndSlice.resolveLimitReferences(
+            session,
+            this,
+            rangeGroups,
+            unresolvedExpressions);
+
         if (rightQueryExpression == null) {
             if (leftQueryExpression.isCorrelated) {
                 setCorrelated();
@@ -1026,6 +1032,13 @@ public class QueryExpression implements RangeGroup {
                 stopAtTypeSet);
         }
 
+        if (sortAndSlice.hasLimit()) {
+            set = sortAndSlice.limitCondition.collectAllExpressions(
+                set,
+                typeSet,
+                stopAtTypeSet);
+        }
+
         return set;
     }
 
@@ -1037,6 +1050,12 @@ public class QueryExpression implements RangeGroup {
 
         if (rightQueryExpression != null) {
             set = rightQueryExpression.collectRangeVariables(rangeVars, set);
+        }
+
+        if (sortAndSlice.hasLimit()) {
+            set = sortAndSlice.limitCondition.collectRangeVariables(
+                rangeVars,
+                set);
         }
 
         return set;
@@ -1051,6 +1070,10 @@ public class QueryExpression implements RangeGroup {
             set = rightQueryExpression.collectRangeVariables(set);
         }
 
+        if (sortAndSlice.hasLimit()) {
+            set = sortAndSlice.limitCondition.collectRangeVariables(set);
+        }
+
         return set;
     }
 
@@ -1060,6 +1083,10 @@ public class QueryExpression implements RangeGroup {
 
         if (rightQueryExpression != null) {
             rightQueryExpression.collectObjectNames(set);
+        }
+
+        if (sortAndSlice.hasLimit()) {
+            sortAndSlice.limitCondition.collectObjectNames(set);
         }
     }
 
@@ -1324,6 +1351,13 @@ public class QueryExpression implements RangeGroup {
         if (rightQueryExpression != null) {
             rightQueryExpression.replaceColumnReferences(session, range, list);
         }
+
+        if (sortAndSlice.hasLimit()) {
+            sortAndSlice.limitCondition.replaceColumnReferences(
+                session,
+                range,
+                list);
+        }
     }
 
     public void replaceRangeVariables(
@@ -1334,6 +1368,12 @@ public class QueryExpression implements RangeGroup {
 
         if (rightQueryExpression != null) {
             rightQueryExpression.replaceRangeVariables(ranges, newRanges);
+        }
+
+        if (sortAndSlice.hasLimit()) {
+            sortAndSlice.limitCondition.replaceRangeVariables(
+                ranges,
+                newRanges);
         }
     }
 
@@ -1350,6 +1390,12 @@ public class QueryExpression implements RangeGroup {
 
         if (rightQueryExpression != null) {
             rightQueryExpression.replaceExpressions(
+                expressions,
+                resultRangePosition);
+        }
+
+        if (sortAndSlice.hasLimit()) {
+            sortAndSlice.limitCondition.replaceExpressions(
                 expressions,
                 resultRangePosition);
         }

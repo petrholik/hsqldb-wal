@@ -101,6 +101,7 @@ public class ExpressionColumn extends Expression {
     //
     NumberSequence sequence;
     boolean        isUpdateColumn;
+    boolean        isUnresolvedAllowed;    // refused when it is evaluated
 
     //
     boolean isParam;
@@ -727,7 +728,9 @@ public class ExpressionColumn extends Expression {
 
             case OpTypes.COLUMN : {
                 if (dataType == null) {
-                    dataType = column.getDataType();
+                    dataType = rangeVariable == null && isUnresolvedAllowed
+                               ? Type.SQL_INTEGER
+                               : column.getDataType();
                 }
             }
         }
@@ -766,6 +769,10 @@ public class ExpressionColumn extends Expression {
             }
 
             case OpTypes.COLUMN : {
+                if (rangeVariable == null) {
+                    throw Error.error(ErrorCode.X_42501, columnName);
+                }
+
                 RangeIterator[] iterators =
                     session.sessionContext.rangeIterators;
                 Object value = iterators[rangeVariable.rangePosition].getField(
@@ -1158,10 +1165,18 @@ public class ExpressionColumn extends Expression {
 
     public static void checkColumnsResolved(List<Expression> set) {
 
-        if (set != null && !set.isEmpty()) {
-            Expression e = set.get(0);
+        if (set == null) {
+            return;
+        }
+
+        for (int i = 0; i < set.size(); i++) {
+            Expression e = set.get(i);
 
             if (e instanceof ExpressionColumn) {
+                if (((ExpressionColumn) e).isUnresolvedAllowed) {
+                    continue;
+                }
+
                 StringBuilder    sb = new StringBuilder();
                 ExpressionColumn c  = (ExpressionColumn) e;
 
