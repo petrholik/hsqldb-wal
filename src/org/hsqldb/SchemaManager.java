@@ -187,6 +187,16 @@ public class SchemaManager {
                 throw Error.error(ErrorCode.X_2B000);
             }
 
+            Iterator<SchemaObject> sequenceIterator =
+                schema.schemaObjectIterator(
+                    SchemaObject.SEQUENCE);
+
+            while (sequenceIterator.hasNext()) {
+                removeSequenceFromColumns(
+                    sequenceIterator.next().getName(),
+                    schema.getName());
+            }
+
             OrderedHashSet<HsqlName> externalReferences =
                 new OrderedHashSet<>();
 
@@ -217,9 +227,8 @@ public class SchemaManager {
                 removeTable(session, table);
             }
 
-            Iterator<SchemaObject> sequenceIterator =
-                schema.schemaObjectIterator(
-                    SchemaObject.SEQUENCE);
+            sequenceIterator = schema.schemaObjectIterator(
+                SchemaObject.SEQUENCE);
 
             while (sequenceIterator.hasNext()) {
                 NumberSequence sequence =
@@ -1786,6 +1795,30 @@ public class SchemaManager {
         }
     }
 
+    /**
+     * Changes the identity columns with the sequence to columns without it,
+     * except those of the schema that is dropped.
+     */
+    private void removeSequenceFromColumns(HsqlName name, HsqlName schema) {
+
+        OrderedHashSet<HsqlName> set = getReferencesTo(name);
+
+        for (int i = 0; i < set.size(); i++) {
+            HsqlName ref = set.get(i);
+
+            if (ref.type != SchemaObject.TABLE || ref.schema == schema) {
+                continue;
+            }
+
+            Table table = getUserTable(ref);
+            int   index = table.getIdentityColumnIndex();
+
+            table.getColumn(index).setIdentity(null);
+            table.setColumnTypeVars(index);
+            updateReferencesFrom(ref);
+        }
+    }
+
     private void removeTableDependentReferences(Table table) {
 
         OrderedHashSet<HsqlName> mainSet = table.getReferencesForDependents();
@@ -2194,6 +2227,11 @@ public class SchemaManager {
                 break;
 
                 case SchemaObject.SEQUENCE :
+                    if (cascade) {
+                        removeSequenceFromColumns(name, null);
+                    }
+
+                // fall through
                 case SchemaObject.TABLE :
                 case SchemaObject.VIEW :
                 case SchemaObject.TYPE :

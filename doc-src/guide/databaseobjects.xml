@@ -3185,7 +3185,9 @@ ALTER TABLE t DROP (a, IF EXISTS b) RESTRICT</programlisting>
       <para>Destroy an external sequence generator. If the <literal>&lt;drop
       behavior&gt;</literal> is <literal>CASCADE</literal>, then all objects
       that reference the sequence are dropped. These objects can be VIEW,
-      ROUTINE or TRIGGER objects.</para>
+      ROUTINE or TRIGGER objects. A table with a column that is generated from
+      the sequence is not dropped, only the column is no longer an identity
+      column.</para>
 
       <!-- From Foundation chapt. 13 -->
     </section>
