@@ -2912,9 +2912,24 @@ VALUES FROM_TZ(TIMESTAMP'2022-03-28 11:00:00','-5:00')
             </row>
 
             <row>
-              <entry><literal>TZ</literal></entry>
+              <entry><literal>TZ | TZH:TZM</literal></entry>
 
-              <entry><para>Time zone hours and minutes.</para></entry>
+              <entry><para>Time zone hours and minutes, for example
+              +05:30.</para></entry>
+            </row>
+
+            <row>
+              <entry><literal>TZHTZM</literal></entry>
+
+              <entry><para>Time zone hours and minutes, for example
+              +0530.</para></entry>
+            </row>
+
+            <row>
+              <entry><literal>TZH</literal></entry>
+
+              <entry><para>Time zone hours, for example +05. The minutes are
+              added when they are not zero.</para></entry>
             </row>
           </tbody>
         </tgroup>

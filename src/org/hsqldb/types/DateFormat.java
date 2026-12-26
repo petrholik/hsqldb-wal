@@ -81,7 +81,7 @@ public class DateFormat {
             { 'A', 'M' }, { 'P', 'M' }, { 'A', '.', 'M', '.' }, { 'P', '.', 'M', '.' },
             { 'F', 'F', '1' }, { 'F', 'F', '2' },  { 'F', 'F', '3' }, { 'F', 'F', '4' },  { 'F', 'F', '5' }, { 'F', 'F', '6' },   { 'F', 'F', '7' }, { 'F', 'F', '8' }, { 'F', 'F', '9' },
             { 'F', 'F' },
-            { 'T', 'Z' },
+            { 'T', 'Z' }, { 'T', 'Z', 'H' }, { 'T', 'Z', 'H', ':', 'T', 'Z', 'M' }, { 'T', 'Z', 'H', 'T', 'Z', 'M' },
     };
 
     private static final String[] javaDateTokens = {
@@ -97,7 +97,7 @@ public class DateFormat {
             "a", "a", "a", "a",
             "[S]", "[SS]", "[SSS]", "[SSSS]", "[SSSSS]", "[SSSSSS]", "[SSSSSSS]", "[SSSSSSSS]", "[SSSSSSSSS]",
             "SSSSSS",
-            "xxxxx"
+            "xxxxx", "x", "xxx", "xx"
     };
 
     private static final char[] fixedFraction = { 'F', 'F' };
@@ -122,11 +122,29 @@ public class DateFormat {
     private static final long gregorianYearSeconds = -12212553600L;
 
     public static DateTimeFormatter toFormatter(String pattern, boolean parse) {
+        return toFormatter(pattern, parse, true);
+    }
+
+    /**
+     * Returns the formatter for a format.
+     *
+     * @param pattern the format
+     * @param parse false for formatting
+     * @param strict false for the definitions of a database that may have been
+     *   created by an older version, which ignored incomplete elements
+     */
+    public static DateTimeFormatter toFormatter(
+            String pattern,
+            boolean parse,
+            boolean strict) {
 
         try {
             String MMM         = "MMM";
             Locale locale      = Locale.UK;
-            String javaPattern = toJavaDatePattern(pattern, parse);
+            String javaPattern = toJavaDatePattern(
+                pattern,
+                parse,
+                strict);
             int    monthPos    = javaPattern.indexOf(MMM);
 
             // workaround for JDK 17 and later, Locale.UK uses Sept instead of Sep for September
@@ -409,6 +427,13 @@ public class DateFormat {
      * @param parse false for formatting
      */
     public static String toJavaDatePattern(String format, boolean parse) {
+        return toJavaDatePattern(format, parse, true);
+    }
+
+    private static String toJavaDatePattern(
+            String format,
+            boolean parse,
+            boolean strict) {
 
         int           len = format.length();
         char          ch;
@@ -451,6 +476,12 @@ public class DateFormat {
                     sb.append(s);
 
                     i = tokenizer.matchOffset;
+                } else if (tokenizer.length() > 0 && strict) {
+
+                    // the first letters of an element are not an element
+                    throw Error.error(
+                        ErrorCode.X_22007,
+                        format.substring(i - tokenizer.length()));
                 } else {
                     if (tokenizer.isQuoteChar(ch)) {
                         ch = '\'';

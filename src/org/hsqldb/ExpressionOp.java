@@ -546,7 +546,8 @@ public class ExpressionOp extends Expression {
 
                         dateTimeFormatter = DateFormat.toFormatter(
                             template,
-                            false);
+                            false,
+                            !isOpening(session));
                     } else if (dataType.isDateTimeType()) {
                         if (node.dataType == null) {
                             node.dataType = Type.SQL_VARCHAR_DEFAULT;
@@ -558,7 +559,8 @@ public class ExpressionOp extends Expression {
 
                         dateTimeFormatter = DateFormat.toFormatter(
                             template,
-                            true);
+                            true,
+                            !isOpening(session));
                     } else {
                         throw Error.error(ErrorCode.X_42561);
                     }

@@ -3481,7 +3481,8 @@ public class FunctionCustom extends FunctionSQL {
                         if (nodes[0].dataType.isDateTimeType()) {
                             dateTimeFormatter = DateFormat.toFormatter(
                                 (String) nodes[1].valueData,
-                                false);
+                                false,
+                                !isOpening(session));
                         }
                     }
                 }
@@ -3554,7 +3555,8 @@ public class FunctionCustom extends FunctionSQL {
                             && nodes[1].valueData != null) {
                         dateTimeFormatter = DateFormat.toFormatter(
                             (String) nodes[1].valueData,
-                            true);
+                            true,
+                            !isOpening(session));
                     }
                 } else if (nodes[0].dataType.isDateOrTimestampType()) {
 
