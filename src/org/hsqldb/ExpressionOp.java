@@ -140,45 +140,12 @@ public class ExpressionOp extends Expression {
     }
 
     /**
-     * creates a special conversion for time / timestamp comparison
+     * creates a special conversion of a value without a time zone that is
+     * compared with a value WITH TIME ZONE, or subtracted from it. It has the
+     * time zone of the session.
      */
     ExpressionOp(Expression e) {
-
-        super(OpTypes.CAST);
-
-        nodes = new Expression[]{ e };
-
-        switch (e.dataType.typeCode) {
-
-            case Types.SQL_TIME_WITH_TIME_ZONE :
-                dataType = DateTimeType.getDateTimeType(
-                    Types.SQL_TIME,
-                    e.dataType.scale);
-                break;
-
-            case Types.SQL_TIMESTAMP_WITH_TIME_ZONE :
-                dataType = DateTimeType.getDateTimeType(
-                    Types.SQL_TIMESTAMP,
-                    e.dataType.scale);
-                break;
-
-            case Types.SQL_TIME :
-                dataType = DateTimeType.getDateTimeType(
-                    Types.SQL_TIME_WITH_TIME_ZONE,
-                    e.dataType.scale);
-                break;
-
-            case Types.SQL_TIMESTAMP :
-                dataType = DateTimeType.getDateTimeType(
-                    Types.SQL_TIMESTAMP_WITH_TIME_ZONE,
-                    e.dataType.scale);
-                break;
-
-            default :
-                throw Error.runtimeError(ErrorCode.U_S0500, "ExpressionOp");
-        }
-
-        this.alias = e.alias;
+        this(e, DateTimeType.getTypeWithZone(e.dataType));
     }
 
     public static Expression getCastExpression(

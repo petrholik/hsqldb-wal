@@ -1659,8 +1659,10 @@ SELECT obj FROM movies WHERE director LIKE 'Luc%'
 
     <para>When values WITH TIME ZONE are compared, they are converted to UTC
     values before comparison. If a value WITH TIME ZONE is compared to another
-    WITHOUT TIME ZONE, then the WITH TIME ZONE value is converted to AT LOCAL,
-    then converted to WITHOUT TIME ZONE before comparison.</para>
+    WITHOUT TIME ZONE, then the WITHOUT TIME ZONE value is converted to WITH
+    TIME ZONE before comparison, using the time zone of the session. The order
+    of the two values makes no difference. The same conversion is used when
+    one of the values is subtracted from the other.</para>
 
     <para>It is not recommended to design applications that rely on
     comparisons and conversions between TIME values WITH TIME ZONE. The

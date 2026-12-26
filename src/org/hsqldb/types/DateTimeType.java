@@ -339,6 +339,56 @@ public final class DateTimeType extends DTIType {
         return withTimeZone;
     }
 
+    /**
+     * Returns true if the values of the first type, or its elements, have no
+     * time zone while those of the other type have one.
+     */
+    public static boolean isWithoutZone(Type type, Type other) {
+
+        if (type == null || other == null) {
+            return false;
+        }
+
+        if (type.isArrayType() && other.isArrayType()) {
+            return isWithoutZone(
+                type.collectionBaseType(),
+                other.collectionBaseType());
+        }
+
+        return type.isDateTimeType()
+               && !type.isDateTimeTypeWithZone()
+               && other.isDateTimeTypeWithZone();
+    }
+
+    /**
+     * Returns the type WITH TIME ZONE for the values of a type without one, so
+     * that they can be compared with other values WITH TIME ZONE.
+     */
+    public static Type getTypeWithZone(Type type) {
+
+        switch (type.typeCode) {
+
+            case Types.SQL_ARRAY :
+                return new ArrayType(
+                    getTypeWithZone(type.collectionBaseType()),
+                    type.arrayLimitCardinality());
+
+            case Types.SQL_TIME :
+                return getDateTimeType(
+                    Types.SQL_TIME_WITH_TIME_ZONE,
+                    type.scale);
+
+            case Types.SQL_DATE :
+            case Types.SQL_TIMESTAMP :
+                return getDateTimeType(
+                    Types.SQL_TIMESTAMP_WITH_TIME_ZONE,
+                    type.scale);
+
+            default :
+                throw Error.runtimeError(ErrorCode.U_S0500, "DateTimeType");
+        }
+    }
+
     public boolean acceptsFractionalPrecision() {
         return typeCode != Types.SQL_DATE;
     }

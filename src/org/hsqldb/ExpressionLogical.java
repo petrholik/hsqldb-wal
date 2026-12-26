@@ -1066,6 +1066,17 @@ public class ExpressionLogical extends Expression {
                 throw Error.error(ErrorCode.X_42567);
             }
 
+            // a value without a time zone has the time zone of the session
+            if (DateTimeType.isWithoutZone(
+                    nodes[LEFT].dataType,
+                    nodes[RIGHT].dataType)) {
+                nodes[LEFT] = new ExpressionOp(nodes[LEFT]);
+            } else if (DateTimeType.isWithoutZone(
+                    nodes[RIGHT].dataType,
+                    nodes[LEFT].dataType)) {
+                nodes[RIGHT] = new ExpressionOp(nodes[RIGHT]);
+            }
+
             if (!nodes[LEFT].dataType.canCompareDirect(nodes[RIGHT].dataType)) {
                 if (convertDateTime(session)) {
 
@@ -1121,10 +1132,8 @@ public class ExpressionLogical extends Expression {
                             nodes[RIGHT].dataType);
                     }
                 } else if (nodes[LEFT].dataType.isDateTimeType()) {
-                    if (nodes[LEFT].dataType.isDateTimeTypeWithZone()
-                            ^ nodes[RIGHT].dataType.isDateTimeTypeWithZone()) {
-                        nodes[LEFT] = new ExpressionOp(nodes[LEFT]);
-                    }
+
+                    // DATE and TIMESTAMP
                 } else if (nodes[LEFT].dataType.canConvertFrom(
                         nodes[RIGHT].dataType)) {
                     nodes[RIGHT] = ExpressionOp.getCastExpression(
@@ -1218,21 +1227,6 @@ public class ExpressionLogical extends Expression {
 
             if (leftType.typeComparisonGroup != rightType.typeComparisonGroup) {
                 throw Error.error(ErrorCode.X_42562);
-            } else if (leftType.isDateTimeType()) {
-                if (leftType.isDateTimeTypeWithZone()
-                        ^ rightType.isDateTimeTypeWithZone()) {
-                    Expression row = nodes[LEFT].opType == OpTypes.ROW
-                                     ? nodes[LEFT]
-                                     : nodes[RIGHT];
-
-                    // the columns of two subqueries are not converted
-                    if (row.opType != OpTypes.ROW) {
-                        throw Error.error(ErrorCode.X_42562);
-                    }
-
-                    row.nodes[i]         = new ExpressionOp(row.nodes[i]);
-                    row.nodeDataTypes[i] = row.nodes[i].dataType;
-                }
             }
         }
     }
@@ -1271,10 +1265,6 @@ public class ExpressionLogical extends Expression {
             a = RIGHT;
             b = LEFT;
         } else {
-            return false;
-        }
-
-        if (nodes[a].dataType.isDateTimeTypeWithZone()) {
             return false;
         }
 
@@ -1663,23 +1653,82 @@ public class ExpressionLogical extends Expression {
     }
 
     /**
-     * Returns the type that compares the values of a column of the two rows.
+     * Compares the values of a column of the two rows.
      */
-    private Type getComparisonType(int index) {
+    private int compareColumn(
+            Session session,
+            int index,
+            Object leftValue,
+            Object rightValue) {
 
-        Type[] types = nodes[RIGHT].nodeDataTypes;
-        Type   left  = nodes[LEFT].nodeDataTypes[index];
+        Type left  = nodes[LEFT].nodeDataTypes[index];
+        Type right = nodes[RIGHT].nodeDataTypes == null
+                     ? left
+                     : nodes[RIGHT].nodeDataTypes[index];
 
-        return types == null
-               ? left
-               : getComparisonType(left, types[index]);
+        return getComparisonType(left, right).compare(
+            session,
+            convertToZone(session, leftValue, left, right),
+            convertToZone(session, rightValue, right, left));
+    }
+
+    /**
+     * Converts a value without a time zone that is compared with a value of a
+     * type WITH TIME ZONE.
+     */
+    private static Object convertToZone(
+            Session session,
+            Object value,
+            Type type,
+            Type other) {
+
+        return DateTimeType.isWithoutZone(type, other)
+               ? DateTimeType.getTypeWithZone(type)
+                             .convertToType(session, value, type)
+               : value;
+    }
+
+    /**
+     * Returns the row on the left side as it is stored in an index of the
+     * right side.
+     */
+    private Object[] getIndexData(Session session, Object[] data) {
+
+        Object[] indexData = new Object[data.length];
+
+        for (int i = 0; i < data.length; i++) {
+            indexData[i] = convertToZone(
+                session,
+                data[i],
+                nodes[LEFT].nodeDataTypes[i],
+                nodes[RIGHT].nodeDataTypes[i]);
+        }
+
+        return indexData;
+    }
+
+    /**
+     * Returns false if the full index of the right side does not find all rows
+     * that are equal to the row on the left side.
+     */
+    private boolean isIndexUsed() {
+
+        for (int i = 0; i < nodes[RIGHT].nodeDataTypes.length; i++) {
+            if (hasOtherComparison(
+                    nodes[RIGHT].nodeDataTypes[i],
+                    nodes[LEFT].nodeDataTypes[i])) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**
      * Returns true if the values of the first type are compared in another way
      * with a value of the other type than with each other. They are extended
-     * with zeros when the other one is BINARY, or the other type has a
-     * collation with precedence. An index on the first type does not find all
+     * with zeros when the other one is BINARY, the other type has a collation
+     * with precedence or has a time zone. An index on the first type does not find all
      * values that are equal in this case.
      */
     private static boolean hasOtherComparison(Type type, Type other) {
@@ -1716,7 +1765,7 @@ public class ExpressionLogical extends Expression {
                            other.collectionBaseType());
 
             default :
-                return false;
+                return DateTimeType.isWithoutZone(type, other);
         }
     }
 
@@ -1817,10 +1866,7 @@ public class ExpressionLogical extends Expression {
                         }
                     }
 
-                    result = getComparisonType(i).compare(
-                        session,
-                        leftValue,
-                        rightValue);
+                    result = compareColumn(session, i, leftValue, rightValue);
 
                     if (result != 0) {
                         break;
@@ -1862,10 +1908,7 @@ public class ExpressionLogical extends Expression {
                 continue;
             }
 
-            result = getComparisonType(i).compare(
-                session,
-                leftValue,
-                rightValue);
+            result = compareColumn(session, i, leftValue, rightValue);
 
             if (result != 0) {
                 break;
@@ -2070,9 +2113,12 @@ public class ExpressionLogical extends Expression {
                     nodes[LEFT].nodeDataTypes,
                     nodes[RIGHT].nodeDataTypes);
 
-                if (nulls != 0
-                        && (opType == OpTypes.MATCH_PARTIAL
-                            || opType == OpTypes.MATCH_UNIQUE_PARTIAL)) {
+                if (nulls != 0 || !isIndexUsed()) {
+                    boolean isUnique = opType == OpTypes.MATCH_UNIQUE_SIMPLE
+                                       || opType
+                                          == OpTypes.MATCH_UNIQUE_PARTIAL
+                                       || opType
+                                          == OpTypes.MATCH_UNIQUE_FULL;
                     boolean hasMatch = false;
                     RowIterator it = nodes[RIGHT].getTable()
                                                  .rowIterator(session);
@@ -2086,7 +2132,7 @@ public class ExpressionLogical extends Expression {
                         }
 
                         if (result.booleanValue()) {
-                            if (opType == OpTypes.MATCH_PARTIAL) {
+                            if (!isUnique) {
                                 return Boolean.TRUE;
                             }
 
@@ -2109,7 +2155,7 @@ public class ExpressionLogical extends Expression {
                                              .findFirstRow(
                                                  session,
                                                  store,
-                                                 data);
+                                                 getIndexData(session, data));
                 boolean result = it.next();
 
                 if (!result) {
@@ -2183,14 +2229,11 @@ public class ExpressionLogical extends Expression {
         int             nullCount = countNulls(data);
         boolean         hasNulls  = false;
         boolean         comparedNull;
-        boolean         isIndexed = true;
+        boolean         isIndexed = isIndexUsed();
         RowIterator     it;
 
         for (int i = 0; i < td.columnCount; i++) {
             hasNulls |= store.hasNull(i);
-            isIndexed &= !hasOtherComparison(
-                nodes[RIGHT].nodeDataTypes[i],
-                nodes[LEFT].nodeDataTypes[i]);
         }
 
         convertToType(
@@ -2210,26 +2253,22 @@ public class ExpressionLogical extends Expression {
                     return null;
                 }
 
-                int searchType = opType == OpTypes.NOT_EQUAL
-                                 ? OpTypes.EQUAL
-                                 : opType;
-
-                it = index.findFirstRow(
-                    session,
-                    store,
-                    data,
-                    data.length,
-                    0,
-                    searchType,
-                    false,
-                    null);
-
                 switch (opType) {
 
                     case OpTypes.EQUAL :
                         if (!isIndexed) {
                             break;
                         }
+
+                        it = index.findFirstRow(
+                            session,
+                            store,
+                            getIndexData(session, data),
+                            data.length,
+                            0,
+                            opType,
+                            false,
+                            null);
 
                         if (it.next()) {
                             if (nullCount == 0) {
@@ -2295,7 +2334,10 @@ public class ExpressionLogical extends Expression {
 
                     case OpTypes.NOT_EQUAL :
                         if (!hasNulls && isIndexed) {
-                            it = index.findFirstRow(session, store, data);
+                            it = index.findFirstRow(
+                                session,
+                                store,
+                                getIndexData(session, data));
 
                             if (it.next()) {
                                 return Boolean.FALSE;

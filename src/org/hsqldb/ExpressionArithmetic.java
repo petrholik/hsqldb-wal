@@ -509,12 +509,21 @@ public class ExpressionArithmetic extends Expression {
                     && nodes[RIGHT].dataType.isDateTimeType()) {
                 if (nodes[LEFT].dataType.isDateTimeTypeWithZone()
                         ^ nodes[RIGHT].dataType.isDateTimeTypeWithZone()) {
-                    if (nodes[LEFT].dataType.isDateTimeTypeWithZone()) {
-                        nodes[LEFT] = new ExpressionOp(nodes[LEFT]);
+
+                    // a DATE minus another value is a number of days
+                    if (dataType == null
+                            && nodes[LEFT].dataType.typeCode
+                               == Types.SQL_DATE) {
+                        dataType = nodes[LEFT].dataType.getCombinedType(
+                            session,
+                            nodes[RIGHT].dataType,
+                            opType);
                     }
 
-                    if (nodes[RIGHT].dataType.isDateTimeTypeWithZone()) {
+                    if (nodes[LEFT].dataType.isDateTimeTypeWithZone()) {
                         nodes[RIGHT] = new ExpressionOp(nodes[RIGHT]);
+                    } else {
+                        nodes[LEFT] = new ExpressionOp(nodes[LEFT]);
                     }
                 }
             }
