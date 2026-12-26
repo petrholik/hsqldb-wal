@@ -298,9 +298,11 @@ public class DateFormat {
                 case Types.SQL_TIME :
                 case Types.SQL_TIME_WITH_TIME_ZONE :
                     TimeData ti = (TimeData) dateTime;
-                    LocalTime lt = LocalTime.ofNanoOfDay(
-                        (ti.seconds + ti.zone) * DTIType.nanosInSecond
-                        + ti.nanos);
+
+                    // the time in the zone may be on another day than in UTC
+                    LocalTime lt = LocalTime.ofSecondOfDay(
+                        Math.floorMod(ti.seconds + ti.zone, 24 * 60 * 60))
+                                            .withNano(ti.nanos);
 
                     if (dataType.typeCode == Types.SQL_TIME_WITH_TIME_ZONE) {
                         dt = OffsetTime.of(
