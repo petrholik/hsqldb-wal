@@ -57,6 +57,7 @@ import org.hsqldb.rights.Grantee;
 import org.hsqldb.trigger.Trigger;
 import org.hsqldb.types.Collation;
 import org.hsqldb.types.DateTimeType;
+import org.hsqldb.types.LobData;
 import org.hsqldb.types.TimestampData;
 import org.hsqldb.types.Type;
 
@@ -3306,13 +3307,11 @@ public class Table extends TableBase implements SchemaObject {
             while (it.next()) {
                 row = it.getCurrentRow();
 
-                if (Table.compareRows(session,
-                                      row.getData(),
-                                      data,
-                                      defaultColumnMap,
-                                      colTypes) == 0) {
+                if (isSameRow(session, row.getData(), data)) {
                     break;
                 }
+
+                row = null;
             }
 
             it.release();
@@ -3333,19 +3332,42 @@ public class Table extends TableBase implements SchemaObject {
                     break;
                 }
 
-                if (Table.compareRows(session,
-                                      rowdata,
-                                      data,
-                                      defaultColumnMap,
-                                      colTypes) == 0) {
+                if (isSameRow(session, rowdata, data)) {
                     break;
                 }
+
+                row = null;
             }
 
             it.release();
         }
 
         return row;
+    }
+
+    /**
+     * Compares a row with one from the log. The LOBs must be the same ones:
+     * another row can have a LOB with the same contents, but the usage of the
+     * LOB in the log is that of the deleted row.
+     */
+    private boolean isSameRow(Session session, Object[] row, Object[] logged) {
+
+        for (int i = 0; i < columnCount; i++) {
+            if (colTypes[i].isLobType()) {
+                if (row[i] == null || logged[i] == null) {
+                    if (row[i] != logged[i]) {
+                        return false;
+                    }
+                } else if (((LobData) row[i]).getId()
+                           != ((LobData) logged[i]).getId()) {
+                    return false;
+                }
+            } else if (colTypes[i].compare(session, row[i], logged[i]) != 0) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     public RowIterator rowIteratorClustered(Session session) {

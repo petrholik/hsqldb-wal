@@ -84,6 +84,12 @@ Candidates to report to HSQLDB, each with its test:
   look for generated columns, and the failure came when the new table was
   compiled. It is now reported as a dependent object, and `CASCADE` drops
   the generated column too. Same in 2.7.3 (`AlterTableDropGeneratedTest`).
+- The replay of a DELETE from a table without a primary key looks for the
+  row by its values, LOBs by their contents. When another row has the same
+  values and a LOB with the same contents, it can delete that one. The
+  remaining row then has the LOB that is not in use, and the next checkpoint
+  deletes it: "lob is no longer valid". Same in 2.7.3 and r6863
+  (`EqualLobRowsReplayTest`).
 
 ## Known upstream behaviour
 
