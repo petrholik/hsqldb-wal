@@ -881,6 +881,10 @@ public class StatementSchema extends Statement {
                             newCol.setIdentity(
                                 getIdentitySequence(column, sequence, type));
 
+                            if (sequence != null) {
+                                newCol.setDefaultExpression(null);
+                            }
+
                             TableWorks tw = new TableWorks(session, table);
 
                             tw.retypeColumn(column, newCol);
@@ -894,11 +898,15 @@ public class StatementSchema extends Statement {
                             NumberSequence sequence =
                                 (NumberSequence) arguments[4];
 
-                            if (column.isIdentity()) {
+                            // a copy with other options has the same name
+                            if (column.isIdentity()
+                                    && column.getIdentitySequence().getName()
+                                       == sequence.getName()) {
                                 column.getIdentitySequence().reset(sequence);
                             } else {
-                                column.setIdentity(sequence);
-                                table.setColumnTypeVars(columnIndex);
+                                TableWorks tw = new TableWorks(session, table);
+
+                                tw.setColIdentity(columnIndex, sequence);
                             }
 
                             break;

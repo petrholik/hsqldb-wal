@@ -1614,6 +1614,10 @@ public class TableWorks {
             throw Error.error(ErrorCode.X_42525);
         }
 
+        if (newCol.isIdentity() && !oldCol.isIdentity()) {
+            checkSetActions(colIndex);
+        }
+
         if (checkData == Type.ReType.keep) {
             if (newCol.isIdentity()) {
                 if (!(oldCol.isIdentity()
@@ -1973,8 +1977,70 @@ public class TableWorks {
             throw Error.error(ErrorCode.X_42517);
         }
 
+        if (isDefaultSequence(column)) {
+            column.setIdentity(null);
+        } else if (column.isIdentity() && def != null) {
+            throw Error.error(ErrorCode.X_42517);
+        }
+
         column.setDefaultExpression(def);
         table.setColumnTypeVars(colIndex);
+    }
+
+    /**
+     * DEFAULT nextval('name') of PostgreSQL is stored as an identity column
+     * with a named sequence.
+     */
+    private boolean isDefaultSequence(ColumnSchema column) {
+        return database.sqlSyntaxPgs
+               && column.isIdentity()
+               && column.getIdentitySequence().getName() != null;
+    }
+
+    /**
+     * Makes an identity column from a column. The sequence is used instead of
+     * the DEFAULT clause.
+     */
+    void setColIdentity(int colIndex, NumberSequence sequence) {
+
+        ColumnSchema column = table.getColumn(colIndex);
+
+        if (column.isGenerated() || column.isSystemPeriod()) {
+            throw Error.error(ErrorCode.X_42517);
+        }
+
+        if (table.hasIdentityColumn() && !isDefaultSequence(column)) {
+            throw Error.error(ErrorCode.X_42525);
+        }
+
+        checkSetActions(colIndex);
+
+        if (column.isNullable()) {
+            RowIterator it = table.rowIterator(session);
+
+            while (it.next()) {
+                if (it.getCurrentRow().getField(colIndex) == null) {
+                    throw Error.error(ErrorCode.X_23502);
+                }
+            }
+        }
+
+        column.setDefaultExpression(null);
+        column.setIdentity(sequence);
+        table.setColumnTypeVars(colIndex);
+    }
+
+    /**
+     * An identity column cannot be null and has no DEFAULT clause.
+     */
+    private void checkSetActions(int colIndex) {
+
+        table.checkColumnInFKConstraint(
+            colIndex,
+            SchemaObject.ReferentialAction.SET_DEFAULT);
+        table.checkColumnInFKConstraint(
+            colIndex,
+            SchemaObject.ReferentialAction.SET_NULL);
     }
 
     /**

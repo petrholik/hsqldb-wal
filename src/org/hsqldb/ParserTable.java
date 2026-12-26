@@ -1271,9 +1271,12 @@ public class ParserTable extends ParserDML {
                         }
                     }
 
-                    break;
+                    if (isIdentity || token.tokenType != Tokens.GENERATED) {
+                        break;
+                    }
                 }
 
+                // fall through - a previous version could have stored both
                 case Tokens.GENERATED : {
                     read();
 
@@ -1312,7 +1315,7 @@ public class ParserTable extends ParserDML {
                         }
 
                         case Tokens.OPENBRACKET : {
-                            if (!generatedAlways) {
+                            if (!generatedAlways || defaultExpr != null) {
                                 throw unexpectedToken(Tokens.GENERATED);
                             }
 
@@ -1363,7 +1366,8 @@ public class ParserTable extends ParserDML {
                         }
 
                         case Tokens.ROW : {
-                            if (!typeObject.isTimestampType()) {
+                            if (!typeObject.isTimestampType()
+                                    || defaultExpr != null) {
                                 throw unexpectedToken();
                             }
 
@@ -1470,6 +1474,9 @@ public class ParserTable extends ParserDML {
 
         if (isIdentity) {
             column.setIdentity(sequence);
+
+            // the sequence is used instead of the DEFAULT clause
+            column.setDefaultExpression(null);
         }
 
         if (isPKIdentity && !column.isPrimaryKey()) {
