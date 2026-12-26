@@ -315,6 +315,12 @@ public class StatementInsert extends StatementDML {
         return resultOut;
     }
 
+    int[] getAssignedColumns() {
+        return specialAction == isReplace
+               ? insertColumnMap
+               : updateColumnMap;
+    }
+
     RowSetNavigator getInsertSelectNavigator(Session session) {
 
         Type[] colTypes  = baseTable.getColumnTypes();

@@ -1318,6 +1318,14 @@ public class StatementDML extends StatementDMQL {
     }
 
     /**
+     * The columns that have a value in the statement. The other columns with
+     * ON UPDATE are set to its value.
+     */
+    int[] getAssignedColumns() {
+        return updateColumnMap;
+    }
+
+    /**
      * Highest level multiple row update method.<p>
      *
      * Following clauses from SQL Standard section 11.8 are enforced 9) Let ISS
@@ -1352,6 +1360,8 @@ public class StatementDML extends StatementDMQL {
                 checkRangeVariable);
         }
 
+        navigator.beforeFirst();
+
         // set identity column where null and check columns
         while (navigator.next()) {
             Object[] data = navigator.getCurrentChangedData();
@@ -1371,7 +1381,7 @@ public class StatementDML extends StatementDMQL {
              */
             table.setIdentityColumn(session, data);
             table.setGeneratedColumns(session, data);
-            table.setUpdatedColumns(session, data, updateColumnMap);
+            table.setUpdatedColumns(session, data, getAssignedColumns());
         }
 
         int[] mainColumns = null;
