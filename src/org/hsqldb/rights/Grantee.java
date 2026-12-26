@@ -323,9 +323,12 @@ public class Grantee implements SchemaObject {
                 objectType);
 
         while (it.hasNext()) {
-            SchemaObject object = it.next();
+            SchemaObject object     = it.next();
+            HsqlName     objectName = object instanceof Routine
+                                      ? ((Routine) object).getSpecificName()
+                                      : object.getName();
 
-            grant(object.getName(), right, grantor, withGrant);
+            grant(objectName, right, grantor, withGrant);
         }
     }
 

@@ -242,10 +242,92 @@ public class GrantTest extends TestCase {
         "GRANT USAGE ON SEQUENCE sq TO r", "GRANT USAGE ON DOMAIN dm TO r",
         "GRANT USAGE ON TYPE ty TO r", "GRANT EXECUTE ON FUNCTION fu TO r",
         "GRANT EXECUTE ON PROCEDURE pr TO r", "GRANT ALL ON FUNCTION fu TO r",
+        "GRANT EXECUTE ON ALL ROUTINES IN SCHEMA public TO r",
         "GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO r",
         "GRANT SELECT ON ALL TABLES IN SCHEMA public TO r",
         "GRANT ALL ON ALL TABLES IN SCHEMA public TO r"
     };
+
+    /** the rights to all the tables, sequences or routines of a schema */
+    public void testSchema() throws Exception {
+
+        path = dir + "/db";
+
+        String[][] rights = {
+            { "SELECT ON ALL TABLES", "SELECT id FROM t0",
+              "SELECT * FROM t1", "SELECT * FROM v" },
+            { "UPDATE, DELETE ON ALL TABLES", "UPDATE t0 SET b = 2",
+              "DELETE FROM t1", "UPDATE v SET b = 3" },
+            { "ALL ON ALL TABLES", "SELECT id FROM t0", "SELECT * FROM v",
+              "INSERT INTO t1 VALUES (5, 5, 5)", "UPDATE t0 SET b = 2",
+              "DELETE FROM t1", "UPDATE v SET b = 3", "SELECT * FROM t1" },
+            { "USAGE ON ALL SEQUENCES", "CALL NEXT VALUE FOR sq",
+              "CALL NEXT VALUE FOR sq2" },
+            { "ALL ON ALL SEQUENCES", "CALL NEXT VALUE FOR sq",
+              "CALL NEXT VALUE FOR sq2" },
+            { "EXECUTE ON ALL ROUTINES", "CALL fu(1)", "CALL fu(1, 2)",
+              "CALL pr(9)" },
+            { "ALL ON ALL ROUTINES", "CALL fu(1)", "CALL fu(1, 2)",
+              "CALL pr(9)" }
+        };
+
+        try (Connection c = connect("SA"); Statement s = c.createStatement()) {
+            create(s, 2);
+            s.execute("CREATE VIEW v AS SELECT * FROM t0");
+            s.execute("CREATE SEQUENCE sq");
+            s.execute("CREATE SEQUENCE sq2");
+            s.execute("CREATE FUNCTION fu(i INT) RETURNS INT RETURN i");
+            s.execute("CREATE FUNCTION fu(i INT, j INT) RETURNS INT"
+                      + " RETURN i + j");
+            s.execute("CREATE PROCEDURE pr(i INT) MODIFIES SQL DATA"
+                      + " INSERT INTO t1 VALUES (i, i, i)");
+
+            // in another schema, never granted
+            s.execute("CREATE SCHEMA other");
+            s.execute("CREATE TABLE other.t(i INT)");
+            s.execute("CREATE FUNCTION other.fu(i INT) RETURNS INT RETURN i");
+
+            for (String grantee : new String[]{ "r", "u", "PUBLIC" }) {
+                for (String[] right : rights) {
+                    String name = right[0] + ", " + grantee;
+
+                    checkOnly(name, null, rights);
+                    s.execute("GRANT " + right[0] + " IN SCHEMA public TO "
+                              + grantee);
+                    checkOnly(name, right, rights);
+                    s.execute("REVOKE " + right[0] + " IN SCHEMA public FROM "
+                              + grantee + " RESTRICT");
+                    checkOnly(name, null, rights);
+                }
+            }
+
+            s.execute("SHUTDOWN IMMEDIATELY");
+        }
+    }
+
+    /** the user can execute only the statements of the granted right */
+    private void checkOnly(String message, String[] granted,
+                           String[][] rights) throws SQLException {
+
+        try (Connection c = connect("U"); Statement s = c.createStatement()) {
+            c.setAutoCommit(false);
+
+            for (String[] right : rights) {
+                for (int i = 1; i < right.length; i++) {
+                    boolean can = granted != null
+                                  && Arrays.asList(granted).indexOf(right[i])
+                                     > 0;
+
+                    assertEquals(message + ": " + right[i], can,
+                                 can(s, right[i]));
+                    c.rollback();
+                }
+            }
+
+            assertFalse(message, can(s, "SELECT * FROM other.t"));
+            assertFalse(message, can(s, "CALL other.fu(1)"));
+        }
+    }
 
     /** all the rights are the same after the database is opened again */
     public void testOpen() throws Exception {
