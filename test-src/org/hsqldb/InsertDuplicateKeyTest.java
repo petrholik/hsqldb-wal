@@ -32,6 +32,7 @@ package org.hsqldb;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -44,7 +45,8 @@ import org.hsqldb.testbase.ForSubject;
 
 /**
  * INSERT IGNORE, REPLACE and INSERT ... ON DUPLICATE KEY UPDATE. A table with
- * SYSTEM VERSIONING must have the same current rows as a table without it.
+ * SYSTEM VERSIONING must have the same current rows as a table without it, and
+ * so must a table that is changed through a view.
  */
 @ForSubject(StatementInsert.class)
 public class InsertDuplicateKeyTest extends TestCase {
@@ -275,6 +277,137 @@ public class InsertDuplicateKeyTest extends TestCase {
             default :
                 return "DELETE FROM %s WHERE id = " + random.nextInt(8);
         }
+    }
+
+    /** the columns of the views are in another order */
+    public void testViews() throws Exception {
+
+        Random random = new Random(2);
+
+        for (String model : models) {
+            try (Connection c = open(); Statement s = c.createStatement()) {
+                create(s, model);
+                s.execute("CREATE TABLE p(id INT PRIMARY KEY, u INT, w INT,"
+                          + " x INT DEFAULT 5, UNIQUE (u, w))");
+                s.execute("CREATE VIEW v(k, x, w, u) AS"
+                          + " SELECT id, x, w, u FROM p");
+                s.execute("CREATE VIEW v1 AS SELECT x, u, w, id FROM p");
+                s.execute("CREATE VIEW v2(w, u, id, x) AS"
+                          + " SELECT w, u, k, x FROM v WHERE k >= 0");
+                c.setAutoCommit(false);
+
+                for (int i = 0; i < 1000; i++) {
+                    String sql      = statement(random);
+                    String message  = model + ' ' + i + ' ' + sql;
+                    String expected = execute(s, sql.replace("%s", "a"));
+                    String view     = random.nextBoolean()
+                                      ? "v1"
+                                      : "v2";
+
+                    assertEquals(message, expected,
+                                 execute(s, sql.replace("%s", view)));
+                    assertEquals(message, rows(s, "a"), rows(s, "p"));
+
+                    if (random.nextInt(4) == 0) {
+                        if (random.nextBoolean()) {
+                            c.commit();
+                        } else {
+                            c.rollback();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    public void testSpecialViews() throws Exception {
+
+        try (Connection c = open(); Statement s = c.createStatement()) {
+            create(s, "LOCKS");
+            s.execute("CREATE TABLE g(id INT PRIMARY KEY, x INT,"
+                      + " y INT GENERATED ALWAYS AS (x * 2), r INT ARRAY)");
+            s.execute("CREATE VIEW v(p, q, r, s) AS SELECT x, y, r, id FROM g");
+            s.execute("CREATE VIEW checked(p, s) AS SELECT x, id FROM g"
+                      + " WHERE x < 10 WITH CHECK OPTION");
+            s.execute("CREATE VIEW computed(p, s) AS SELECT x + 1, id FROM g");
+            s.execute("INSERT INTO v(p, r, s) VALUES (1, ARRAY[1, 2], 1)");
+
+            // the first column of the view is not the first of the table
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO v(s, p) VALUES (?, ?)"
+                    + " ON DUPLICATE KEY UPDATE p = p * ? + VALUES(p)")) {
+                ps.setInt(1, 1);
+                ps.setInt(2, 3);
+                ps.setInt(3, 5);
+                assertEquals(1, ps.executeUpdate());
+
+                // the statement is compiled again
+                s.execute("ALTER TABLE g ADD COLUMN n INT BEFORE id");
+                assertEquals(1, ps.executeUpdate());
+            }
+
+            assertEquals("(1,43,86,ARRAY[1,2])", generated(s));
+            assertEquals("1",
+                         execute(s, "INSERT INTO v(s, p) VALUES (1, 1)"
+                                 + " ON DUPLICATE KEY UPDATE r[s + 1]"
+                                 + " = p, p = NULL"));
+            assertEquals("(1,null,null,ARRAY[1,43])", generated(s));
+
+            // refused as in the table
+            for (String view : new String[]{ "v", "g" }) {
+                String names = view.equals("v")
+                               ? "(s, p) VALUES (1, 1)"
+                               : "(id, x) VALUES (1, 1)";
+                String name  = view.equals("v")
+                               ? "q"
+                               : "y";
+
+                assertEquals("42513",
+                             execute(s, "INSERT INTO " + view + names
+                                     + " ON DUPLICATE KEY UPDATE " + name
+                                     + " = 1"));
+            }
+
+            assertEquals("44000",
+                         execute(s, "INSERT INTO checked(s, p) VALUES (1, 1)"
+                                 + " ON DUPLICATE KEY UPDATE p = 9 + s"));
+            assertEquals("1",
+                         execute(s, "INSERT INTO checked(s, p) VALUES (1, 1)"
+                                 + " ON DUPLICATE KEY UPDATE p = 8 + s"));
+            assertEquals("44000",
+                         execute(s, "REPLACE INTO checked(s, p)"
+                                 + " VALUES (1, 10)"));
+            assertEquals("42545",
+                         execute(s, "INSERT INTO computed(s) VALUES (1)"
+                                 + " ON DUPLICATE KEY UPDATE s = 2"));
+            assertEquals("(1,9,18,ARRAY[1,43])", generated(s));
+
+            // a trigger inserts the rows of the view, it has no key
+            s.execute("CREATE VIEW t(p, s) AS SELECT x, id FROM g");
+            s.execute("CREATE TRIGGER tr INSTEAD OF INSERT ON t"
+                      + " REFERENCING NEW ROW AS n FOR EACH ROW"
+                      + " INSERT INTO g(id, x) VALUES (n.s + 1, n.p)");
+            assertEquals("1",
+                         execute(s, "INSERT INTO t(s, p) VALUES (1, 1)"
+                                 + " ON DUPLICATE KEY UPDATE p = 5"));
+            assertEquals("(1,9,18,ARRAY[1,43])(2,1,2,null)", generated(s));
+        }
+    }
+
+    private static String generated(Statement s) throws SQLException {
+
+        StringBuilder sb = new StringBuilder();
+
+        try (ResultSet rs = s.executeQuery("SELECT id, x, y, r FROM g"
+                                           + " ORDER BY id")) {
+            while (rs.next()) {
+                sb.append('(').append(rs.getString(1)).append(',')
+                  .append(rs.getString(2)).append(',').append(rs.getString(3))
+                  .append(',').append(rs.getString(4)).append(')');
+            }
+        }
+
+        return sb.toString();
     }
 
     public void testRandomStatements() throws Exception {

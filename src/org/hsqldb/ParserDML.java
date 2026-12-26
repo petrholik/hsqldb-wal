@@ -372,6 +372,15 @@ public class ParserDML extends ParserDQL {
                         updateExpressions,
                         rangeGroups,
                         valueRange);
+
+                    if (table != baseTable) {
+                        updateColumnMap = projectColumnMap(table, updateColumnMap);
+
+                        checkNotGenerated(baseTable, updateColumnMap);
+                        replaceViewColumns(table, targetRange, 1, targets);
+                        replaceViewColumns(table, targetRange, 1, updateExpressions);
+                        replaceViewColumns(table, valueRange, 2, updateExpressions);
+                    }
                 }
 
                 StatementDMQL cs = new StatementInsert(
@@ -499,6 +508,15 @@ public class ParserDML extends ParserDQL {
                 updateExpressions,
                 rangeGroups,
                 valueRange);
+
+            if (table != baseTable) {
+                updateColumnMap = projectColumnMap(table, updateColumnMap);
+
+                checkNotGenerated(baseTable, updateColumnMap);
+                replaceViewColumns(table, targetRange, 1, targets);
+                replaceViewColumns(table, targetRange, 1, updateExpressions);
+                replaceViewColumns(table, valueRange, 2, updateExpressions);
+            }
         }
 
         StatementDMQL cs = new StatementInsert(
@@ -899,11 +917,7 @@ public class ParserDML extends ParserDQL {
         if (table != baseTable) {
             columnMap = projectColumnMap(table, columnMap);
 
-            for (int i = 0; i < columnMap.length; i++) {
-                if (baseTable.colGenerated[columnMap[i]]) {
-                    throw Error.error(ErrorCode.X_42513);
-                }
-            }
+            checkNotGenerated(baseTable, columnMap);
         }
 
         StatementDMQL cs = new StatementDML(
@@ -1557,10 +1571,8 @@ public class ParserDML extends ParserDQL {
             insertColumnMap = projectColumnMap(table, insertColumnMap);
             updateColumnMap = projectColumnMap(table, updateColumnMap);
 
-            for (int i = 0; i < updateExpressions.length; i++) {
-                if (baseTable.colGenerated[updateColumnMap[i]]) {
-                    throw Error.error(ErrorCode.X_42513);
-                }
+            if (updateColumnMap != null) {
+                checkNotGenerated(baseTable, updateColumnMap);
             }
         }
 
@@ -1605,6 +1617,47 @@ public class ParserDML extends ParserDQL {
         }
 
         return newColumnMap;
+    }
+
+    private static void checkNotGenerated(Table table, int[] columnMap) {
+
+        for (int i = 0; i < columnMap.length; i++) {
+            if (table.colGenerated[columnMap[i]]) {
+                throw Error.error(ErrorCode.X_42513);
+            }
+        }
+    }
+
+    /**
+     * Replaces the columns of a view with those of its table in the expressions
+     * of ON DUPLICATE KEY UPDATE, which are evaluated for the existing row and
+     * for the new row of the table.
+     *
+     * @param range of the view that is used in the expressions
+     * @param position of the row of the table
+     */
+    private void replaceViewColumns(
+            Table view,
+            RangeVariable range,
+            int position,
+            Expression[] expressions) {
+
+        Table         baseTable = view.getBaseTable();
+        int[]         columnMap = view.getBaseTableColumnMap();
+        RangeVariable baseRange = new RangeVariable(baseTable, position);
+        Expression[]  columns   = new Expression[columnMap.length];
+
+        // rows are inserted, therefore no column has an expression
+        for (int i = 0; i < columnMap.length; i++) {
+            columns[i] = new ExpressionColumn(baseRange, columnMap[i]);
+        }
+
+        for (int i = 0; i < expressions.length; i++) {
+            expressions[i] = expressions[i].replaceColumnReferences(
+                session,
+                range,
+                columns);
+        }
     }
 
     /**
