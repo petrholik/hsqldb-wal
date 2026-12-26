@@ -901,7 +901,8 @@ public class StatementDML extends StatementDMQL {
                         } else {
                             data[colIndex] =
                                 targetTable.colDefaults[colIndex].getValue(
-                                    session);
+                                    session,
+                                    colTypes[colIndex]);
                         }
 
                         continue;
@@ -939,7 +940,8 @@ public class StatementDML extends StatementDMQL {
                     } else {
                         data[colIndex] =
                             targetTable.colDefaults[colIndex].getValue(
-                                session);
+                                session,
+                                colTypes[colIndex]);
                     }
 
                     i++;
@@ -1308,7 +1310,8 @@ public class StatementDML extends StatementDMQL {
 
                 if (baseTable.colDefaults[colIndex] != null) {
                     data[colIndex] = baseTable.colDefaults[colIndex].getValue(
-                        session);
+                        session,
+                        colTypes[colIndex]);
                 }
 
                 continue;
