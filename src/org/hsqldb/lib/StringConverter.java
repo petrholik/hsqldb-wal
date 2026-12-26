@@ -871,8 +871,15 @@ public class StringConverter {
             char c    = s.charAt(j++);
             int  high = getNibble(c);
 
-            c        = s.charAt(j++);
-            bytes[i] = (byte) ((high << 4) + getNibble(c));
+            c = s.charAt(j++);
+
+            int low = getNibble(c);
+
+            if (high < 0 || low < 0) {
+                throw new NumberFormatException();
+            }
+
+            bytes[i] = (byte) ((high << 4) + low);
 
             i++;
 
