@@ -238,7 +238,11 @@ public class ParserBase {
     Recorder startRecording() {
 
         if (!isRecording) {
-            recordedStatement.add(token.duplicate());
+            Token dup = token.duplicate();
+
+            dup.position = scanner.getTokenPosition();
+
+            recordedStatement.add(dup);
 
             isRecording = true;
         }

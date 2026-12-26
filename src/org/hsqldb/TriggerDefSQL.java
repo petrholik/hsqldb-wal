@@ -52,8 +52,7 @@ public class TriggerDefSQL extends TriggerDef {
             Table table,
             Table[] transitions,
             RangeVariable[] rangeVars,
-            Expression condition,
-            String conditionSQL,
+            StatementExpression condition,
             int[] updateColumns,
             Routine routine) {
 
@@ -66,17 +65,22 @@ public class TriggerDefSQL extends TriggerDef {
             transitions,
             rangeVars,
             condition,
-            conditionSQL,
             updateColumns);
 
         this.routine = routine;
     }
 
     public OrderedHashSet<HsqlName> getReferences() {
-        return routine.getReferences();
+
+        OrderedHashSet<HsqlName> set = super.getReferences();
+
+        set.addAll(routine.getReferences());
+
+        return set;
     }
 
     public void compile(Session session, SchemaObject parentObject) {
+        super.compile(session, parentObject);
         routine.compile(session, this);
     }
 
@@ -101,20 +105,23 @@ public class TriggerDefSQL extends TriggerDef {
 
         session.sessionContext.push();
 
-        if (rangeVars[OLD_ROW] != null || rangeVars[NEW_ROW] != null) {
-            session.sessionContext.triggerArguments = new Object[][] {
-                oldData, newData
-            };
+        try {
+            if (rangeVars[OLD_ROW] != null || rangeVars[NEW_ROW] != null) {
+                session.sessionContext.triggerArguments = new Object[][] {
+                    oldData, newData
+                };
+            }
+
+            if (testCondition(session)) {
+                int variableCount = routine.getVariableCount();
+
+                session.sessionContext.routineVariables =
+                    new Object[variableCount];
+                result = routine.statement.execute(session);
+            }
+        } finally {
+            session.sessionContext.pop();
         }
-
-        if (condition.testCondition(session)) {
-            int variableCount = routine.getVariableCount();
-
-            session.sessionContext.routineVariables = new Object[variableCount];
-            result = routine.statement.execute(session);
-        }
-
-        session.sessionContext.pop();
 
         if (result.isError()) {
             throw result.getException();

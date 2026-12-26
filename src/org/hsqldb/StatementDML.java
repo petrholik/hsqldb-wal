@@ -655,6 +655,10 @@ public class StatementDML extends StatementDMQL {
                     throw Error.runtimeError(ErrorCode.U_S0500, "StatementDML");
             }
 
+            if (td.condition != null && !write) {
+                set.addAll(td.condition.getTableNamesForRead());
+            }
+
             if (td.routine != null) {
                 if (write) {
                     set.addAll(td.routine.getTableNamesForWrite());

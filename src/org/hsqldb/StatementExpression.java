@@ -88,6 +88,10 @@ public class StatementExpression extends StatementDMQL {
                 return sql;
 
             case StatementTypes.CONDITION :
+                if (sql != null) {
+                    return sql;
+                }
+
                 sb.append(expression.getSQL());
                 break;
         }
@@ -131,6 +135,16 @@ public class StatementExpression extends StatementDMQL {
         sb.append(Tokens.T_STATEMENT);
 
         return sb.toString();
+    }
+
+    /** for the condition of a trigger */
+    boolean testCondition(Session session) {
+
+        if (subqueries.length > 0) {
+            materializeSubQueries(session);
+        }
+
+        return expression.testCondition(session);
     }
 
     public Result execute(Session session) {

@@ -2379,18 +2379,13 @@ public class ParserRoutine extends ParserTable {
             }
         }
 
-        Expression      condition    = null;
         SimpleName      oldTableName = null;
         SimpleName      newTableName = null;
         SimpleName      oldRowName   = null;
         SimpleName      newRowName   = null;
         Table[]         transitions  = new Table[4];
         RangeVariable[] rangeVars    = new RangeVariable[4];
-        String          conditionSQL = null;
-        RangeGroup[] rangeGroups = new RangeGroup[]{
-            new RangeGroup.RangeGroupSimple(
-                rangeVars,
-                false) };
+        StatementExpression condition = null;
 
         if (token.tokenType == Tokens.REFERENCING) {
             read();
@@ -2629,25 +2624,9 @@ public class ParserRoutine extends ParserTable {
             read();
             readThis(Tokens.OPENBRACKET);
 
-            int position = getPosition();
-
-            condition    = XreadBooleanValueExpression();
-            conditionSQL = getLastPart(position);
+            condition = readTriggerCondition(rangeVars, table);
 
             readThis(Tokens.CLOSEBRACKET);
-
-            List<Expression> unresolved = condition.resolveColumnReferences(
-                session,
-                rangeGroups[0],
-                rangeGroups,
-                null);
-
-            ExpressionColumn.checkColumnsResolved(unresolved);
-            condition.resolveTypes(session, null);
-
-            if (condition.getDataType() != Type.SQL_BOOLEAN) {
-                throw Error.error(ErrorCode.X_42568);
-            }
         }
 
         // they are here in the script, and they were accepted before WHEN
@@ -2693,7 +2672,6 @@ public class ParserRoutine extends ParserTable {
                     transitions,
                     rangeVars,
                     condition,
-                    conditionSQL,
                     updateColumnIndexes,
                     className,
                     isNowait,
@@ -2740,7 +2718,6 @@ public class ParserRoutine extends ParserTable {
             transitions,
             rangeVars,
             condition,
-            conditionSQL,
             updateColumnIndexes,
             routine);
 
@@ -2753,6 +2730,78 @@ public class ParserRoutine extends ParserTable {
             args,
             null,
             new HsqlName[]{ database.getCatalogName(), table.getName() });
+    }
+
+    /**
+     * Compiles the condition of the WHEN clause for the row variables of the
+     * trigger.
+     */
+    static StatementExpression compileTriggerCondition(
+            Session session,
+            String sql,
+            RangeVariable[] ranges,
+            Table table) {
+
+        ParserRoutine p = new ParserRoutine(
+            session,
+            new Scanner(session, sql));
+
+        p.read();
+
+        return p.readTriggerCondition(ranges, table);
+    }
+
+    private StatementExpression readTriggerCondition(
+            RangeVariable[] ranges,
+            Table table) {
+
+        RangeGroup[] rangeGroups = new RangeGroup[]{
+            new RangeGroup.RangeGroupSimple(
+                ranges,
+                false) };
+        HsqlName oldSchema = session.getCurrentSchemaHsqlName();
+
+        compileContext.reset();
+
+        // the names are those of the schema of the trigger, as in its action
+        session.setCurrentSchemaHsqlName(table.getSchemaName());
+
+        try {
+            return readTriggerCondition(ranges, rangeGroups);
+        } finally {
+            session.setCurrentSchemaHsqlName(oldSchema);
+        }
+    }
+
+    private StatementExpression readTriggerCondition(
+            RangeVariable[] ranges,
+            RangeGroup[] rangeGroups) {
+
+        Recorder         recorder   = startRecording();
+        Expression       condition  = XreadBooleanValueExpression();
+        String           sql        = recorder.getSQL();
+        List<Expression> unresolved = condition.resolveColumnReferences(
+            session,
+            rangeGroups[0],
+            rangeGroups,
+            null);
+
+        ExpressionColumn.checkColumnsResolved(unresolved);
+        condition.resolveTypes(session, null);
+
+        if (condition.getDataType() != Type.SQL_BOOLEAN) {
+            throw Error.error(ErrorCode.X_42568);
+        }
+
+        StatementExpression cs = new StatementExpression(
+            session,
+            compileContext,
+            StatementTypes.CONDITION,
+            condition);
+
+        cs.setSQL(sql);
+
+        return cs;
     }
 
     Routine compileTriggerRoutine(

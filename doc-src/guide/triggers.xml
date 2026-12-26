@@ -479,7 +479,11 @@
     <simpara>The optional <literal>&lt;triggered when clause&gt;</literal> is
     a search condition, similar to the search condition of a DELETE or UPDATE
     statement. If the search condition is not TRUE for a row, then the trigger
-    is not activated for that row.</simpara>
+    is not activated for that row.
+    The condition can contain subqueries. The names in it are those of the
+    schema of the trigger, as in the triggered SQL statement. The condition
+    is tested when the row is changed, also for a trigger with a
+    queue.</simpara>
 
     <simpara>The <literal>&lt;SQL procedure statement&gt;</literal> is limited
     to INSERT, DELETE, UPDATE and MERGE statements.</simpara>

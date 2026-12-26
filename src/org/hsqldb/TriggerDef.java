@@ -35,6 +35,7 @@ import org.hsqldb.HsqlNameManager.HsqlName;
 import org.hsqldb.error.Error;
 import org.hsqldb.error.ErrorCode;
 import org.hsqldb.lib.HsqlDeque;
+import org.hsqldb.lib.OrderedHashSet;
 import org.hsqldb.lib.StringConverter;
 import org.hsqldb.rights.Grantee;
 import org.hsqldb.trigger.Trigger;
@@ -78,10 +79,9 @@ public class TriggerDef implements Runnable, SchemaObject {
     static final TriggerDef[] emptyArray = new TriggerDef[]{};
     Table[]                   transitions;
     RangeVariable[]           rangeVars;
-    Expression                condition;
+    StatementExpression       condition;    // null if there is none
     boolean                   hasTransitionTables;
     boolean                   hasTransitionRanges;
-    String                    conditionSQL;
     Routine                   routine;
     int[]                     updateColumns;
 
@@ -142,8 +142,7 @@ public class TriggerDef implements Runnable, SchemaObject {
             Table table,
             Table[] transitions,
             RangeVariable[] rangeVars,
-            Expression condition,
-            String conditionSQL,
+            StatementExpression condition,
             int[] updateColumns,
             String triggerClassName,
             boolean noWait,
@@ -158,7 +157,6 @@ public class TriggerDef implements Runnable, SchemaObject {
             transitions,
             rangeVars,
             condition,
-            conditionSQL,
             updateColumns);
 
         this.triggerClassName = triggerClassName;
@@ -203,8 +201,7 @@ public class TriggerDef implements Runnable, SchemaObject {
             Table table,
             Table[] transitions,
             RangeVariable[] rangeVars,
-            Expression condition,
-            String conditionSQL,
+            StatementExpression condition,
             int[] updateColumns) {
 
         this.name          = name;
@@ -214,11 +211,8 @@ public class TriggerDef implements Runnable, SchemaObject {
         this.table         = table;
         this.transitions   = transitions;
         this.rangeVars     = rangeVars;
-        this.condition     = condition == null
-                             ? Expression.EXPR_TRUE
-                             : condition;
+        this.condition     = condition;
         this.updateColumns = updateColumns;
-        this.conditionSQL  = conditionSQL;
         hasTransitionRanges = rangeVars[OLD_ROW] != null
                               || rangeVars[NEW_ROW] != null;
         hasTransitionTables = transitions[OLD_TABLE] != null
@@ -249,6 +243,28 @@ public class TriggerDef implements Runnable, SchemaObject {
 
     public Grantee getOwner() {
         return name.schema.owner;
+    }
+
+    public OrderedHashSet<HsqlName> getReferences() {
+
+        OrderedHashSet<HsqlName> set = new OrderedHashSet<>();
+
+        if (condition != null) {
+            set.addAll(condition.getReferences());
+        }
+
+        return set;
+    }
+
+    public void compile(Session session, SchemaObject parentObject) {
+
+        if (condition != null) {
+            condition = ParserRoutine.compileTriggerCondition(
+                session,
+                condition.getSQL(),
+                rangeVars,
+                table);
+        }
     }
 
     /**
@@ -377,11 +393,11 @@ public class TriggerDef implements Runnable, SchemaObject {
               .append(' ');
         }
 
-        if (condition != Expression.EXPR_TRUE) {
+        if (condition != null) {
             sb.append(Tokens.T_WHEN)
               .append(' ')
               .append(Tokens.T_OPENBRACKET)
-              .append(conditionSQL)
+              .append(getConditionSQL())
               .append(Tokens.T_CLOSEBRACKET)
               .append(' ');
         }
@@ -438,7 +454,9 @@ public class TriggerDef implements Runnable, SchemaObject {
     }
 
     public String getConditionSQL() {
-        return conditionSQL;
+        return condition == null
+               ? null
+               : condition.getSQL();
     }
 
     public String getProcedureSQL() {
@@ -668,17 +686,21 @@ public class TriggerDef implements Runnable, SchemaObject {
             Object[] oldData,
             Object[] newData) {
 
-        if (maxRowsQueued == 0) {
-            session.sessionContext.push();
+        session.sessionContext.push();
 
+        try {
             session.sessionContext.triggerArguments = new Object[][] {
                 oldData, newData
             };
 
-            session.getInternalConnection();
+            if (!testCondition(session)) {
+                return;
+            }
 
-            try {
-                if (condition.testCondition(session)) {
+            if (maxRowsQueued == 0) {
+                session.getInternalConnection();
+
+                try {
                     trigger.fire(
                         triggerType,
                         name.name,
@@ -686,13 +708,14 @@ public class TriggerDef implements Runnable, SchemaObject {
                         table.getColumnLabels(),
                         oldData,
                         newData);
+                } finally {
+                    session.releaseInternalConnection();
                 }
-            } finally {
-                session.releaseInternalConnection();
-                session.sessionContext.pop();
-            }
 
-            return;
+                return;
+            }
+        } finally {
+            session.sessionContext.pop();
         }
 
         if (rowsQueued >= maxRowsQueued) {
@@ -728,6 +751,11 @@ public class TriggerDef implements Runnable, SchemaObject {
         return forEachRow
                ? Tokens.T_ROW
                : Tokens.T_STATEMENT;
+    }
+
+    /** the rows are the trigger arguments of the current context */
+    boolean testCondition(Session session) {
+        return condition == null || condition.testCondition(session);
     }
 
     /**
