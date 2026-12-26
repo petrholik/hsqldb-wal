@@ -132,6 +132,50 @@ public class OuterJoinTest extends TestCase {
                    "(SELECT id, MAX(x) x, MIN(y) y FROM # GROUP BY id)");
     }
 
+    /** the tables of the join depend on the row of the outer query */
+    public void testCorrelatedTables() throws Exception {
+
+        st.execute("CREATE TABLE doc(id INT PRIMARY KEY, prev INT)");
+        st.execute("CREATE TABLE part(doc INT, p INT, PRIMARY KEY(doc, p))");
+        st.execute("INSERT INTO doc VALUES (1, NULL), (2, 1), (3, 2), (4, 9)");
+        st.execute("INSERT INTO part VALUES (1, 1), (1, 2), (2, 1), (2, 2),"
+                   + " (3, 2), (3, 3), (4, 1), (4, 2)");
+
+        String[][] joins = {
+            { "INNER", "[[1, 0], [2, 2], [3, 1], [4, 0]]" },
+            { "LEFT", "[[1, 2], [2, 2], [3, 2], [4, 2]]" },
+            { "RIGHT", "[[1, 0], [2, 2], [3, 2], [4, 0]]" },
+            { "FULL", "[[1, 2], [2, 2], [3, 3], [4, 2]]" }
+        };
+
+        for (String[] join : joins) {
+            String tables = " (SELECT p FROM part WHERE doc = doc.id) a "
+                            + join[0] + " JOIN (SELECT p FROM part WHERE"
+                            + " doc = doc.prev) b ON a.p = b.p";
+
+            check(join[1], "SELECT id, (SELECT COUNT(*) FROM" + tables
+                  + ") FROM doc");
+            check(join[1], "SELECT id, n FROM doc, LATERAL(SELECT COUNT(*) FROM"
+                  + tables + ") t(n)");
+        }
+
+        check("[[1, 1, null], [1, 2, null], [2, 1, 1], [2, 2, 2],"
+              + " [3, 2, 2], [3, 3, null], [3, null, 1], [4, 1, null],"
+              + " [4, 2, null]]",
+              "SELECT id, x, y FROM doc, LATERAL(SELECT a.p, b.p FROM (SELECT p"
+              + " FROM part WHERE doc = doc.id) a FULL JOIN (SELECT p FROM part"
+              + " WHERE doc = doc.prev) b ON a.p = b.p) t(x, y)");
+        check("[[1, 1, null], [1, 2, 2], [1, null, 3]]",
+              "SELECT id, x, y FROM doc, LATERAL(SELECT a.x, b.y FROM"
+              + " UNNEST(ARRAY[id, id + 1]) a(x) FULL JOIN UNNEST(ARRAY[id + 1,"
+              + " id + 2]) b(y) ON a.x = b.y) t WHERE id = 1");
+
+        testRandom(5, 1000, "(SELECT * FROM # WHERE id <> o.k)");
+        testRandom(6, 1000, "(SELECT MIN(id) id, x, MAX(y) y FROM # WHERE id"
+                   + " <> o.k GROUP BY x, id)");
+        testRandom(7, 500, "(SELECT * FROM # WHERE id <> o.k OFFSET 0 ROWS)");
+    }
+
     /** a condition, with its value for the rows of the tables */
     private interface Condition {
         Boolean test(Integer[][] rows);
@@ -153,17 +197,35 @@ public class OuterJoinTest extends TestCase {
 
         Random        random = new Random(seed);
         List<String>  errors = new ArrayList<>();
-        Integer[][][] tables = null;
+        Integer[][][] all    = null;
         int           wrong  = 0;
+        boolean       outer  = source.contains("o.k");
 
         for (int i = 0; i < count; i++) {
             if (i % 100 == 0) {
-                tables = createTables(random);
+                all = createTables(random);
             }
 
-            int           size  = 2 + random.nextInt(2);
-            StringBuilder sql   = new StringBuilder("SELECT * FROM ");
-            List<Integer[][]> rows  = new ArrayList<>();
+            int               size   = 2 + random.nextInt(2);
+            StringBuilder     sql    = new StringBuilder("SELECT * FROM ");
+            List<Integer[][]> rows   = new ArrayList<>();
+            Integer[][][]     tables = all;
+            int               key    = 1 + random.nextInt(5);
+
+            // the outer query has two rows before the one to compare
+            if (outer) {
+                tables = without(all, key);
+
+                sql.append("(VALUES (7), (8), (").append(key);
+                sql.append(")) o(k), LATERAL(SELECT ");
+
+                for (int k = 0; k < size * 3; k++) {
+                    sql.append(k == 0 ? "" : ", ").append('t').append(k / 3);
+                    sql.append('.').append(COLUMNS[k % 3]);
+                }
+
+                sql.append(" FROM ");
+            }
 
             for (Integer[] row : tables[0]) {
                 rows.add(new Integer[][]{ row, null, null });
@@ -200,10 +262,18 @@ public class OuterJoinTest extends TestCase {
                 rows = accepted;
             }
 
+            if (outer) {
+                sql.append(") j");
+            }
+
             List<String> expected = new ArrayList<>();
 
             for (Integer[][] row : rows) {
                 List<Integer> values = new ArrayList<>();
+
+                if (outer) {
+                    values.add(key);
+                }
 
                 for (int t = 0; t < size; t++) {
                     for (int k = 0; k < 3; k++) {
@@ -217,6 +287,9 @@ public class OuterJoinTest extends TestCase {
             Collections.sort(expected);
 
             List<String> result = query(st, sql.toString());
+
+            result.removeIf(row -> row.startsWith("[7,")
+                                   || row.startsWith("[8,"));
 
             if (!result.equals(expected)) {
                 wrong++;
@@ -236,6 +309,26 @@ public class OuterJoinTest extends TestCase {
 
         assertTrue(wrong + " of " + count + " wrong, such as " + errors,
                    wrong == 0);
+    }
+
+    /** returns the tables without the rows that have the id */
+    private static Integer[][][] without(Integer[][][] tables, int id) {
+
+        Integer[][][] result = new Integer[tables.length][][];
+
+        for (int t = 0; t < tables.length; t++) {
+            List<Integer[]> rows = new ArrayList<>();
+
+            for (Integer[] row : tables[t]) {
+                if (row[0] != id) {
+                    rows.add(row);
+                }
+            }
+
+            result[t] = rows.toArray(new Integer[0][]);
+        }
+
+        return result;
     }
 
     private void check(String expected, String sql) {

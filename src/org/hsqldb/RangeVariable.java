@@ -1457,7 +1457,7 @@ public class RangeVariable {
                 return;
             }
 
-            rangeVar.rangeTable.materialiseCorrelated(session);
+            materialise();
 
             if (conditions[condIndex].indexCond == null) {
                 if (conditions[condIndex].reversed) {
@@ -1481,6 +1481,10 @@ public class RangeVariable {
                     hasLeftOuterRow = false;
                 }
             }
+        }
+
+        void materialise() {
+            rangeVar.rangeTable.materialiseCorrelated(session);
         }
 
         private void getFirstRow() {
@@ -1711,7 +1715,22 @@ public class RangeVariable {
             isFullIterator = true;
         }
 
-        boolean isOnRightOuterRows;
+        boolean         isOnRightOuterRows;
+        private boolean isMaterialised;
+
+        /**
+         * The rows are found by their ids in the lookup, therefore they must
+         * be the same ones until the end. The table does not depend on those
+         * that it is joined to.
+         */
+        void materialise() {
+
+            if (!isMaterialised) {
+                super.materialise();
+
+                isMaterialised = true;
+            }
+        }
 
         public void setOnOuterRows() {
 
