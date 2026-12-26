@@ -143,11 +143,13 @@ public class ExpressionColumn extends Expression {
 
         super(OpTypes.COLUMN);
 
-        this.columnIndex   = rangeVar.findColumn(column.getNameString());
+        // the range variable can have other names of the columns
+        this.columnIndex = rangeVar.getTable()
+                                   .findColumn(column.getNameString());
         this.column        = column;
         this.dataType      = column.getDataType();
         this.rangeVariable = rangeVar;
-        this.columnName    = column.getName().name;
+        this.columnName    = rangeVar.getColumnAlias(columnIndex).name;
         this.tableName     = rangeVar.getTableAlias().name;
 
         rangeVariable.addColumn(columnIndex);
