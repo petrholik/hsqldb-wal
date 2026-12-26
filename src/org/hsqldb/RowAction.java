@@ -742,7 +742,7 @@ public class RowAction extends RowActionBase {
                 case SessionInterface.TX_REPEATABLE_READ :
                 case SessionInterface.TX_SERIALIZABLE :
                 default :
-                    threshold = session.transactionSCN;
+                    threshold = session.getSnapshotSCN();
                     break;
             }
         }

@@ -191,6 +191,9 @@ class TransactionManagerCommon {
         session.isPreTransaction = false;
         session.isTransaction    = true;
 
+        // not changed by the routines that are called in the transaction
+        session.isReadOnlyTransaction = session.isReadOnly();
+
         transactionCount.incrementAndGet();
     }
 

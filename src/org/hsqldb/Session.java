@@ -101,6 +101,7 @@ public class Session implements SessionInterface {
     long                           actionSCN;
     long                           statementStartSCN;
     long                           transactionSCN;
+    boolean                        isReadOnlyTransaction;
     long                           transactionEndSCN;
     final boolean                  txConflictRollback;
     final boolean                  txInterruptRollback;
@@ -888,6 +889,23 @@ public class Session implements SessionInterface {
      */
     public boolean isReadOnly() {
         return sessionContext.isReadOnly || isReadOnlyIsolation;
+    }
+
+    /**
+     * Returns the change number up to which a REPEATABLE READ or SERIALIZABLE
+     * transaction sees the changes of the others. With MVLOCKS, only the
+     * read-only transactions use the snapshot of their start. The others lock
+     * the tables they read until they end, and must see all that was committed
+     * before they got the lock.
+     */
+    long getSnapshotSCN() {
+
+        if (database.txManager.getTransactionControl()
+                == TransactionManager.MVLOCKS && !isReadOnlyTransaction) {
+            return actionSCN;
+        }
+
+        return transactionSCN;
     }
 
     public synchronized boolean isReadOnlyDefault() {
