@@ -160,6 +160,11 @@ public class RowFilterTest extends TestCase {
         checkFilter("CASE WHEN x IS NULL THEN FALSE ELSE t.x = y AND y < 9 END", queries);
     }
 
+    /** COUNT(*) without a condition is the number of rows of the table */
+    public void testCount() throws Exception {
+        checkFilter("t.x = 1", counts);
+    }
+
     private int tables;
 
     private void checkFilter(String filter,

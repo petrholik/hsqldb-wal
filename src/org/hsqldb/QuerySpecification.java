@@ -1742,7 +1742,7 @@ public class QuerySpecification extends QueryExpression {
             result.rsProperties = ResultProperties.updatablePropsValue;
         }
 
-        if (isSimpleCount) {
+        if (isSimpleCount && rangeVariables[0].filterCondition == null) {
             getSimpleCountResult(session, navigator);
 
             return result;
