@@ -436,30 +436,27 @@ public final class SortAndSlice {
         boolean hasLimits  = false;
 
         if (hasLimit()) {
-            Integer value = (Integer) limitCondition.getLeftNode()
-                    .getValue(session);
+            skipRows = getRowCount(session, limitCondition.getLeftNode());
 
-            if (value == null || value.intValue() < 0) {
+            if (skipRows < 0) {
                 throw Error.error(ErrorCode.X_2201X);
             }
 
-            skipRows  = value.intValue();
             hasLimits = skipRows != 0;
 
             if (limitCondition.getRightNode() != null) {
-                value = (Integer) limitCondition.getRightNode()
-                                                .getValue(session);
+                int value = getRowCount(
+                    session,
+                    limitCondition.getRightNode());
 
-                if (value == null
-                        || value.intValue() < 0
-                        || (noZeroLimit && value.intValue() == 0)) {
+                if (value < 0 || (noZeroLimit && value == 0)) {
                     throw Error.error(ErrorCode.X_2201W);
                 }
 
-                if (value.intValue() == 0 && !zeroLimitIsZero) {
+                if (value == 0 && !zeroLimitIsZero) {
                     limitRows = Integer.MAX_VALUE;
                 } else {
-                    limitRows = value.intValue();
+                    limitRows = value;
                     hasLimits = true;
                 }
             }
@@ -491,15 +488,31 @@ public final class SortAndSlice {
             if (simpleLimit
                     && (!hasOrder() || skipSort)
                     && (!hasLimit() || skipFullResult)) {
-                if (limitFetch > skipRows + limitRows) {
-                    limitFetch = skipRows + limitRows;
-                }
+                limitFetch = (int) Math.min(
+                    limitFetch,
+                    (long) skipRows + limitRows);
             }
 
             return new int[]{ skipRows, limitRows, limitFetch };
         }
 
         return defaultLimits;
+    }
+
+    /**
+     * Returns the number of rows, -1 for a NULL or a negative number. A result
+     * never has more than Integer.MAX_VALUE rows.
+     */
+    private static int getRowCount(Session session, Expression e) {
+
+        Number value = (Number) e.getValue(session);
+
+        if (value == null || value.doubleValue() < 0) {
+            return -1;
+        }
+
+        // the cast returns Integer.MAX_VALUE for larger numbers
+        return (int) value.doubleValue();
     }
 
     public void setIndex(Session session, TableBase table) {

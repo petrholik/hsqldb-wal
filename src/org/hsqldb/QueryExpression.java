@@ -507,6 +507,10 @@ public class QueryExpression implements RangeGroup {
             resolveTypesOfRightQuery(session);
         }
 
+        if (sortAndSlice.hasLimit()) {
+            sortAndSlice.limitCondition.resolveTypes(session, null);
+        }
+
         if (unionCorresponding || isRecursive) {
             resultMetaData = leftQueryExpression.getMetaData()
                     .getNewMetaData(leftQueryExpression.unionColumnMap);

@@ -1974,8 +1974,7 @@ public class ParserDQL extends ParserBase {
         if (e1.isUnresolvedParam()) {
             e1.setDataType(session, Type.SQL_INTEGER);
         } else if (e1.opType == OpTypes.VALUE) {
-            valid = (e1.getDataType().typeCode == Types.SQL_INTEGER
-                     && ((Integer) e1.getValue(null)).intValue() >= 0);
+            valid = e1.getDataType().isIntegralType();
         } else {
             throw Error.error(ErrorCode.X_42563, ErrorCode.M_INVALID_LIMIT);
         }
@@ -1983,8 +1982,7 @@ public class ParserDQL extends ParserBase {
         if (e2.isUnresolvedParam()) {
             e2.setDataType(session, Type.SQL_INTEGER);
         } else if (e2.opType == OpTypes.VALUE) {
-            valid &= (e2.getDataType().typeCode == Types.SQL_INTEGER
-                      && ((Integer) e2.getValue(null)).intValue() >= 0);
+            valid &= e2.getDataType().isIntegralType();
         } else {
             throw Error.error(ErrorCode.X_42563, ErrorCode.M_INVALID_LIMIT);
         }
