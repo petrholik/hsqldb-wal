@@ -1468,7 +1468,9 @@ public class QuerySpecification extends QueryExpression {
             }
 
             if (!tempSet.isEmpty()) {
-                if (!resolveForGroupBy(tempSet)) {
+
+                // the key is not available in each of the grouping sets
+                if (isGroupingSets || !resolveForGroupBy(tempSet)) {
                     throw Error.error(
                         ErrorCode.X_42574,
                         tempSet.get(0).getSQL());

@@ -482,6 +482,43 @@ public class GroupingSetsTest extends TestCase {
                         "null,2,1", "1,1,1", "2,1,1");
     }
 
+    /** other columns of the table with a key were always NULL */
+    public void testKeyColumns() throws Exception {
+
+        st.execute("CREATE TABLE k(id INT PRIMARY KEY, n INT, u INT NOT NULL"
+                   + " UNIQUE)");
+        st.execute("INSERT INTO k VALUES (1, 10, 5), (2, 20, 6)");
+
+        assertQuery("SELECT id, n FROM k GROUP BY id ORDER BY 1", "1,10",
+                    "2,20");
+        assertQuery("SELECT u, n + 1 FROM k GROUP BY u ORDER BY 1", "5,11",
+                    "6,21");
+        assertQuery("SELECT id, n FROM k GROUP BY ROLLUP((id, n)) ORDER BY 1",
+                    "null,null", "1,10", "2,20");
+        assertQuery("SELECT id, MAX(n) FROM k GROUP BY ROLLUP(id) ORDER BY 1",
+                    "null,20", "1,10", "2,20");
+        assertQuery("SELECT k.id, k.n, b, COUNT(*) FROM k, t GROUP BY k.id, b");
+
+        for (String sql : new String[]{
+            "SELECT id, n FROM k GROUP BY ROLLUP(id)",
+            "SELECT id, n FROM k GROUP BY CUBE(id)",
+            "SELECT id, n + 1 FROM k GROUP BY GROUPING SETS(id, ())",
+            "SELECT u, n FROM k GROUP BY GROUPING SETS(u)",
+            "SELECT id, n, COUNT(*) FROM k GROUP BY ROLLUP(id)",
+            "SELECT id, n FROM k GROUP BY id, ROLLUP(u)",
+            "SELECT id, n, COUNT(*) FROM k GROUP BY ROLLUP(id) HAVING n = 1",
+            "SELECT * FROM k GROUP BY ROLLUP(id)",
+            "SELECT k.id, k.n, b, COUNT(*) FROM k, t GROUP BY k.id, ROLLUP(b)"
+        }) {
+            try {
+                query(sql);
+                fail(sql);
+            } catch (SQLException e) {
+                assertEquals(sql + e, "42574", e.getSQLState());
+            }
+        }
+    }
+
     /** GROUPING had the value of the last set or of another query */
     public void testGrouping() throws Exception {
 
