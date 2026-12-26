@@ -39,6 +39,8 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Random;
+import java.util.regex.Pattern;
 
 import junit.framework.TestCase;
 
@@ -53,6 +55,7 @@ public class LikeTest extends TestCase {
 
     private Connection connection;
     private Statement  st;
+    private boolean    blocked;
 
     protected void setUp() throws Exception {
         connection = DriverManager.getConnection("jdbc:hsqldb:mem:"
@@ -61,8 +64,11 @@ public class LikeTest extends TestCase {
     }
 
     protected void tearDown() throws Exception {
-        st.execute("SHUTDOWN");
-        connection.close();
+
+        if (!blocked) {
+            st.execute("SHUTDOWN");
+            connection.close();
+        }
     }
 
     private static final String NULL = "CAST(NULL AS VARCHAR(5))";
@@ -256,6 +262,186 @@ public class LikeTest extends TestCase {
         assertEquals("3", list("SELECT COUNT(*) FROM a"));
         st.execute("UPDATE a SET s = 'c' WHERE s LIKE " + NULL);
         assertEquals("0", list("SELECT COUNT(*) FROM a WHERE s = 'c'"));
+    }
+
+    /** the time grew about nine times with each % */
+    public void testManyPercents() throws Exception {
+
+        st.execute("CREATE TABLE t (id INT PRIMARY KEY, s VARCHAR(5000), "
+                   + "p VARCHAR(5000))");
+
+        final String text = repeat("a", 5000);
+        final String no   = repeat("%a", 30) + "%b";
+        final String yes  = repeat("%a", 30) + "%a_";
+
+        PreparedStatement ps =
+            connection.prepareStatement("INSERT INTO t VALUES (1, ?, ?)");
+
+        ps.setString(1, text);
+        ps.setString(2, no);
+        ps.execute();
+
+        final StringBuffer result = new StringBuffer();
+        Thread             thread = new Thread() {
+
+            public void run() {
+
+                try {
+                    String select = "SELECT COUNT(*) FROM t WHERE ";
+
+                    result.append(list(select + "s LIKE '" + no + "'"));
+                    result.append(list(select + "s NOT LIKE '" + no + "'"));
+                    result.append(list(select + "s LIKE p"));
+                    result.append(list(select + "s LIKE '" + yes + "'"));
+                    result.append(list(select + "s LIKE '"
+                                       + repeat("a%_", 60) + "%'"));
+                    result.append(list(select + "s LIKE '"
+                                       + repeat("%_", 5000) + "'"));
+                    result.append(list(select + "s LIKE '"
+                                       + repeat("%_", 5001) + "'"));
+
+                    PreparedStatement query =
+                        connection.prepareStatement(select + "? LIKE ?");
+
+                    query.setString(1, text);
+                    query.setString(2, no);
+                    result.append(list(query));
+                } catch (Throwable e) {
+                    result.append(e);
+                }
+            }
+        };
+
+        thread.setDaemon(true);
+        thread.start();
+        thread.join(20000);
+
+        blocked = thread.isAlive();
+
+        assertFalse("still running", blocked);
+        assertEquals("01011100", result.toString());
+    }
+
+    private static String repeat(String s, int count) {
+
+        StringBuilder sb = new StringBuilder();
+
+        for (int i = 0; i < count; i++) {
+            sb.append(s);
+        }
+
+        return sb.toString();
+    }
+
+    /** many patterns and values, compared with regular expressions */
+    public void testPatterns() throws Exception {
+        checkPatterns("VARCHAR(8)", "ab%_!\\.");
+    }
+
+    private void checkPatterns(String type,
+                               String characters) throws Exception {
+
+        Random       random = new Random(1);
+        List<String> values = new ArrayList<String>();
+
+        st.execute("CREATE TABLE plain (id INT PRIMARY KEY, s " + type + ")");
+        st.execute("CREATE TABLE indexed (id INT PRIMARY KEY, s " + type
+                   + ")");
+        st.execute("CREATE INDEX i ON indexed(s)");
+
+        for (int i = 0; i < 200; i++) {
+            values.add(i == 0 ? null
+                              : random(random, characters, 6));
+        }
+
+        for (String table : new String[] { "plain", "indexed" }) {
+            PreparedStatement ps = connection.prepareStatement("INSERT INTO "
+                + table + " VALUES (?, ?)");
+
+            for (int i = 0; i < values.size(); i++) {
+                ps.setInt(1, i);
+                ps.setString(2, values.get(i));
+                ps.execute();
+            }
+        }
+
+        for (int i = 0; i < 400; i++) {
+            String pattern = random(random, characters + "%%%_", 6);
+            String escape  = i % 2 == 0 ? null : "!";
+
+            if (escape != null
+                    && !pattern.matches("([^!]|![!%_])*")) {
+                continue;
+            }
+
+            StringBuilder regex  = new StringBuilder();
+            List<String>  rows   = new ArrayList<String>();
+            List<String>  others = new ArrayList<String>();
+
+            for (int j = 0; j < pattern.length(); j++) {
+                char c = pattern.charAt(j);
+
+                if (escape != null && c == '!') {
+                    regex.append(
+                        Pattern.quote(pattern.substring(++j, j + 1)));
+                } else if (c == '%') {
+                    regex.append(".*");
+                } else if (c == '_') {
+                    regex.append('.');
+                } else {
+                    regex.append(Pattern.quote(String.valueOf(c)));
+                }
+            }
+
+            for (int j = 1; j < values.size(); j++) {
+                if (values.get(j).matches("(?s)" + regex)) {
+                    rows.add(String.valueOf(j));
+                } else {
+                    others.add(String.valueOf(j));
+                }
+            }
+
+            String constant = "'" + pattern + "'"
+                              + (escape == null ? "" : " ESCAPE '!'");
+            String parameter = "?" + (escape == null ? "" : " ESCAPE ?");
+
+            for (String table : new String[] { "plain", "indexed" }) {
+                for (String operand : new String[] { constant, parameter }) {
+                    for (String not : new String[] { "", "NOT " }) {
+                        PreparedStatement ps = connection.prepareStatement(
+                            "SELECT id FROM " + table + " WHERE s " + not
+                            + "LIKE " + operand + " ORDER BY id");
+
+                        if (operand == parameter) {
+                            ps.setString(1, pattern);
+
+                            if (escape != null) {
+                                ps.setString(2, escape);
+                            }
+                        }
+
+                        assertEquals(table + " " + type + " " + not + constant
+                                     + " " + operand,
+                                     String.join(" ", not.isEmpty() ? rows
+                                                                    : others),
+                                     list(ps));
+                        ps.close();
+                    }
+                }
+            }
+        }
+    }
+
+    private static String random(Random random, String characters,
+                                 int maxLength) {
+
+        StringBuilder sb = new StringBuilder();
+
+        for (int i = random.nextInt(maxLength + 1); i > 0; i--) {
+            sb.append(characters.charAt(random.nextInt(characters.length())));
+        }
+
+        return sb.toString();
     }
 
     private String list(String sql) throws SQLException {

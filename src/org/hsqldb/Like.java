@@ -187,7 +187,7 @@ class Like implements Cloneable {
             return compare == 0;
         }
 
-        return compareAt(session, o, 0, 0, iLen, length, cLike, wildCardType);
+        return matches(session, o, length);
     }
 
     char getChar(Session session, Object o, long i) {
@@ -222,59 +222,49 @@ class Like implements Cloneable {
         return l;
     }
 
-    private boolean compareAt(
-            Session session,
-            Object o,
-            int i,
-            long j,
-            int iLen,
-            long jLen,
-            char[] cLike,
-            int[] wildCardType) {
+    /**
+     * If the characters after a % do not match, only the last % is tried with
+     * more characters. Trying the earlier ones again cannot find a match that
+     * was not found, but takes a time that grows with each %.
+     */
+    private boolean matches(Session session, Object o, long length) {
 
-        for (; i < iLen; i++) {
-            switch (wildCardType[i]) {
+        int  i               = 0;
+        long j               = 0;
+        int  percentIndex    = -1;
+        long percentPosition = 0;
 
-                case NORMAL_CHAR :        // general character
-                    if ((j >= jLen) || (cLike[i] != getChar(session, o, j++))) {
-                        return false;
-                    }
+        while (j < length) {
+            if (i < iLen && wildCardType[i] == PERCENT_CHAR) {
+                if (i + 1 == iLen) {
+                    return true;
+                }
 
-                    break;
+                percentIndex    = i;
+                percentPosition = j;
 
-                case UNDERSCORE_CHAR :    // underscore: do not test this character
-                    if (j++ >= jLen) {
-                        return false;
-                    }
+                i++;
+            } else if (i < iLen
+                       && (wildCardType[i] == UNDERSCORE_CHAR
+                           || cLike[i] == getChar(session, o, j))) {
+                i++;
+                j++;
+            } else if (percentIndex >= 0) {
+                percentPosition++;
 
-                    break;
-
-                case PERCENT_CHAR :       // percent: none or any character(s)
-                    if (++i >= iLen) {
-                        return true;
-                    }
-
-                    while (j < jLen) {
-                        if ((cLike[i] == getChar(session, o, j))
-                                && compareAt(session,
-                                             o,
-                                             i,
-                                             j,
-                                             iLen,
-                                             jLen,
-                                             cLike,
-                                             wildCardType)) {
-                            return true;
-                        }
-
-                        j++;
-                    }
-
-                    return false;
+                i = percentIndex + 1;
+                j = percentPosition;
+            } else {
+                return false;
             }
         }
 
-        return j == jLen;
+        // the rest of the pattern must match no characters
+        while (i < iLen && wildCardType[i] == PERCENT_CHAR) {
+            i++;
+        }
+
+        return i == iLen;
     }
 
     void setPattern(
