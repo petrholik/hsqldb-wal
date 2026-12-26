@@ -1413,6 +1413,8 @@ public class QuerySpecification extends QueryExpression {
         //  fredt@users
         OrderedHashSet<Expression> extraSet = null;
 
+        checkGroupingUse();
+
         if (isAggregated || isGrouped) {
             int orderColumnCount = sortAndSlice.getOrderLength();
 
@@ -1568,16 +1570,22 @@ public class QuerySpecification extends QueryExpression {
             expressions.add(e);
         }
 
+        // the grouped columns first, GROUPING needs their positions, also of
+        // those that are the same object as a column of the select list
         for (int i = 0; i < indexStartHaving; i++) {
-            if (exprColumns[i].hasAggregate()) {
-                continue;
+            if (i >= indexLimitVisible || !exprColumns[i].hasAggregate()) {
+                exprColumns[i].resultTableColumnIndex = i;
             }
+        }
 
-            Expression e = exprColumns[i];
+        for (int i = indexLimitVisible; i < indexStartHaving; i++) {
+            expressions.add(exprColumns[i]);
+        }
 
-            e.resultTableColumnIndex = i;
-
-            expressions.add(e);
+        for (int i = 0; i < indexLimitVisible; i++) {
+            if (!exprColumns[i].hasAggregate()) {
+                expressions.add(exprColumns[i]);
+            }
         }
 
         if (!isAggregated) {
@@ -1659,6 +1667,51 @@ public class QuerySpecification extends QueryExpression {
         }
     }
 
+    /**
+     * GROUPING has a value for a group. It cannot be used for the rows before
+     * they are grouped or in a query without GROUP BY.
+     */
+    private void checkGroupingUse() {
+
+        checkGroupingUse(queryCondition);
+
+        for (int i = 0; i < rangeVariables.length; i++) {
+            checkGroupingUse(rangeVariables[i].getJoinCondition());
+        }
+
+        for (int i = indexStartAggregates; i < indexLimitExpressions; i++) {
+            Expression[] arguments = exprColumns[i].nodes;
+
+            for (int j = 0; j < arguments.length; j++) {
+                checkGroupingUse(arguments[j]);
+            }
+
+            checkGroupingUse(exprColumns[i].getCondition());
+        }
+
+        if (groupSet == null) {
+            for (int i = 0; i < indexStartAggregates; i++) {
+                checkGroupingUse(exprColumns[i]);
+            }
+        }
+    }
+
+    private static void checkGroupingUse(Expression e) {
+
+        if (e == null) {
+            return;
+        }
+
+        List<Expression> list = e.collectAllExpressions(
+            null,
+            OpTypes.groupingExpressionSet,
+            OpTypes.subqueryExpressionSet);
+
+        if (list != null && !list.isEmpty()) {
+            throw Error.error(ErrorCode.X_42574, list.get(0).getSQL());
+        }
+    }
+
     boolean resolveForGroupBy(List<Expression> unresolvedSet) {
 
         for (int i = indexLimitVisible;
@@ -1711,7 +1764,20 @@ public class QuerySpecification extends QueryExpression {
             limitCount = limits[1];
         }
 
-        Result r = buildResult(session, navigator, skipCount, limitCount);
+        Result   r;
+        GroupSet outerGroupSet = session.sessionContext.getGroupSet();
+        List     outerGroup    = session.sessionContext.getGroup();
+
+        // GROUPING belongs to this query and not to the query with this one
+        session.sessionContext.setGroupSet(null);
+        session.sessionContext.setGroup(null);
+
+        try {
+            r = buildResult(session, navigator, skipCount, limitCount);
+        } finally {
+            session.sessionContext.setGroupSet(outerGroupSet);
+            session.sessionContext.setGroup(outerGroup);
+        }
 
         navigator = (RowSetNavigatorData) r.getNavigator();
 
@@ -1756,10 +1822,6 @@ public class QuerySpecification extends QueryExpression {
 
         if (limitCount == 0) {
             return result;
-        }
-
-        if (isGroupingSets) {
-            session.sessionContext.setGroup(null);
         }
 
         int memoryRowLimit = (!isAggregated
@@ -1921,8 +1983,15 @@ public class QuerySpecification extends QueryExpression {
 
         session.sessionContext.setRangeIterator(navigator);
 
+        // the rows of each grouping set follow those of the previous one
+        List[] groups      = null;
+        int[]  groupLimits = null;
+
         if (isGroupingSets) {
             session.sessionContext.setGroupSet(groupSet);
+
+            groups      = new List[groupSet.sets.size() + 1];
+            groupLimits = new int[groups.length];
 
             Iterator   groupsIterator = groupSet.getIterator();
             int        baseResultSize = navigator.getSize();
@@ -1971,7 +2040,9 @@ public class QuerySpecification extends QueryExpression {
                 }
             }
 
-            while (groupsIterator.hasNext()) {
+            groupLimits[0] = navigator.getSize();
+
+            for (int setIndex = 1; groupsIterator.hasNext(); setIndex++) {
                 navigator.resetRowMap();
 
                 List set = (List) groupsIterator.next();
@@ -2014,6 +2085,9 @@ public class QuerySpecification extends QueryExpression {
 
                     navigator.updateData(groupData, data);
                 }
+
+                groups[setIndex]      = set;
+                groupLimits[setIndex] = navigator.getSize();
             }
         }
 
@@ -2038,8 +2112,21 @@ public class QuerySpecification extends QueryExpression {
                 }
             }
 
-            while (navigator.next()) {
+            int setIndex = 0;
+            int row      = isGroupingSets
+                           ? groupSet.nullSets
+                           : 0;
+
+            for (; navigator.next(); row++) {
                 Object[] data = navigator.getCurrent();
+
+                if (isGroupingSets) {
+                    while (row >= groupLimits[setIndex]) {
+                        setIndex++;
+                    }
+
+                    session.sessionContext.setGroup(groups[setIndex]);
+                }
 
                 for (int i = indexStartAggregates; i < indexLimitExpressions;
                         i++) {
@@ -2059,8 +2146,17 @@ public class QuerySpecification extends QueryExpression {
         navigator.reset();
 
         if (havingColumnCount != 0) {
-            while (navigator.next()) {
-                Object[] data = navigator.getCurrent();
+            int setIndex = 0;
+
+            for (int row = 0; navigator.next(); row++) {
+                if (isGroupingSets) {
+                    while (row >= groupLimits[setIndex]) {
+                        setIndex++;
+                    }
+
+                    session.sessionContext.setGroup(groups[setIndex]);
+                }
+
                 boolean test = exprColumns[indexStartHaving].testCondition(
                     session);
 

@@ -1302,6 +1302,9 @@ public class ExpressionColumn extends Expression {
             case OpTypes.COALESCE :
                 return nodes == other.nodes;
 
+            case OpTypes.GROUPING :
+                return equals(nodes, other.nodes);
+
             case OpTypes.DYNAMIC_PARAM :
                 return parameterIndex == other.parameterIndex;
 

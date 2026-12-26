@@ -188,6 +188,8 @@ public interface OpTypes {
 
     OrderedIntHashSet emptyExpressionSet = new OrderedIntHashSet();
     OrderedIntHashSet aggregateFunctionSet = new OrderedIntHashSet(aggOpTypes);
+    OrderedIntHashSet groupingExpressionSet = new OrderedIntHashSet(
+        new int[]{ OpTypes.GROUPING });
     OrderedIntHashSet columnExpressionSet = new OrderedIntHashSet(
         columnOpTypes);
     OrderedIntHashSet subqueryExpressionSet = new OrderedIntHashSet(

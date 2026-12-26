@@ -337,6 +337,14 @@ public class SessionContext {
         groupSet = set;
     }
 
+    public GroupSet getGroupSet() {
+        return groupSet;
+    }
+
+    public List getGroup() {
+        return currentGroup;
+    }
+
     public void setGroup(List group) {
         currentGroup = group;
     }

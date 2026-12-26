@@ -165,7 +165,31 @@ public class GroupingSetsTest extends TestCase {
         }
     }
 
-    /** compares the rows with those of a query for each set */
+    /** replaces GROUPING(a, b) with its value for a set of columns */
+    private static String replaceGrouping(String expressions, String set) {
+
+        for (int start; (start = expressions.indexOf("GROUPING(")) != -1; ) {
+            int end   = expressions.indexOf(')', start);
+            int value = 0;
+
+            for (String column : expressions.substring(start + 9,
+                    end).split(", ")) {
+                value = value * 2 + (set.contains(column)
+                                     ? 0
+                                     : 1);
+            }
+
+            expressions = expressions.substring(0, start) + value
+                          + expressions.substring(end + 1);
+        }
+
+        return expressions;
+    }
+
+    /**
+     * Compares the rows with those of a query for each set. The expressions
+     * may have HAVING at the end.
+     */
     private void assertSameAsGroups(String[] specification, String expressions,
                                     String where) throws SQLException {
 
@@ -180,8 +204,18 @@ public class GroupingSetsTest extends TestCase {
             }
         }
 
+        int    index  = expressions.indexOf(" HAVING");
+        String having = index == -1
+                        ? ""
+                        : expressions.substring(index);
+
+        if (index != -1) {
+            expressions = expressions.substring(0, index);
+        }
+
         String       sql    = "SELECT " + columns + expressions + " FROM t"
-                              + where + " GROUP BY " + specification[0];
+                              + where + " GROUP BY " + specification[0]
+                              + having;
         List<String> actual   = query(sql);
         List<String> expected = new ArrayList<>();
 
@@ -200,8 +234,12 @@ public class GroupingSetsTest extends TestCase {
                 }
             }
 
-            expected.addAll(query(select + expressions + " FROM t" + where
-                                  + groupBy));
+            expected.addAll(query(select
+                                  + replaceGrouping(expressions,
+                                      specification[i]) + " FROM t" + where
+                                          + groupBy
+                                          + replaceGrouping(having,
+                                              specification[i])));
         }
 
         Collections.sort(actual);
@@ -261,6 +299,94 @@ public class GroupingSetsTest extends TestCase {
                 assertSameAsGroups("MIN(s)" + filter + ", EVERY(bo)" + filter
                                    + ", VAR_POP(i)" + filter
                                    + ", COUNT(DISTINCT i)" + filter);
+            }
+        }
+    }
+
+    /** GROUPING had the value of the last set or of another query */
+    public void testGrouping() throws Exception {
+
+        for (int rows : new int[]{ 40, 7, 0 }) {
+            fill(rows);
+
+            for (String[] specification : specifications) {
+                if (!specification[0].contains("b")) {
+                    continue;
+                }
+
+                for (String expressions : new String[]{
+                    "COUNT(*), GROUPING(a), GROUPING(b), GROUPING(b, a)",
+                    "SUM(i) + GROUPING(a, b) * 1000",
+                    "CASE WHEN GROUPING(a) = 1 THEN SUM(i) ELSE MAX(l) END",
+                    "COUNT(*) HAVING GROUPING(a) = 1",
+                    "COUNT(*) HAVING GROUPING(a, b) = 0",
+                    "COUNT(*) HAVING GROUPING(b) = 1 AND COUNT(*) > 2",
+                    "GROUPING(a) HAVING COUNT(*) > GROUPING(a, b) + 1",
+                    "GROUPING(b), (SELECT COUNT(*) + 1 FROM t GROUP BY"
+                    + " GROUPING SETS(())) HAVING GROUPING(b) = 0"
+                }) {
+                    assertSameAsGroups(specification, expressions, "");
+                }
+            }
+        }
+    }
+
+    /** a query after or inside of a query with grouping sets */
+    public void testGroupingInSubquery() throws Exception {
+
+        st.execute("INSERT INTO t(a, b) VALUES (1, 1), (2, 1), (NULL, 2)");
+
+        for (int i = 0; i < 2; i++) {
+            assertQuery("SELECT GROUPING(a), a, COUNT(*) FROM t GROUP BY a"
+                        + " ORDER BY a", "0,null,1", "0,1,1", "0,2,1");
+            assertQuery("SELECT GROUPING(a) + COUNT(*) FROM t GROUP BY a",
+                        "1", "1", "1");
+            assertQuery("SELECT a, GROUPING(a) FROM t GROUP BY ROLLUP(a) ORDER"
+                        + " BY 2, 1", "null,0", "1,0", "2,0", "null,1");
+        }
+
+        // the inner query has other sets
+        assertQuery("SELECT a, GROUPING(a), (SELECT SUM(x) FROM (SELECT"
+                    + " GROUPING(b) + 10 AS x FROM t GROUP BY ROLLUP(b)) y),"
+                    + " COUNT(*) + GROUPING(a) FROM t GROUP BY ROLLUP(a) ORDER"
+                    + " BY 2, 1", "null,0,31,1", "1,0,31,1", "2,0,31,1",
+                                  "null,1,31,4");
+        assertQuery("SELECT * FROM (SELECT a, GROUPING(a) AS g FROM t GROUP BY"
+                    + " ROLLUP(a)) x JOIN (SELECT b, GROUPING(b) AS h FROM t"
+                    + " GROUP BY CUBE(b)) y ON g = h AND g = 1",
+                    "null,1,null,1");
+        assertQuery("SELECT GROUPING(a) FROM t GROUP BY ROLLUP(a) HAVING"
+                    + " GROUPING(a) = 1 UNION ALL SELECT GROUPING(b) + 5 FROM"
+                    + " t GROUP BY b", "1", "5", "5");
+
+        // names of the totals
+        assertQuery("SELECT CASE WHEN GROUPING(a) = 1 THEN 'total' ELSE"
+                    + " COALESCE(CAST(a AS VARCHAR(5)), 'none') END || ' ' ||"
+                    + " COUNT(*) AS n FROM t GROUP BY ROLLUP(a) ORDER BY 1",
+                    "1 1", "2 1", "none 1", "total 3");
+    }
+
+    /** GROUPING was zero for each row there */
+    public void testGroupingRefused() throws Exception {
+
+        for (String sql : new String[]{
+            "SELECT GROUPING(a) FROM t",
+            "SELECT a FROM t WHERE GROUPING(a) = 0",
+            "SELECT a FROM t WHERE GROUPING(a) = 0 GROUP BY ROLLUP(a)",
+            "SELECT x.a FROM t x JOIN t y ON GROUPING(x.a) = 0",
+            "SELECT SUM(GROUPING(a)) FROM t GROUP BY ROLLUP(a)",
+            "SELECT MAX(b) FILTER (WHERE GROUPING(a) = 0) FROM t GROUP BY"
+            + " ROLLUP(a)",
+            "SELECT ARRAY_AGG(GROUPING(a)) FROM t GROUP BY a",
+            "SELECT GROUPING(b) FROM t GROUP BY ROLLUP(a)",
+            "SELECT a FROM t ORDER BY GROUPING(a)"
+        }) {
+            try {
+                query(sql);
+                fail(sql);
+            } catch (SQLException e) {
+                assertTrue(sql + e, e.getSQLState().equals("42574")
+                                    || e.getSQLState().equals("42581"));
             }
         }
     }
