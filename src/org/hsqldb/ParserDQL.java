@@ -258,9 +258,13 @@ public class ParserDQL extends ParserBase {
 
             if (database.sqlSyntaxMss) {
                 if (Tokens.T_MONEY.equals(token.tokenString)) {
+                    read();
+
                     return Type.getType(Types.SQL_DECIMAL, null, null, 18, 4);
                 } else if (Tokens.T_UNIQUEIDENTIFIER.equals(
                         token.tokenString)) {
+                    read();
+
                     return Type.SQL_GUID;
                 } else if (Tokens.T_DATETIME2.equals(token.tokenString)) {
                     typeNumber = Types.SQL_TIMESTAMP;
@@ -307,7 +311,6 @@ public class ParserDQL extends ParserBase {
                             typeNumber = Types.SQL_DOUBLE;
                         } else if ("TIMESTAMPTZ".equals(token.tokenString)) {
                             typeNumber = Types.SQL_TIMESTAMP_WITH_TIME_ZONE;
-                            scale = DTIType.defaultTimestampFractionPrecision;
                         }
                 }
             }
@@ -331,7 +334,7 @@ public class ParserDQL extends ParserBase {
                         break;
 
                     case Tokens.TINYBLOB :
-                        typeNumber       = Types.VARBINARY;
+                        typeNumber       = Types.SQL_VARBINARY;
                         acceptsPrecision = false;
                         break;
 
@@ -406,7 +409,8 @@ public class ParserDQL extends ParserBase {
             default :
         }
 
-        if (typeNumber == Types.SQL_TIMESTAMP) {
+        if (typeNumber == Types.SQL_TIMESTAMP
+                || typeNumber == Types.SQL_TIMESTAMP_WITH_TIME_ZONE) {
             length = DTIType.defaultTimestampFractionPrecision;
         }
 
@@ -435,7 +439,7 @@ public class ParserDQL extends ParserBase {
             }
         }
 
-        if (database.sqlSyntaxMss) {
+        if (database.sqlSyntaxMss || database.sqlSyntaxPgs) {
             switch (typeNumber) {
                 case Types.SQL_TIMESTAMP_WITH_TIME_ZONE :
                     acceptsPrecision = true;
