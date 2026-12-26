@@ -972,22 +972,30 @@ public class StatementSchema extends Statement {
 
                         case StatementTypes.ALTER_COLUMN_PROPERTIES : {
                             ColumnSchema column = (ColumnSchema) arguments[2];
-                            int columnIndex =
-                                ((Integer) arguments[3]).intValue();
-                            Statement[]  statements =
-                                (Statement[]) arguments[4];
+                            Type         type   = (Type) arguments[3];
+                            NumberSequence sequence =
+                                (NumberSequence) arguments[4];
+                            Expression defaultExpr = (Expression) arguments[5];
+                            boolean isNewDefault =
+                                ((Boolean) arguments[6]).booleanValue();
+                            Boolean      nullable = (Boolean) arguments[7];
+                            ColumnSchema newCol   = column.duplicate();
 
-                            for (int i = 0; i < statements.length; i++) {
-                                if (statements[i] != null) {
-                                    Result result = statements[i].execute(
-                                        session);
+                            newCol.setType(type);
+                            newCol.setIdentity(
+                                getIdentitySequence(column, sequence, type));
 
-                                    if (result.isError()) {
-                                        return result;
-                                    }
-                                }
+                            if (isNewDefault || sequence != null) {
+                                newCol.setDefaultExpression(defaultExpr);
                             }
 
+                            TableWorks tw = new TableWorks(session, table);
+
+                            tw.modifyColumn(
+                                column,
+                                newCol,
+                                isNewDefault,
+                                nullable);
                             break;
                         }
                     }

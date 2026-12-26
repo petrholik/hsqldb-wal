@@ -1,0 +1,351 @@
+/* Copyright (c) 2026, Holik Labs s.r.o.
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions are met:
+ *
+ * Redistributions of source code must retain the above copyright notice, this
+ * list of conditions and the following disclaimer.
+ *
+ * Redistributions in binary form must reproduce the above copyright notice,
+ * this list of conditions and the following disclaimer in the documentation
+ * and/or other materials provided with the distribution.
+ *
+ * Neither the name of Holik Labs s.r.o. nor the names of its contributors
+ * may be used to endorse or promote products derived from this software
+ * without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ * ARE DISCLAIMED. IN NO EVENT SHALL HOLIK LABS S.R.O. OR CONTRIBUTORS BE
+ * LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+ * POSSIBILITY OF SUCH DAMAGE.
+ */
+package org.hsqldb;
+
+import java.io.File;
+import java.nio.file.Files;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+
+import junit.framework.TestCase;
+
+/**
+ * ALTER TABLE ... MODIFY of the Oracle syntax mode, with several parts.
+ */
+public class ModifyColumnTest extends TestCase {
+
+    private File       dir;
+    private Connection c;
+    private Statement  s;
+
+    protected void setUp() throws Exception {
+
+        dir = Files.createTempDirectory("modifycolumn").toFile();
+
+        open();
+        s.execute("SET DATABASE SQL SYNTAX ORA TRUE");
+    }
+
+    protected void tearDown() throws Exception {
+
+        try {
+            s.execute("SHUTDOWN IMMEDIATELY");
+        } finally {
+            for (File file : dir.listFiles()) {
+                file.delete();
+            }
+
+            dir.delete();
+        }
+    }
+
+    private void open() throws SQLException {
+
+        c = DriverManager.getConnection("jdbc:hsqldb:file:" + dir + "/db",
+                                        "SA", "");
+        s = c.createStatement();
+    }
+
+    private void reopen(String shutdown) throws SQLException {
+        s.execute(shutdown);
+        open();
+    }
+
+    private String query(String sql) throws SQLException {
+
+        StringBuilder sb = new StringBuilder();
+
+        try (ResultSet rs = s.executeQuery(sql)) {
+            int count = rs.getMetaData().getColumnCount();
+
+            while (rs.next()) {
+                sb.append(sb.length() == 0
+                          ? ""
+                          : " ");
+
+                for (int i = 1; i <= count; i++) {
+                    sb.append(i == 1
+                              ? ""
+                              : "/").append(rs.getString(i));
+                }
+            }
+        }
+
+        return sb.toString();
+    }
+
+    /** returns "" or the state of the error */
+    private String execute(String sql) {
+
+        try {
+            s.execute(sql);
+
+            return "";
+        } catch (SQLException e) {
+            return e.getSQLState();
+        }
+    }
+
+    private String columns(String table) throws SQLException {
+        return query("SELECT column_name, type_name, column_size, nullable,"
+                     + " column_def, is_autoincrement FROM"
+                     + " information_schema.system_columns WHERE table_name ="
+                     + " '" + table + "' ORDER BY ordinal_position");
+    }
+
+    /**
+     * Each combination of the parts: all of it is done, or nothing, and it is
+     * the same after a crash.
+     */
+    public void testAllParts() throws SQLException {
+
+        // the type, its name and size, a default
+        String[][] types    = {
+            { "", null, null, "9" }, { "BIGINT", "BIGINT", "64", "9" },
+            { "VARCHAR(10)", "VARCHAR", "10", "'n'" },
+            { "SMALLINT", "SMALLINT", "16", "9" },
+            { "DECIMAL(10)", "DECIMAL", "10", "9" }
+        };
+        String[]   others   = { "", "DEFAULT", "GENERATED", "DROP IDENTITY" };
+        String[]   nulls    = { "", "NOT NULL", "NULL" };
+        String[]   columns  = {
+            "INT", "INT DEFAULT 3", "INT NOT NULL",
+            "INT DEFAULT 3 CONSTRAINT nn NOT NULL", "INT PRIMARY KEY",
+            "INT GENERATED BY DEFAULT AS IDENTITY",
+            "INT GENERATED ALWAYS AS (a + 1)"
+        };
+        String[]   values   = { "40000", "7", "NULL" };
+        int        count    = 0;
+        int        accepted = 0;
+        int        total    = types.length * others.length * nulls.length;
+        String[]   before   = new String[total];
+        String[]   rows     = new String[total];
+
+        for (String column : columns) {
+            for (String value : values) {
+                for (int i = 0; i < total; i++) {
+                    String[] type  = types[i / others.length / nulls.length];
+                    String   other = others[i / nulls.length % others.length];
+                    String   isNull = nulls[i % nulls.length];
+                    String   table  = "T" + i;
+
+                    s.execute((count++ % 2 == 0
+                               ? "CREATE TABLE "
+                               : "CREATE CACHED TABLE ") + table
+                                   + "(a INT, x "
+                                   + column.replace("nn", "nn" + i)
+                                   + ", b INT)");
+
+                    boolean isGenerated = column.contains("(");
+
+                    if (isGenerated) {
+                        s.execute("INSERT INTO " + table + "(a, b) VALUES ("
+                                  + value + ", 1)");
+                    } else if (value.equals("NULL")) {
+                        execute("INSERT INTO " + table + " VALUES (1, NULL,"
+                                + " 1)");
+                    } else {
+                        s.execute("INSERT INTO " + table + " VALUES (1, "
+                                  + value + ", 1)");
+                    }
+
+                    String oldColumns = columns(table);
+                    String oldRows    = query("SELECT * FROM " + table);
+                    String part       = other;
+
+                    if (other.equals("DEFAULT")) {
+                        part = "DEFAULT " + type[3];
+                    } else if (other.equals("GENERATED")) {
+                        part = "GENERATED BY DEFAULT AS IDENTITY";
+                    }
+
+                    String  alter   = "ALTER TABLE " + table + " MODIFY x "
+                                      + type[0] + ' ' + part + ' ' + isNull;
+                    String  state   = execute(alter);
+                    String  message = column + ' ' + value + ' ' + alter + ' '
+                                      + state;
+                    boolean isNullRow = oldRows.contains("null");
+
+                    if (state.length() > 0) {
+                        assertEquals(message, oldColumns, columns(table));
+                        assertEquals(message, oldRows,
+                                     query("SELECT * FROM " + table));
+
+                        // the constraint is still there
+                        if (column.contains("NOT NULL")) {
+                            assertEquals(message, "23502",
+                                         execute("INSERT INTO " + table
+                                                 + " VALUES (1, NULL, 1)"));
+                        }
+                    } else {
+                        accepted++;
+
+                        boolean isIdentity =
+                            other.equals("GENERATED")
+                            || (column.contains("IDENTITY")
+                                && !other.startsWith("DROP"));
+                        boolean isNullable =
+                            isNull.equals("NULL")
+                            || (isNull.length() == 0
+                                && !column.contains("NOT NULL"));
+
+                        if (isIdentity || column.contains("PRIMARY")) {
+                            isNullable = false;
+                        }
+
+                        assertFalse(message, isNullRow && !isNullable);
+
+                        String def = column.contains("DEFAULT 3")
+                                     ? "3"
+                                     : "null";
+
+                        if (other.equals("DEFAULT")) {
+                            def = type[3];
+                        } else if (isIdentity) {
+                            def = "null";
+                        }
+
+                        String[] now = columns(table).split(" ")[1].split("/");
+
+                        assertEquals(message, type[1] == null
+                                              ? "INTEGER"
+                                              : type[1], now[1]);
+                        assertEquals(message, type[2] == null
+                                              ? "32"
+                                              : type[2], now[2]);
+                        assertEquals(message, isNullable
+                                              ? "1"
+                                              : "0", now[3]);
+                        assertEquals(message, def, now[4]);
+                        assertEquals(message, isIdentity
+                                              ? "YES"
+                                              : "NO", now[5]);
+                        assertEquals(message, oldRows,
+                                     query("SELECT * FROM " + table));
+
+                        if (!isNullable && !isIdentity && !isGenerated) {
+                            assertEquals(message, "23502",
+                                         execute("INSERT INTO " + table
+                                                 + " VALUES (2, NULL, 2)"));
+                        }
+
+                        if (isNullable || isIdentity || !def.equals("null")) {
+                            s.execute("INSERT INTO " + table
+                                      + "(a, b) VALUES (2, 2)");
+                        }
+                    }
+
+                    before[i] = columns(table);
+                    rows[i]   = query("SELECT * FROM " + table
+                                      + " ORDER BY b");
+                }
+
+                s.execute("SHUTDOWN IMMEDIATELY");
+                open();
+
+                for (int i = 0; i < total; i++) {
+                    String message = column + ' ' + value + ' '
+                                     + types[i / others.length
+                                             / nulls.length][0] + ' '
+                                     + others[i / nulls.length
+                                              % others.length] + ' '
+                                     + nulls[i % nulls.length];
+
+                    assertEquals(message, before[i], columns("T" + i));
+                    assertEquals(message, rows[i],
+                                 query("SELECT * FROM T" + i
+                                       + " ORDER BY b"));
+                    s.execute("DROP TABLE T" + i);
+                }
+            }
+        }
+
+        assertTrue(String.valueOf(accepted), accepted > 200);
+    }
+
+    /** the objects that depend on the column */
+    public void testDependentObjects() throws SQLException {
+
+        s.execute("CREATE TABLE p(id INT PRIMARY KEY)");
+        s.execute("INSERT INTO p VALUES (1), (2)");
+        s.execute("CREATE TABLE t(a INT, x INT, b INT, g INT GENERATED ALWAYS"
+                  + " AS (a + 1), CHECK (b > 0))");
+        s.execute("CREATE INDEX i ON t(x)");
+        s.execute("CREATE VIEW w AS SELECT b FROM t");
+        s.execute("INSERT INTO t(a, x, b) VALUES (1, 1, 1), (2, 2, 2)");
+
+        // refused because of the generated column, the condition, the view
+        s.execute("ALTER TABLE t ADD CONSTRAINT fk FOREIGN KEY (x) REFERENCES"
+                  + " p ON DELETE SET NULL");
+
+        String   before  = columns("T");
+        String[] refused = {
+            "a VARCHAR(10) NOT NULL", "a VARCHAR(10) DEFAULT 'x' NOT NULL",
+            "b VARCHAR(10) DEFAULT 'x' NOT NULL", "x BIGINT DEFAULT 1 NOT NULL",
+            "x VARCHAR(10) NULL", "x GENERATED BY DEFAULT AS IDENTITY",
+            "x BIGINT NOT NULL", "g BIGINT NOT NULL", "g DEFAULT 1",
+            "g GENERATED BY DEFAULT AS IDENTITY", "a INT DEFAULT 'x' NOT NULL",
+            "a INT NOT NULL DEFAULT 1", "a DATE NOT NULL", "a DROP NOT NULL",
+            "a GENERATED BY DEFAULT AS IDENTITY DROP IDENTITY"
+        };
+
+        for (int i = 0; i < 2; i++) {
+            for (String sql : refused) {
+                assertTrue(sql,
+                           execute("ALTER TABLE t MODIFY " + sql).length()
+                           > 0);
+                assertEquals(sql, before, columns("T"));
+            }
+
+            s.execute("INSERT INTO t(a, x, b) VALUES (NULL, NULL, NULL)");
+            s.execute("DELETE FROM t WHERE a IS NULL");
+            s.execute("SHUTDOWN IMMEDIATELY");
+            open();
+            assertEquals(before, columns("T"));
+        }
+
+        s.execute("ALTER TABLE t MODIFY (a BIGINT DEFAULT 5 NOT NULL)");
+        s.execute("ALTER TABLE t MODIFY (b DEFAULT 6)");
+        s.execute("INSERT INTO t(x) VALUES (1)");
+        assertEquals("23502",
+                     execute("INSERT INTO t(a, x) VALUES (NULL, 1)"));
+        s.execute("SHUTDOWN IMMEDIATELY");
+        open();
+        assertEquals("1/1/1/2 2/2/2/3 5/1/6/6",
+                     query("SELECT * FROM t ORDER BY a"));
+        assertEquals("1 2 6", query("SELECT * FROM w ORDER BY b"));
+        s.execute("DELETE FROM p WHERE id = 1");
+        assertEquals("2",
+                     query("SELECT COUNT(*) FROM t WHERE x IS NULL"));
+    }
+}

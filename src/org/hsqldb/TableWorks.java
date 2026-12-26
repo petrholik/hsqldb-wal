@@ -1907,6 +1907,87 @@ public class TableWorks {
         }
     }
 
+    /**
+     * Changes the type, the sequence, the default and the nullability of a
+     * column. When a change is refused, nothing is changed.
+     */
+    void modifyColumn(
+            ColumnSchema column,
+            ColumnSchema newCol,
+            boolean isNewDefault,
+            Boolean nullable) {
+
+        int colIndex = table.getColumnIndex(column.getName().name);
+
+        if (isNewDefault) {
+            if (column.isGenerated()
+                    || column.isSystemPeriod()
+                    || newCol.isIdentity()) {
+                throw Error.error(ErrorCode.X_42517);
+            }
+        }
+
+        HsqlArrayList<Constraint> constraints = new HsqlArrayList<>();
+        byte                      oldValue    = column.nullability;
+
+        if (nullable != null) {
+            if (nullable.booleanValue()) {
+                for (int i = 0; i < table.constraintList.length; i++) {
+                    Constraint c = table.constraintList[i];
+
+                    if (c.isNotNull() && c.notNullColumnIndex == colIndex) {
+                        constraints.add(c);
+                    }
+                }
+            }
+
+            setColNullability(column, nullable.booleanValue());
+        }
+
+        newCol.nullability = column.nullability;
+
+        boolean done = false;
+
+        try {
+            if (isNewDefault
+                    && column.getDataType().equals(newCol.getDataType())) {
+                setColDefaultExpression(
+                    colIndex,
+                    newCol.getDefaultExpression());
+            } else {
+                retypeColumn(column, newCol);
+            }
+
+            done = true;
+        } finally {
+            if (!done && column.nullability != oldValue) {
+                restoreNullability(colIndex, constraints);
+            }
+        }
+    }
+
+    /**
+     * Sets back the nullability after the rest of a change was refused.
+     */
+    private void restoreNullability(
+            int colIndex,
+            HsqlArrayList<Constraint> constraints) {
+
+        if (constraints.size() > 0) {
+            for (int i = 0; i < constraints.size(); i++) {
+                Constraint c = constraints.get(i);
+
+                table.addConstraint(c);
+                database.schemaManager.addSchemaObject(c);
+            }
+
+            table.getColumn(colIndex).setNullable(false);
+            table.setColumnTypeVars(colIndex);
+        } else {
+            removeColumnNotNullConstraints(colIndex);
+        }
+    }
+
     void setColNullability(ColumnSchema column, boolean nullable) {
 
         Constraint c        = null;
@@ -1916,7 +1997,13 @@ public class TableWorks {
             throw Error.error(ErrorCode.X_42517);
         }
 
-        if (column.isNullable() == nullable) {
+        // an identity column can have the constraint too
+        boolean isNullable = column.isIdentity()
+                             ? column.nullability
+                               == SchemaObject.Nullability.NULLABLE
+                             : column.isNullable();
+
+        if (isNullable == nullable) {
             return;
         }
 

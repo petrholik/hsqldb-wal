@@ -2767,26 +2767,36 @@ public class ParserDDL extends ParserRoutine {
         }
     }
 
+    /**
+     * All parts of the definition are changed by one statement.
+     */
     Statement compileModifyColumn(
             Table table,
             ColumnSchema column,
             int columnIndex) {
 
-        HsqlName[] writeLockNames =
-            database.schemaManager.getCatalogAndBaseTableNames(
-                table.getName());
-        int       position         = getPosition();
-        Statement statementNull    = null;
-        Statement statementDropGen = null;
-        Statement statementDef     = null;
-        Statement statementGen     = null;
-        Statement statementType    = null;
+        Type           type         = column.getDataType();
+        NumberSequence sequence     = column.getIdentitySequence();
+        Expression     defaultExpr  = null;
+        Boolean        nullable     = null;
+        boolean        isIdentity   = false;
+        boolean        isNewDefault = false;
 
-        try {
-            statementType          = compileAlterColumnDataType(table, column);
-            statementType.isLogged = false;
-        } catch (HsqlException e) {
-            rewind(position);
+        switch (token.tokenType) {
+
+            case Tokens.DROP :
+            case Tokens.DEFAULT :
+            case Tokens.GENERATED :
+            case Tokens.NOT :
+            case Tokens.NULL :
+                break;
+
+            default :
+                if (column.isGenerated()) {
+                    throw Error.error(ErrorCode.X_42561);
+                }
+
+                type = readTypeDefinition(true, true);
         }
 
         switch (token.tokenType) {
@@ -2794,101 +2804,83 @@ public class ParserDDL extends ParserRoutine {
             case Tokens.DROP : {
                 read();
 
-                if (token.tokenType == Tokens.GENERATED
-                        || token.tokenType == Tokens.IDENTITY) {
-                    read();
-
-                    String sql = getLastPart();
-                    Object[] args = new Object[]{
-                        StatementTypes.ALTER_COLUMN_DROP_GENERATED,
-                        table, column,
-                        Integer.valueOf(
-                            columnIndex) };
-
-                    statementDropGen = new StatementSchema(
-                        sql,
-                        StatementTypes.ALTER_TABLE,
-                        args,
-                        null,
-                        writeLockNames);
-                    statementDropGen.isLogged = false;
-                } else {
+                if (token.tokenType != Tokens.GENERATED
+                        && token.tokenType != Tokens.IDENTITY) {
                     throw unexpectedToken();
                 }
 
+                read();
+
+                sequence = null;
                 break;
             }
 
             case Tokens.DEFAULT : {
                 read();
 
-                statementDef = compileAlterColumnDefault(
-                    table,
-                    column,
-                    columnIndex);
-                statementDef.isLogged = false;
+                defaultExpr = readDefaultClause(type);
+
+                if (defaultExpr.opType == OpTypes.SEQUENCE) {
+                    sequence    = ((ExpressionColumn) defaultExpr).sequence;
+                    defaultExpr = null;
+                    isIdentity  = true;
+                } else {
+                    isNewDefault = true;
+                }
+
                 break;
             }
 
             case Tokens.GENERATED : {
-                statementGen = compileAlterColumnAddSequence(
-                    table,
-                    column,
-                    columnIndex);
-                statementGen.isLogged = false;
+                sequence   = readSequence(table, type, false);
+                isIdentity = true;
                 break;
             }
 
             default :
-                break;
+        }
+
+        if (isIdentity) {
+            if (column.isIdentity() || !type.isIntegralType()) {
+                throw Error.error(ErrorCode.X_42525);
+            }
+        } else if (sequence != null && !type.isIntegralType()) {
+            throw Error.error(ErrorCode.X_42561);
         }
 
         switch (token.tokenType) {
 
-            case Tokens.NOT : {
-
-                //ALTER TABLE .. ALTER COLUMN .. SET NOT NULL
+            case Tokens.NOT :
                 read();
                 readThis(Tokens.NULL);
 
-                statementNull = compileAlterColumnSetNullability(
-                    table,
-                    column,
-                    false);
-                statementNull.isLogged = false;
+                nullable = Boolean.FALSE;
                 break;
-            }
 
-            case Tokens.NULL : {
+            case Tokens.NULL :
                 read();
 
-                statementNull = compileAlterColumnSetNullability(
-                    table,
-                    column,
-                    true);
-                statementNull.isLogged = false;
+                nullable = Boolean.TRUE;
                 break;
-            }
 
             default :
         }
 
-        Statement[] statements = new Statement[]{ statementType,
-                statementDropGen, statementGen, statementDef, statementNull };
-        String sql = getLastPart();
-        Object[] args = new Object[]{ StatementTypes.ALTER_COLUMN_PROPERTIES,
-                                      table, column,
-                                      Integer.valueOf(
-                                          columnIndex), statements };
+        String   sql  = getLastPart();
+        Object[] args = new Object[]{
+            StatementTypes.ALTER_COLUMN_PROPERTIES, table, column, type,
+            sequence, defaultExpr, Boolean.valueOf(isNewDefault), nullable
+        };
+        HsqlName[] writeLockNames =
+            database.schemaManager.getCatalogAndBaseTableNames(
+                table.getName());
 
-        statementDef = new StatementSchema(
+        return new StatementSchema(
             sql,
             StatementTypes.ALTER_TABLE,
             args,
             null,
             writeLockNames);
-
-        return statementDef;
     }
 
     /**
