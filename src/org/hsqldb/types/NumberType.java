@@ -185,7 +185,7 @@ public final class NumberType extends Type {
             case Types.SQL_REAL :
             case Types.SQL_FLOAT :
             case Types.SQL_DOUBLE :
-                return displaySize() - 1;
+                return 22;
 
             case Types.SQL_NUMERIC :
             case Types.SQL_DECIMAL :
@@ -219,7 +219,7 @@ public final class NumberType extends Type {
             case Types.SQL_FLOAT :
             case Types.SQL_REAL :
             case Types.SQL_DOUBLE :
-                return 23;                   // String.valueOf(-Double.MAX_VALUE).length();
+                return 24;                   // "-1.2345678901234567E-300".length()
 
             case Types.SQL_BIGINT :
                 return 20;                   // decimal precision + "-".length();
