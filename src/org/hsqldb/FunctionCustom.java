@@ -2789,9 +2789,15 @@ public class FunctionCustom extends FunctionSQL {
                     return null;
                 }
 
-                return Type.SQL_TIMESTAMP_WITH_TIME_ZONE.changeZone(
+                // a value without zone is a time in the zone of the session
+                Object value = Type.SQL_TIMESTAMP_WITH_TIME_ZONE.convertToType(
                     session,
                     data[0],
+                    nodes[0].dataType);
+
+                return Type.SQL_TIMESTAMP_WITH_TIME_ZONE.changeZone(
+                    session,
+                    value,
                     Type.SQL_TIMESTAMP_WITH_TIME_ZONE,
                     0,
                     false);
@@ -4498,6 +4504,10 @@ public class FunctionCustom extends FunctionSQL {
             case FUNC_SYS_EXTRACT_UTC :
                 if (nodes[0].dataType == null) {
                     nodes[0].dataType = Type.SQL_TIMESTAMP_WITH_TIME_ZONE;
+                }
+
+                if (!nodes[0].dataType.isDateOrTimestampType()) {
+                    checkOpening(session);
                 }
 
                 dataType = Type.SQL_TIMESTAMP;
