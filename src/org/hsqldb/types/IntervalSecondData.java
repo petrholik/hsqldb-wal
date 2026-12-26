@@ -86,7 +86,7 @@ public class IntervalSecondData {
 
     public IntervalSecondData(long seconds, int nanos, IntervalType type) {
 
-        if (seconds >= type.getIntervalValueLimit()) {
+        if (Math.abs(seconds) >= type.getIntervalValueLimit()) {
             throw Error.error(ErrorCode.X_22015);
         }
 
@@ -139,7 +139,7 @@ public class IntervalSecondData {
         seconds     /= scaleFactor;
         seconds     *= scaleFactor;
 
-        if (seconds >= type.getIntervalValueLimit()) {
+        if (Math.abs(seconds) >= type.getIntervalValueLimit()) {
             throw Error.error(ErrorCode.X_22015);
         }
 

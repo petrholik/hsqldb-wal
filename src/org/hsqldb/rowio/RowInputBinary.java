@@ -48,7 +48,6 @@ import org.hsqldb.types.ClobData;
 import org.hsqldb.types.ClobDataID;
 import org.hsqldb.types.IntervalMonthData;
 import org.hsqldb.types.IntervalSecondData;
-import org.hsqldb.types.IntervalType;
 import org.hsqldb.types.JavaObjectData;
 import org.hsqldb.types.TimeData;
 import org.hsqldb.types.TimestampData;
@@ -273,7 +272,7 @@ public class RowInputBinary extends RowInputBase implements RowInputInterface {
     protected IntervalMonthData readYearMonthInterval(Type type) {
         long months = readLong();
 
-        return new IntervalMonthData(months, (IntervalType) type);
+        return new IntervalMonthData(months);
     }
 
     protected IntervalSecondData readDaySecondInterval(Type type) {
@@ -281,7 +280,7 @@ public class RowInputBinary extends RowInputBase implements RowInputInterface {
         long seconds = readLong();
         int  nanos   = readInt();
 
-        return new IntervalSecondData(seconds, nanos, (IntervalType) type);
+        return new IntervalSecondData(seconds, nanos);
     }
 
     protected Object readOther() {

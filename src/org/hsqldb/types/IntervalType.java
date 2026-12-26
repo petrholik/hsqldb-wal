@@ -480,21 +480,43 @@ public final class IntervalType extends DTIType {
             return null;
         }
 
+        // the fields after the last one of this type are removed
         if (a instanceof IntervalMonthData) {
-            IntervalMonthData im = (IntervalMonthData) a;
+            long months = ((IntervalMonthData) a).units;
+            long units  = typeCode == Types.SQL_INTERVAL_YEAR
+                          ? months - months % 12
+                          : months;
 
-            if (im.units > getIntervalValueLimit()) {
-                throw Error.error(ErrorCode.X_22015);
-            }
+            checkLimit(units);
+
+            return units == months
+                   ? a
+                   : new IntervalMonthData(units);
         } else if (a instanceof IntervalSecondData) {
             IntervalSecondData is = (IntervalSecondData) a;
+            long units = is.units
+                         - is.units % DTIType.yearToSecondFactors[endPartIndex];
+            int nanos = endIntervalType == Types.SQL_INTERVAL_SECOND
+                        ? is.nanos - is.nanos % DTIType.nanoScaleFactors[scale]
+                        : 0;
 
-            if (is.units > getIntervalValueLimit()) {
-                throw Error.error(ErrorCode.X_22015);
-            }
+            checkLimit(units);
+
+            return units == is.units && nanos == is.nanos
+                   ? a
+                   : new IntervalSecondData(units, nanos);
         }
 
         return a;
+    }
+
+    private void checkLimit(long units) {
+
+        long limit = getIntervalValueLimit();
+
+        if (units >= limit || units <= -limit) {
+            throw Error.error(ErrorCode.X_22015);
+        }
     }
 
     public Object convertToType(
@@ -514,11 +536,13 @@ public final class IntervalType extends DTIType {
             // fall through
             case Types.SQL_CHAR :
             case Types.SQL_VARCHAR : {
-                return session.getScanner()
-                              .convertToDatetimeInterval(
-                                  session,
-                                  (String) a,
-                                  this);
+                a = session.getScanner()
+                           .convertToDatetimeInterval(
+                               session,
+                               (String) a,
+                               this);
+
+                return convertToTypeLimits(session, a);
             }
 
             case Types.TINYINT :
@@ -537,6 +561,8 @@ public final class IntervalType extends DTIType {
                 }
 
                 long value = ((Number) a).longValue();
+
+                checkLimit(value);
 
                 switch (this.endIntervalType) {
 
@@ -573,7 +599,9 @@ public final class IntervalType extends DTIType {
                             }
                         }
 
-                        return new IntervalSecondData(value, nanos, this);
+                        return convertToTypeLimits(
+                            session,
+                            new IntervalSecondData(value, nanos));
                     }
 
                     default :
@@ -581,57 +609,25 @@ public final class IntervalType extends DTIType {
                 }
             }
 
-            case Types.SQL_INTERVAL_YEAR : {
-                long months = (((IntervalMonthData) a).units / 12) * 12L;
-
-                return new IntervalMonthData(months, this);
-            }
-
+            case Types.SQL_INTERVAL_YEAR :
             case Types.SQL_INTERVAL_YEAR_TO_MONTH :
-            case Types.SQL_INTERVAL_MONTH : {
-                long months = ((IntervalMonthData) a).units;
-
-                return new IntervalMonthData(months, this);
-            }
-
-            case Types.SQL_INTERVAL_DAY : {
-                long seconds = ((IntervalSecondData) a).units;
-
-                seconds = (seconds / DTIType.yearToSecondFactors[2])
-                          * DTIType.yearToSecondFactors[2];
-
-                return new IntervalSecondData(seconds, 0, this);
-            }
-
+            case Types.SQL_INTERVAL_MONTH :
+            case Types.SQL_INTERVAL_DAY :
             case Types.SQL_INTERVAL_DAY_TO_HOUR :
             case Types.SQL_INTERVAL_HOUR :
             case Types.SQL_INTERVAL_DAY_TO_MINUTE :
             case Types.SQL_INTERVAL_HOUR_TO_MINUTE :
-            case Types.SQL_INTERVAL_MINUTE : {
-                long seconds = ((IntervalSecondData) a).units;
-
-                seconds = (seconds / DTIType.yearToSecondFactors[endPartIndex])
-                          * DTIType.yearToSecondFactors[endPartIndex];
-
-                return new IntervalSecondData(seconds, 0, this);
-            }
-
+            case Types.SQL_INTERVAL_MINUTE :
             case Types.SQL_INTERVAL_DAY_TO_SECOND :
             case Types.SQL_INTERVAL_HOUR_TO_SECOND :
             case Types.SQL_INTERVAL_MINUTE_TO_SECOND :
-            case Types.SQL_INTERVAL_SECOND : {
-                long seconds = ((IntervalSecondData) a).units;
-                int  nanos   = ((IntervalSecondData) a).nanos;
-
-                if (scale == 0) {
-                    nanos = 0;
-                } else {
-                    nanos = (nanos / (DTIType.nanoScaleFactors[scale]))
-                            * (DTIType.nanoScaleFactors[scale]);
+            case Types.SQL_INTERVAL_SECOND :
+                if (isIntervalYearMonthType()
+                        != otherType.isIntervalYearMonthType()) {
+                    throw Error.error(ErrorCode.X_42561);
                 }
 
-                return new IntervalSecondData(seconds, nanos, this);
-            }
+                return convertToTypeLimits(session, a);
 
             default :
                 throw Error.error(ErrorCode.X_42561);
@@ -1238,6 +1234,21 @@ public final class IntervalType extends DTIType {
         return getIntervalType(type.typeCode, precision, fractionalPrecision);
     }
 
+    /**
+     * Returns the type for reading the values of this type from the .script
+     * file. Those stored by the versions that did not check all the limits can
+     * be larger.
+     */
+    public IntervalType getStoredType() {
+        return getIntervalType(
+            typeCode,
+            startIntervalType,
+            endIntervalType,
+            DTIType.maxIntervalSecondPrecision,
+            scale,
+            false);
+    }
+
     public static IntervalType getIntervalType(
             int type,
             long precision,
@@ -1676,7 +1687,6 @@ public final class IntervalType extends DTIType {
 
             case Types.SQL_INTERVAL_YEAR_TO_MONTH :
                 limit = DTIType.precisionLimits[(int) precision] * 12;
-                limit += 12;
                 break;
 
             case Types.SQL_INTERVAL_MONTH :
