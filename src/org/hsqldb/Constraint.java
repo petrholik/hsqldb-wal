@@ -1107,12 +1107,26 @@ public final class Constraint implements SchemaObject {
      * row in the main table.
      */
     void checkReferencedRows(Session session, Table table) {
+        checkReferencedRows(session, table, false);
+    }
+
+    /**
+     * @param isConstant true if all the rows have the same values
+     */
+    public void checkReferencedRows(
+            Session session,
+            Table table,
+            boolean isConstant) {
 
         RowIterator it = table.rowIterator(session);
 
         while (it.next()) {
             if (it.getCurrentRow().isCurrentSystemVersion()) {
                 checkInsert(session, table, it.getCurrent(), null);
+
+                if (isConstant) {
+                    break;
+                }
             }
         }
     }

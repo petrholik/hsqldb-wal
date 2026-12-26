@@ -627,6 +627,7 @@ public abstract class RowStoreAVL implements PersistentStore {
                 }
 
                 setLoggedRows(session, other, colIndex, adjust, defaults);
+                checkAddedForeignKeys(session, other, adjust);
             }
 
             if (table.isTemp()) {
@@ -676,6 +677,42 @@ public abstract class RowStoreAVL implements PersistentStore {
         }
 
         return list.toArray(new Constraint[list.size()]);
+    }
+
+    /**
+     * Checks the rows for the FOREIGN KEY constraints that the new table has
+     * and the old one does not. All the rows are in the new table, as they can
+     * reference each other. Rows of the log are not checked, like for CHECK.
+     */
+    private void checkAddedForeignKeys(
+            Session session,
+            PersistentStore other,
+            int adjust) {
+
+        if (adjust <= 0 || session.isProcessingLog()) {
+            return;
+        }
+
+        Table table = (Table) this.table;
+        Table old   = (Table) other.getTable();
+
+        for (Constraint c : table.getConstraints()) {
+            if (c.getConstraintType()
+                    != SchemaObject.ConstraintTypes.FOREIGN_KEY
+                    || old.getConstraint(c.getName().name) != null) {
+                continue;
+            }
+
+            int[]   columns    = c.getRefColumns();
+            boolean isConstant = true;
+
+            for (int i = 0; i < columns.length; i++) {
+                isConstant &= isDefaultConstant(table.getColumn(columns[i]));
+            }
+
+            // one row is enough when all have the same value
+            c.checkReferencedRows(session, table, isConstant);
+        }
     }
 
     /**
