@@ -31,6 +31,8 @@
 
 package org.hsqldb;
 
+import java.util.Arrays;
+
 import org.hsqldb.HsqlNameManager.HsqlName;
 import org.hsqldb.error.Error;
 import org.hsqldb.error.ErrorCode;
@@ -1645,6 +1647,11 @@ public class TableWorks {
             try {
                 setColumnType(oldCol, newCol, colIndex, generated);
 
+                if (!oldType.equals(newType)
+                        && isGeneratedChanged(generated)) {
+                    retypeColumn(oldCol.duplicate(), colIndex, generated);
+                }
+
                 done = true;
             } finally {
                 if (!done) {
@@ -1670,7 +1677,66 @@ public class TableWorks {
             checkConvertColDataType(oldCol, newCol);
         }
 
-        retypeColumn(newCol, colIndex);
+        retypeColumn(newCol, colIndex, table.getGeneratedColumns(colIndex));
+    }
+
+    /**
+     * Returns true if the values of generated columns are different after the
+     * type of a column that they use is changed, although its own values are
+     * the same. The result of a division depends on the type, for example.
+     */
+    private boolean isGeneratedChanged(int[] columns) {
+
+        if (columns.length == 0) {
+            return false;
+        }
+
+        if (session.isProcessingLog()) {
+            if (session.sessionData.loggedRows != null) {
+                return true;
+            }
+
+            // when they were different, all the rows were logged
+            for (int i = 0; i < columns.length; i++) {
+                if (!table.getColumn(columns[i])
+                          .getGeneratingExpression()
+                          .isReproducible()) {
+                    return false;
+                }
+            }
+        }
+
+        for (int i = 0; i < columns.length; i++) {
+
+            // other sessions have their own rows, and each LOB is different
+            if (table.isTemp
+                    || table.getColumnTypes()[columns[i]].isLobType()) {
+                return true;
+            }
+        }
+
+        RowIterator it        = table.rowIterator(session);
+        Object[]    oldValues = new Object[columns.length];
+        Object[]    newValues = new Object[columns.length];
+
+        while (it.next()) {
+            Object[] data = it.getCurrent();
+
+            for (int i = 0; i < columns.length; i++) {
+                oldValues[i] = data[columns[i]];
+                newValues[i] = table.getColumnDefaultOrGeneratedValue(
+                    session,
+                    table.getColumn(columns[i]),
+                    data);
+            }
+
+            // the values can be arrays
+            if (!Arrays.deepEquals(oldValues, newValues)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -1769,8 +1835,23 @@ public class TableWorks {
      *
      * @param column Column
      * @param colIndex int
+     * @param generated columns that are computed from the column
      */
-    private void retypeColumn(ColumnSchema column, int colIndex) {
+    private void retypeColumn(
+            ColumnSchema column,
+            int colIndex,
+            int[] generated) {
+
+        // after the column, as the values are computed from the converted ones
+        int[] columns = new int[generated.length + 1];
+
+        columns[0] = colIndex;
+
+        for (int i = 0; i < generated.length; i++) {
+            table.checkColumnInFKConstraint(generated[i]);
+
+            columns[i + 1] = generated[i];
+        }
 
         Table tn = table.moveDefinition(
             session,
@@ -1784,7 +1865,7 @@ public class TableWorks {
             emptySet);
 
         checkTriggers(tn);
-        moveDataWithDependents(tn, new int[]{ colIndex }, 0);
+        moveDataWithDependents(tn, columns, 0);
         setNewTableInSchema(tn);
         updateConstraints(tn, emptySet);
         database.schemaManager.recompileDependentObjects(table);

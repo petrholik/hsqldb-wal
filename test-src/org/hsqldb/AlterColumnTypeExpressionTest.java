@@ -329,8 +329,8 @@ public class AlterColumnTypeExpressionTest extends TestCase {
     }
 
     public void testNewRows() throws SQLException {
-        check("MEMORY", false, false);
-        check("CACHED", false, true);
+        check("MEMORY", true, false);
+        check("CACHED", true, true);
     }
 
     /** the expression can't be compiled with the new type */

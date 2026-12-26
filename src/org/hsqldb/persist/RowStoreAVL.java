@@ -602,7 +602,11 @@ public abstract class RowStoreAVL implements PersistentStore {
                                     ? getDefaults(session, colIndex, logged)
                                     : null;
 
-                addedChecks = getAddedChecks(session, other, adjust);
+                addedChecks = getAddedChecks(
+                    session,
+                    other,
+                    colIndex,
+                    adjust);
 
                 if (!copyRows(session, other, colIndex, adjust, defaults)) {
                     do {
@@ -652,16 +656,17 @@ public abstract class RowStoreAVL implements PersistentStore {
 
     /**
      * Returns the CHECK constraints that the new table has and the old one
-     * does not. All the rows must satisfy them. In the replay of the log, the
-     * rows did when the statement was executed, except by earlier versions,
-     * which did not check them.
+     * does not, and those on converted columns. All the rows must satisfy
+     * them. In the replay of the log, the rows did when the statement was
+     * executed, except by earlier versions, which did not check them.
      */
     private Constraint[] getAddedChecks(
             Session session,
             PersistentStore other,
+            int[] colIndex,
             int adjust) {
 
-        if (adjust <= 0 || session.isProcessingLog()) {
+        if (adjust < 0 || session.isProcessingLog()) {
             return Constraint.emptyArray;
         }
 
@@ -670,8 +675,18 @@ public abstract class RowStoreAVL implements PersistentStore {
         HsqlArrayList<Constraint> list  = new HsqlArrayList<>();
 
         for (Constraint c : table.getConstraints()) {
-            if (c.getConstraintType() == SchemaObject.ConstraintTypes.CHECK
-                    && old.getConstraint(c.getName().name) == null) {
+            if (c.getConstraintType() != SchemaObject.ConstraintTypes.CHECK) {
+                continue;
+            }
+
+            boolean isAdded = adjust > 0
+                              && old.getConstraint(c.getName().name) == null;
+
+            for (int i = 0; adjust == 0 && i < colIndex.length; i++) {
+                isAdded |= c.hasColumn(colIndex[i]);
+            }
+
+            if (isAdded) {
                 list.add(c);
             }
         }
@@ -790,7 +805,12 @@ public abstract class RowStoreAVL implements PersistentStore {
         ArrayUtil.copyAdjustArray(olddata, data, colIndex, adjust);
 
         for (int i = 0; i < colIndex.length; i++) {
-            if (adjust == 0) {
+            if (adjust == 0 && table.getColumn(colIndex[i]).isGenerated()) {
+                data[colIndex[i]] = table.getColumnDefaultOrGeneratedValue(
+                    session,
+                    table.getColumn(colIndex[i]),
+                    data);
+            } else if (adjust == 0) {
                 Type oldtype  = other.getTable().getColumnTypes()[colIndex[i]];
                 Type newtype  = table.getColumnTypes()[colIndex[i]];
                 Object oldvalue = olddata[colIndex[i]];
@@ -917,7 +937,11 @@ public abstract class RowStoreAVL implements PersistentStore {
             ColumnSchema column = table.getColumn(colIndex[i]);
             boolean isReproducible;
 
-            if (adjust == 0) {
+            if (adjust == 0 && column.isGenerated()) {
+                isReproducible = column.getGeneratingExpression()
+                                       .isReproducible()
+                                 && !column.getDataType().isLobType();
+            } else if (adjust == 0) {
                 isReproducible =
                     isConversionReproducible(
                         other.getTable().getColumnTypes()[colIndex[i]],

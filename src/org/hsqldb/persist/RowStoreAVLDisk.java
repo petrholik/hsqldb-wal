@@ -852,6 +852,7 @@ public class RowStoreAVLDisk extends RowStoreAVL {
 
                 // the conversion can create LOBs
                 if (table.getColumn(colIndex[i]).isIdentity()
+                        || table.getColumn(colIndex[i]).isGenerated()
                         || oldType.isLobType()
                         || newType.isLobType()
                         || oldType.isArrayType()

@@ -772,7 +772,7 @@ public final class Constraint implements SchemaObject {
         }
     }
 
-    boolean hasColumn(int colIndex) {
+    public boolean hasColumn(int colIndex) {
 
         switch (constType) {
 
