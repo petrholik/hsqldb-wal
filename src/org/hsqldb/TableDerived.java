@@ -66,6 +66,9 @@ public class TableDerived extends Table {
     int             depth;
     boolean         canRecompile = false;
 
+    // query compiled for the statement, when the one of the view is used
+    private QueryExpression statementExpression;
+
     // used more than once in the statement, must not be changed for one use
     boolean isShared;
 
@@ -408,8 +411,27 @@ public class TableDerived extends Table {
         return getNavigator(session).hasUniqueNotNullRows();
     }
 
+    /**
+     * Uses the query of the view itself, when no conditions of the statement
+     * are added to it.
+     */
     void resetToView() {
+
+        if (statementExpression == null) {
+            statementExpression = queryExpression;
+        }
+
         queryExpression = view.getQueryExpression();
+    }
+
+    /**
+     * Uses the query that was compiled for the statement, which can be changed.
+     */
+    void resetToStatement() {
+        if (statementExpression != null) {
+            queryExpression     = statementExpression;
+            statementExpression = null;
+        }
     }
 
     public void materialise(Session session) {

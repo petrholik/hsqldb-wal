@@ -1077,6 +1077,8 @@ public class RangeVariable {
             }
         }
 
+        ((TableDerived) rangeTable).resetToStatement();
+
         QueryExpression queryExpression = rangeTable.getQueryExpression();
 
         colExpr = ((QuerySpecification) queryExpression).exprColumns;
@@ -1084,10 +1086,11 @@ public class RangeVariable {
         for (int i = 0; i < conditionsList.size(); i++) {
             Expression e = conditionsList.get(i);
 
+            // not the ranges of the subqueries in the columns of the query
+            OrderedHashSet<RangeVariable> set = e.collectRangeVariables(null);
+
             e = e.duplicate();
             e = e.replaceColumnReferences(session, this, colExpr);
-
-            OrderedHashSet<RangeVariable> set = e.collectRangeVariables(null);
 
             if (set != null) {
                 for (int j = 0; j < set.size(); j++) {
