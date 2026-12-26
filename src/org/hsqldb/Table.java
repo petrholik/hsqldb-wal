@@ -38,6 +38,7 @@ import org.hsqldb.error.HsqlException;
 import org.hsqldb.index.Index;
 import org.hsqldb.index.Index.IndexUse;
 import org.hsqldb.lib.ArrayUtil;
+import org.hsqldb.lib.HashSet;
 import org.hsqldb.lib.HsqlArrayList;
 import org.hsqldb.lib.OrderedHashMap;
 import org.hsqldb.lib.OrderedHashSet;
@@ -1148,69 +1149,89 @@ public class Table extends TableBase implements SchemaObject {
                : null;
     }
 
-    /** columnMap is null for deletes */
+    /**
+     * Collects the tables with the rows that may reference the changed rows.
+     * They are read even when the constraint has no action, as a transaction
+     * that has not ended may have added such a row. columnMap is null for
+     * deletes.
+     */
     void collectFKReadLocks(int[] columnMap, OrderedHashSet<HsqlName> set) {
-
-        for (int i = 0; i < fkMainConstraints.length; i++) {
-            Constraint constraint  = fkMainConstraints[i];
-            Table      ref         = constraint.getRef();
-            int[]      mainColumns = constraint.getMainColumns();
-
-            if (ref == this) {
-                continue;
-            }
-
-            if (columnMap == null) {
-                if (constraint.core.hasDeleteAction) {
-                    int[] cols = constraint.getDeleteAction()
-                                 == SchemaObject.ReferentialAction.CASCADE
-                                 ? null
-                                 : constraint.getRefColumns();
-
-                    if (set.add(ref.getName())) {
-                        ref.collectFKReadLocks(cols, set);
-                    }
-                }
-            } else if (ArrayUtil.haveCommonElement(columnMap, mainColumns)) {
-                if (set.add(ref.getName())) {
-                    ref.collectFKReadLocks(constraint.getRefColumns(), set);
-                }
-            }
-        }
+        collectFKLocks(columnMap, set, false, new HashSet<>(), new HashSet<>());
     }
 
-    /** columnMap is null for deletes */
+    /**
+     * Collects the tables that are changed by the referential actions.
+     * columnMap is null for deletes
+     */
     void collectFKWriteLocks(int[] columnMap, OrderedHashSet<HsqlName> set) {
+        collectFKLocks(columnMap, set, true, new HashSet<>(), new HashSet<>());
+    }
+
+    /**
+     * The sets have the constraints already followed for deletes and updates.
+     */
+    private void collectFKLocks(
+            int[] columnMap,
+            OrderedHashSet<HsqlName> set,
+            boolean write,
+            HashSet<Constraint> deletes,
+            HashSet<Constraint> updates) {
+
+        boolean delete = columnMap == null;
 
         for (int i = 0; i < fkMainConstraints.length; i++) {
-            Constraint constraint  = fkMainConstraints[i];
-            Table      ref         = constraint.getRef();
-            int[]      mainColumns = constraint.getMainColumns();
+            Constraint constraint = fkMainConstraints[i];
+            Table      ref        = constraint.getRef();
 
-            if (ref == this) {
+            if (!delete
+                    && !ArrayUtil.haveCommonElement(
+                        columnMap,
+                        constraint.getMainColumns())) {
                 continue;
             }
 
-            if (columnMap == null) {
-                if (constraint.core.hasDeleteAction) {
-                    int[] cols = constraint.getDeleteAction()
-                                 == SchemaObject.ReferentialAction.CASCADE
-                                 ? null
-                                 : constraint.getRefColumns();
+            boolean hasAction = delete
+                                ? constraint.core.hasDeleteAction
+                                : constraint.core.hasUpdateAction;
 
-                    if (set.add(ref.getName())) {
-                        ref.collectFKWriteLocks(cols, set);
-                    }
-                }
-            } else if (ArrayUtil.haveCommonElement(columnMap, mainColumns)) {
-                if (constraint.core.hasUpdateAction) {
-                    if (set.add(ref.getName())) {
-                        ref.collectFKWriteLocks(
-                            constraint.getRefColumns(),
-                            set);
+            if (ref != this && (hasAction || !write)) {
+                set.add(ref.getName());
+            }
+
+            HashSet<Constraint> followed = delete
+                                           ? deletes
+                                           : updates;
+
+            if (!hasAction || !followed.add(constraint)) {
+                continue;
+            }
+
+            int[] cols = delete
+                         && constraint.getDeleteAction()
+                            == SchemaObject.ReferentialAction.CASCADE
+                         ? null
+                         : constraint.getRefColumns();
+
+            // the action checks the other keys and fires the triggers
+            if (cols != null && !write) {
+                for (int j = 0; j < ref.fkConstraints.length; j++) {
+                    if (ArrayUtil.haveCommonElement(
+                            cols,
+                            ref.fkConstraints[j].getRefColumns())) {
+                        set.add(ref.fkConstraints[j].getMain().getName());
                     }
                 }
             }
+
+            StatementDML.getTriggerTableNames(
+                ref,
+                cols == null
+                ? StatementTypes.DELETE_WHERE
+                : StatementTypes.UPDATE_WHERE,
+                false,
+                set,
+                write);
+            ref.collectFKLocks(cols, set, write, deletes, updates);
         }
     }
 

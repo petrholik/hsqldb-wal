@@ -362,7 +362,17 @@ public class StatementDML extends StatementDMQL {
     }
 
     // this fk references -> other  :  other read lock
+    /**
+     * The type of the change for the locks. A change of a ResultSet row has its
+     * own statement type.
+     */
+    int getChangeType() {
+        return type;
+    }
+
     void collectTableNamesForRead(OrderedHashSet<HsqlName> set) {
+
+        int type = getChangeType();
 
         if (baseTable.isView()) {
             getTriggerTableNames(set, false);
@@ -410,9 +420,12 @@ public class StatementDML extends StatementDMQL {
             }
 
             if (type == StatementTypes.UPDATE_WHERE
-                    || type == StatementTypes.MERGE) {
+                    || updateExpressions.length != 0) {
                 baseTable.collectFKReadLocks(updateColumnMap, set);
-            } else if (type == StatementTypes.DELETE_WHERE) {
+            }
+
+            if (type == StatementTypes.DELETE_WHERE
+                    || mergeDeleteCondition != null) {
                 baseTable.collectFKReadLocks(null, set);
             }
 
@@ -447,6 +460,8 @@ public class StatementDML extends StatementDMQL {
 
     void collectTableNamesForWrite(OrderedHashSet<HsqlName> set) {
 
+        int type = getChangeType();
+
         // other fk references this :  if constraint trigger action  : other write lock
         if (baseTable.isView()) {
             getTriggerTableNames(set, true);
@@ -454,11 +469,12 @@ public class StatementDML extends StatementDMQL {
             set.add(baseTable.getName());
 
             if (type == StatementTypes.UPDATE_WHERE
-                    || type == StatementTypes.MERGE) {
-                if (updateExpressions.length != 0) {
-                    baseTable.collectFKWriteLocks(updateColumnMap, set);
-                }
-            } else if (type == StatementTypes.DELETE_WHERE) {
+                    || updateExpressions.length != 0) {
+                baseTable.collectFKWriteLocks(updateColumnMap, set);
+            }
+
+            if (type == StatementTypes.DELETE_WHERE
+                    || mergeDeleteCondition != null) {
                 baseTable.collectFKWriteLocks(null, set);
             }
 
@@ -600,9 +616,23 @@ public class StatementDML extends StatementDMQL {
     }
 
     void getTriggerTableNames(OrderedHashSet<HsqlName> set, boolean write) {
+        getTriggerTableNames(
+            baseTable,
+            getChangeType(),
+            mergeDeleteCondition != null,
+            set,
+            write);
+    }
 
-        for (int i = 0; i < baseTable.triggerList.length; i++) {
-            TriggerDef td = baseTable.triggerList[i];
+    static void getTriggerTableNames(
+            Table table,
+            int type,
+            boolean isMergeDelete,
+            OrderedHashSet<HsqlName> set,
+            boolean write) {
+
+        for (int i = 0; i < table.triggerList.length; i++) {
+            TriggerDef td = table.triggerList[i];
 
             switch (type) {
 
@@ -630,7 +660,7 @@ public class StatementDML extends StatementDMQL {
                                == StatementTypes.UPDATE_WHERE
                             || (td.getStatementType()
                                 == StatementTypes.DELETE_WHERE
-                                && mergeDeleteCondition != null)) {
+                                && isMergeDelete)) {
                         break;
                     }
 

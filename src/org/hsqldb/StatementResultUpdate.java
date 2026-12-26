@@ -36,6 +36,7 @@ import org.hsqldb.error.Error;
 import org.hsqldb.error.ErrorCode;
 import org.hsqldb.lib.ArrayUtil;
 import org.hsqldb.lib.HsqlArrayList;
+import org.hsqldb.lib.OrderedHashSet;
 import org.hsqldb.navigator.RowSetNavigatorData;
 import org.hsqldb.navigator.RowSetNavigatorDataChange;
 import org.hsqldb.persist.PersistentStore;
@@ -72,7 +73,8 @@ public class StatementResultUpdate extends StatementDML {
 
         super();
 
-        writeTableNames = new HsqlName[1];
+        routines   = Routine.emptyArray;
+        subqueries = TableDerived.emptyArray;
 
         setCompileTimestamp(Long.MAX_VALUE);
     }
@@ -130,19 +132,14 @@ public class StatementResultUpdate extends StatementDML {
                     session.sessionContext.getRowSetDataChange();
                 Object[] data = (Object[]) ArrayUtil.duplicateArray(
                     row.getData());
-                boolean[] columnCheck = baseTable.getNewColumnCheckList();
 
                 for (int i = 0; i < baseColumnMap.length; i++) {
                     if (types[i] == Type.SQL_ALL_TYPES) {
                         continue;
                     }
 
-                    data[baseColumnMap[i]]        = args[i];
-                    columnCheck[baseColumnMap[i]] = true;
+                    data[baseColumnMap[i]] = args[i];
                 }
-
-                updateColumnMap = ArrayUtil.booleanArrayToIntIndexes(
-                    columnCheck);
 
                 list.addRow(
                     session,
@@ -323,13 +320,73 @@ public class StatementResultUpdate extends StatementDML {
         this.baseTable            = qe.getBaseTable();
         this.types                = types;
         this.baseColumnMap        = qe.getBaseTableColumnMap();
-        this.writeTableNames[0]   = baseTable.getName();
         this.rangeVariables       = qe.getRangeVariables();
         this.targetRangeVariables = qe.getRangeVariables();
+
+        if (action == ResultConstants.UPDATE_CURSOR) {
+            setUpdateColumnMap();
+        }
+
+        setTableNames();
 
         // used for statement logging - needs improvements to list only the updated values
         this.sql               = statement.getSQL();
         this.parameterMetaData = qe.getMetaData();
+    }
+
+    private void setUpdateColumnMap() {
+
+        boolean[] columnCheck = baseTable.getNewColumnCheckList();
+
+        for (int i = 0; i < baseColumnMap.length; i++) {
+            if (types[i] != Type.SQL_ALL_TYPES) {
+                columnCheck[baseColumnMap[i]] = true;
+            }
+        }
+
+        updateColumnMap = ArrayUtil.booleanArrayToIntIndexes(columnCheck);
+    }
+
+    /**
+     * The tables of the foreign keys and triggers are locked as well, as for
+     * the other statements that change a table.
+     */
+    private void setTableNames() {
+
+        OrderedHashSet<HsqlName> set = new OrderedHashSet<>();
+
+        collectTableNamesForWrite(set);
+
+        writeTableNames = new HsqlName[set.size()];
+
+        set.toArray(writeTableNames);
+        set.clear();
+        collectTableNamesForRead(set);
+        set.removeAll(writeTableNames);
+
+        readTableNames = new HsqlName[set.size()];
+
+        set.toArray(readTableNames);
+    }
+
+    int getChangeType() {
+
+        switch (actionType) {
+
+            case ResultConstants.UPDATE_CURSOR :
+                return StatementTypes.UPDATE_WHERE;
+
+            case ResultConstants.DELETE_CURSOR :
+                return StatementTypes.DELETE_WHERE;
+
+            case ResultConstants.INSERT_CURSOR :
+                return StatementTypes.INSERT;
+
+            default :
+                throw Error.runtimeError(
+                    ErrorCode.U_S0500,
+                    "StatementResultUpdate");
+        }
     }
 
     /**
