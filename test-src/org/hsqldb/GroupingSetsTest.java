@@ -1,0 +1,280 @@
+/* Copyright (c) 2026, Holik Labs s.r.o.
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions are met:
+ *
+ * Redistributions of source code must retain the above copyright notice, this
+ * list of conditions and the following disclaimer.
+ *
+ * Redistributions in binary form must reproduce the above copyright notice,
+ * this list of conditions and the following disclaimer in the documentation
+ * and/or other materials provided with the distribution.
+ *
+ * Neither the name of Holik Labs s.r.o. nor the names of its contributors
+ * may be used to endorse or promote products derived from this software
+ * without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ * ARE DISCLAIMED. IN NO EVENT SHALL HOLIK LABS S.R.O. OR CONTRIBUTORS BE
+ * LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+ * POSSIBILITY OF SUCH DAMAGE.
+ */
+package org.hsqldb;
+
+import java.sql.Array;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Random;
+
+import junit.framework.TestCase;
+
+import org.hsqldb.testbase.ForSubject;
+
+/**
+ * ROLLUP, CUBE and GROUPING SETS return the same rows as a query for each of
+ * the grouping sets.
+ */
+@ForSubject(QuerySpecification.class)
+public class GroupingSetsTest extends TestCase {
+
+    /** specification and the columns of each of its sets */
+    static final String[][] specifications = {
+        { "ROLLUP(a, b)", "ab", "a", "" },
+        { "ROLLUP(a, b, c)", "abc", "ab", "a", "" },
+        { "CUBE(a, b)", "ab", "a", "b", "" },
+        { "ROLLUP((a, b), c)", "abc", "ab", "" },
+        { "CUBE(a, (b, c))", "abc", "a", "bc", "" },
+        { "GROUPING SETS((a, b), a, ())", "ab", "a", "" },
+        { "GROUPING SETS(a, b, c)", "a", "b", "c" },
+        { "GROUPING SETS(a, a, ())", "a", "a", "" },
+        { "a, ROLLUP(b, c)", "abc", "ab", "a" },
+        { "ROLLUP(a), CUBE(b)", "ab", "a", "b", "" },
+        { "GROUPING SETS(ROLLUP(a, b), c)", "ab", "a", "", "c" },
+        { "DISTINCT GROUPING SETS(a, a, (), ())", "a", "" },
+        { "a, b", "ab" }, { "(a, b), c", "abc" }, { "a, ()", "a" }
+    };
+
+    //
+    private Connection connection;
+    private Statement  st;
+
+    protected void setUp() throws Exception {
+        connection = DriverManager.getConnection("jdbc:hsqldb:mem:groupingsets",
+                "SA", "");
+        st         = connection.createStatement();
+
+        st.execute("CREATE TABLE t(a INT, b INT, c VARCHAR(5), i INT, l BIGINT,"
+                   + " d DECIMAL(8,2), r DOUBLE, s VARCHAR(5), dt DATE, iv"
+                   + " INTERVAL DAY TO SECOND(2), bo BOOLEAN)");
+    }
+
+    protected void tearDown() throws Exception {
+        st.execute("SHUTDOWN");
+    }
+
+    private List<String> query(String sql) throws SQLException {
+
+        List<String> list = new ArrayList<>();
+
+        try (ResultSet rs = st.executeQuery(sql)) {
+            int count = rs.getMetaData().getColumnCount();
+
+            while (rs.next()) {
+                StringBuilder sb = new StringBuilder();
+
+                for (int i = 1; i <= count; i++) {
+                    Object value = rs.getObject(i);
+
+                    if (value instanceof Array) {
+                        String[] array = Arrays.toString(
+                            (Object[]) ((Array) value).getArray()).split(
+                            "[^0-9a-z]+");
+
+                        Arrays.sort(array);
+
+                        value = Arrays.toString(array);
+                    } else if (value instanceof Double) {
+                        value = String.format("%.6e", value);
+                    } else {
+                        value = rs.getString(i);
+                    }
+
+                    sb.append(i == 1
+                              ? ""
+                              : ",").append(value);
+                }
+
+                list.add(sb.toString());
+            }
+        } catch (SQLException e) {
+            throw new SQLException(sql + " " + e.getMessage(),
+                                   e.getSQLState(), e);
+        }
+
+        return list;
+    }
+
+    private void assertQuery(String sql, String... rows) throws SQLException {
+        assertEquals(sql, Arrays.asList(rows).toString(),
+                     query(sql).toString());
+    }
+
+    /** the table with random values, a part of them NULL */
+    private void fill(int rows) throws SQLException {
+
+        Random random = new Random(rows);
+
+        st.execute("DELETE FROM t");
+
+        for (int i = 0; i < rows; i++) {
+            String[] values = {
+                "" + random.nextInt(3), "" + random.nextInt(3),
+                "'c" + random.nextInt(2) + "'", "" + random.nextInt(9),
+                random.nextInt(9) + "00000000000", random.nextInt(99) + ".25",
+                random.nextInt(9) + ".5E0", "'s" + random.nextInt(4) + "'",
+                "DATE '20" + (10 + random.nextInt(80)) + "-05-03'",
+                "INTERVAL '" + random.nextInt(9) + " 1:02:03.5' DAY TO SECOND",
+                random.nextBoolean()
+                ? "TRUE"
+                : "FALSE"
+            };
+
+            for (int j = 0; j < values.length; j++) {
+                if (random.nextInt(4) == 0) {
+                    values[j] = "NULL";
+                }
+            }
+
+            st.execute("INSERT INTO t VALUES (" + String.join(", ", values)
+                       + ")");
+        }
+    }
+
+    /** compares the rows with those of a query for each set */
+    private void assertSameAsGroups(String[] specification, String expressions,
+                                    String where) throws SQLException {
+
+        String columns = "";
+
+        for (String column : new String[]{ "a", "b", "c" }) {
+            for (int i = 1; i < specification.length; i++) {
+                if (specification[i].contains(column)) {
+                    columns += column + ", ";
+                    break;
+                }
+            }
+        }
+
+        String       sql    = "SELECT " + columns + expressions + " FROM t"
+                              + where + " GROUP BY " + specification[0];
+        List<String> actual   = query(sql);
+        List<String> expected = new ArrayList<>();
+
+        for (int i = 1; i < specification.length; i++) {
+            StringBuilder select  = new StringBuilder("SELECT ");
+            StringBuilder groupBy = new StringBuilder();
+
+            for (String column : columns.split(", ")) {
+                if (specification[i].contains(column)) {
+                    select.append(column).append(", ");
+                    groupBy.append(groupBy.length() == 0
+                                   ? " GROUP BY "
+                                   : ", ").append(column);
+                } else {
+                    select.append("CAST(NULL AS INT), ");
+                }
+            }
+
+            expected.addAll(query(select + expressions + " FROM t" + where
+                                  + groupBy));
+        }
+
+        Collections.sort(actual);
+        Collections.sort(expected);
+        assertEquals(sql, expected.toString(), actual.toString());
+    }
+
+    private void assertSameAsGroups(String expressions) throws SQLException {
+
+        for (String[] specification : specifications) {
+            for (String where : new String[]{ "", " WHERE i > 3",
+                                              " WHERE FALSE" }) {
+                assertSameAsGroups(specification, expressions, where);
+            }
+        }
+    }
+
+    /** groups with NULL values only and groups without rows for FILTER */
+    public void testAggregates() throws Exception {
+
+        for (int rows : new int[]{ 40, 7, 1, 0 }) {
+            fill(rows);
+            assertSameAsGroups("COUNT(*), COUNT(i), COUNT(DISTINCT s)");
+            assertSameAsGroups("SUM(i), AVG(i), MIN(i), MAX(i)");
+            assertSameAsGroups("SUM(l), AVG(l), MIN(l), MAX(l)");
+            assertSameAsGroups("SUM(d), AVG(d), MIN(d), MAX(d)");
+            assertSameAsGroups("SUM(r), AVG(r), MIN(r), MAX(r)");
+            assertSameAsGroups("AVG(dt), MIN(dt), MAX(dt), MIN(s), MAX(s)");
+            assertSameAsGroups("SUM(iv), AVG(iv), MIN(iv), MAX(iv)");
+            assertSameAsGroups("EVERY(bo), SOME(bo), ANY_VALUE(1)");
+            assertSameAsGroups("SUM(DISTINCT i), AVG(DISTINCT d)");
+            assertSameAsGroups("VAR_POP(i), VAR_SAMP(d), STDDEV_POP(r),"
+                               + " STDDEV_SAMP(l), VARIANCE(i), STDDEV(i)");
+            assertSameAsGroups("ARRAY_AGG(i), MEDIAN(i), MEDIAN(d)");
+            assertSameAsGroups("GROUP_CONCAT(s ORDER BY s),"
+                               + " GROUP_CONCAT(DISTINCT s ORDER BY s)");
+            assertSameAsGroups("SUM(i) + COUNT(*), CASE WHEN SUM(d) > 100"
+                               + " THEN MAX(s) ELSE 'x' END");
+        }
+    }
+
+    public void testFilter() throws Exception {
+
+        for (int rows : new int[]{ 40, 7, 0 }) {
+            fill(rows);
+
+            for (String filter : new String[]{ "i > 3", "b = 1", "c IS NULL",
+                                               "FALSE" }) {
+                filter = " FILTER (WHERE " + filter + ")";
+
+                assertSameAsGroups("COUNT(*)" + filter + ", SUM(i)" + filter
+                                   + ", SUM(d)" + filter + ", AVG(d)"
+                                   + filter);
+                assertSameAsGroups("COUNT(*), ARRAY_AGG(i)" + filter
+                                   + ", MEDIAN(i)" + filter
+                                   + ", GROUP_CONCAT(s ORDER BY s)" + filter);
+                assertSameAsGroups("MIN(s)" + filter + ", EVERY(bo)" + filter
+                                   + ", VAR_POP(i)" + filter
+                                   + ", COUNT(DISTINCT i)" + filter);
+            }
+        }
+    }
+
+    public void testNullGroup() throws Exception {
+
+        st.execute("INSERT INTO t(a, b, d) VALUES (1, 1, 1.50), (1, 2, NULL),"
+                   + " (2, 1, NULL), (2, 2, NULL)");
+        assertQuery("SELECT a, b, SUM(d) FROM t GROUP BY ROLLUP(a, b) ORDER BY"
+                    + " a, b, 3", "null,null,1.50", "1,null,1.50", "1,1,1.50",
+                                  "1,2,null", "2,null,null", "2,1,null",
+                                  "2,2,null");
+        assertQuery("SELECT a, SUM(d) FILTER (WHERE b = 1), COUNT(*) FILTER"
+                    + " (WHERE b = 3) FROM t GROUP BY ROLLUP(a) ORDER BY a",
+                    "null,1.50,0", "1,1.50,0", "2,null,0");
+    }
+}

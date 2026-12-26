@@ -370,6 +370,11 @@ public class ExpressionArrayAggregate extends Expression {
             SetFunction currValue,
             SetFunction value) {
 
+        // no value was collected in the group
+        if (value == null) {
+            return currValue;
+        }
+
         if (currValue == null) {
             currValue = new SetFunctionValueArray();
         }

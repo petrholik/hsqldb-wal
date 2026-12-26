@@ -730,6 +730,8 @@ public class SetFunctionValueAggregate implements SetFunction {
 
         SetFunctionValueAggregate item = (SetFunctionValueAggregate) group;
 
+        hasNull |= item.hasNull;
+
         if (isDistinct) {
             HashSet<Object>  otherSet = item.distinctValues;
             Iterator<Object> it       = otherSet.iterator();
@@ -813,7 +815,7 @@ public class SetFunctionValueAggregate implements SetFunction {
                     case Types.SQL_DECIMAL :
                         if (currentBigDecimal == null) {
                             currentBigDecimal = item.currentBigDecimal;
-                        } else {
+                        } else if (item.currentBigDecimal != null) {
                             currentBigDecimal = currentBigDecimal.add(
                                 item.currentBigDecimal);
                         }

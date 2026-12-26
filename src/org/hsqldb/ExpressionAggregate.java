@@ -522,6 +522,11 @@ public class ExpressionAggregate extends Expression {
             SetFunction currValue,
             SetFunction value) {
 
+        // the FILTER condition was not true for any row of the group
+        if (value == null) {
+            return currValue;
+        }
+
         if (currValue == null) {
             currValue = getSetFunction(session);
         }
