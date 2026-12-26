@@ -2168,6 +2168,12 @@ public class QuerySpecification extends QueryExpression {
 
             column.setType(e.getDataType());
 
+            // the column may be that of a view
+            if (isUpdatable && columnMap[i] != -1) {
+                column.setWriteable(
+                    baseTable.getColumn(columnMap[i]).isWriteable());
+            }
+
             SimpleName alias    = e.getSimpleName();
             String     colLabel = alias == null
                                   ? ""

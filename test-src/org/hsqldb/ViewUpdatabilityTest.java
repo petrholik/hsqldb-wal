@@ -276,6 +276,9 @@ public class ViewUpdatabilityTest extends TestCase {
                         assertTrue(query, rs.next()
                                    || view[0].contains("EXCEPT"));
 
+                        if (updatable) {
+                            checkUpdate(s, rs, view[0] + "; " + query, id, a);
+                        }
                     }
 
                     c.rollback();
@@ -284,6 +287,87 @@ public class ViewUpdatabilityTest extends TestCase {
                 s.execute("DROP VIEW v");
             }
 
+            s.execute("SHUTDOWN");
+        }
+    }
+
+    /** updates each column of the first row, and inserts a row */
+    private static void checkUpdate(
+            Statement s,
+            ResultSet rs,
+            String message,
+            boolean id,
+            boolean a)
+            throws SQLException {
+
+        if (!id && !a) {
+            return;
+        }
+
+        boolean[] writable = { id, a };
+        String    changed  = "(" + (id
+                                    ? "9"
+                                    : "1") + ' ' + (a
+                ? "9"
+                : "1") + " 1)";
+
+        for (int i = 1; i <= 2; i++) {
+            assertEquals(message, writable[i - 1],
+                         rs.getMetaData().isWritable(i));
+
+            try {
+                rs.updateInt(i, 9);
+                assertTrue(message, writable[i - 1]);
+            } catch (SQLException e) {
+                assertFalse(message + ' ' + e, writable[i - 1]);
+            }
+        }
+
+        rs.updateRow();
+        assertEquals(message, "(2 2 2)" + changed,
+                     id
+                     ? rows(s)
+                     : "(2 2 2)" + rows(s).replace("(2 2 2)", ""));
+
+        if (id && a) {
+            rs.moveToInsertRow();
+            rs.updateInt(1, 5);
+            rs.updateInt(2, 6);
+            rs.insertRow();
+            assertEquals(message, "(2 2 2)(5 6 1)" + changed, rows(s));
+            rs.moveToCurrentRow();
+        }
+
+        rs.deleteRow();
+        assertEquals(message, id && a
+                              ? "(2 2 2)(5 6 1)"
+                              : "(2 2 2)", rows(s));
+    }
+
+    /** the value of a generated column is computed as in the table */
+    public void testGeneratedColumn() throws Exception {
+
+        try (Connection c = open(); Statement s = c.createStatement();
+                Statement u = c.createStatement(
+                    ResultSet.TYPE_FORWARD_ONLY, ResultSet.CONCUR_UPDATABLE)) {
+            s.execute("CREATE TABLE t(id INT PRIMARY KEY, a INT,"
+                      + " g INT GENERATED ALWAYS AS (a * 10))");
+            s.execute("INSERT INTO t(id, a) VALUES (1, 1), (2, 2)");
+            s.execute("CREATE VIEW v(x, y, z) AS SELECT g, a, id FROM t");
+            s.execute("CREATE VIEW w AS SELECT z, x, y FROM v WHERE x > 0");
+
+            for (String query : new String[]{ "SELECT id, g, a FROM t",
+                    "SELECT z, x, y FROM v", "SELECT * FROM w" }) {
+                try (ResultSet rs = u.executeQuery(query)) {
+                    rs.next();
+                    rs.updateInt(2, 3);
+                    rs.updateInt(3, rs.getInt(3) + 2);
+                    rs.updateRow();
+                    assertEquals(query, rs.getInt(3) * 10, rs.getInt(2));
+                }
+            }
+
+            assertEquals("(1 7 70)(2 2 20)", rows(s));
             s.execute("SHUTDOWN");
         }
     }
