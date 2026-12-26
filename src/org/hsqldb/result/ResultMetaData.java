@@ -588,6 +588,29 @@ public final class ResultMetaData {
         return newMeta;
     }
 
+    /**
+     * The same columns with other types.
+     */
+    public ResultMetaData getNewMetaData(Type[] types) {
+
+        ResultMetaData newMeta = newResultMetaData(types.length);
+
+        newMeta.columnTypes = types;
+
+        if (columnLabels != null) {
+            ArrayUtil.copyArray(
+                columnLabels,
+                newMeta.columnLabels,
+                types.length);
+        }
+
+        if (columns != null) {
+            ArrayUtil.copyArray(columns, newMeta.columns, types.length);
+        }
+
+        return newMeta;
+    }
+
     public static boolean areGeneratedReguestsCompatible(
             ResultMetaData a,
             ResultMetaData b) {

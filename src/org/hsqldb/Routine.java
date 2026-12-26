@@ -48,6 +48,8 @@ import org.hsqldb.lib.OrderedHashMap;
 import org.hsqldb.lib.OrderedHashSet;
 import org.hsqldb.map.BitMap;
 import org.hsqldb.map.ValuePool;
+import org.hsqldb.navigator.RowSetNavigator;
+import org.hsqldb.navigator.RowSetNavigatorData;
 import org.hsqldb.persist.HsqlDatabaseProperties;
 import org.hsqldb.result.Result;
 import org.hsqldb.rights.Grantee;
@@ -1038,7 +1040,105 @@ public class Routine implements SchemaObject, RangeGroup, Cloneable {
 
         session.setCurrentSchemaHsqlName(oldSessionSchema);
 
-        return result;
+        if (isProcedure()) {
+            return result;
+        }
+
+        try {
+            return convertResult(session, result, null);
+        } catch (Throwable e) {
+            return Result.newErrorResult(e);
+        }
+    }
+
+    /**
+     * Converts the returned value or table to the declared type. The type of
+     * the value is null when only its size may be different.
+     */
+    Result convertResult(Session session, Result result, Type valueType) {
+
+        if (result.isError()) {
+            return result;
+        }
+
+        if (returnsTable) {
+            return convertReturnTable(session, result);
+        }
+
+        Object value = convertReturnValue(
+            session,
+            result.getValueObject(),
+            valueType,
+            returnType);
+
+        return Result.newPSMResult(value);
+    }
+
+    private static Object convertReturnValue(
+            Session session,
+            Object value,
+            Type valueType,
+            Type returnType) {
+
+        if (value == null || returnType.equals(valueType)) {
+            return value;
+        }
+
+        if (valueType != null) {
+            value = returnType.convertToType(session, value, valueType);
+        }
+
+        return returnType.convertToTypeLimits(session, value);
+    }
+
+    /**
+     * Converts the rows of a table function to the declared types of the
+     * columns.
+     */
+    private Result convertReturnTable(Session session, Result result) {
+
+        Type[] types      = returnTable.getColumnTypes();
+        Type[] valueTypes = result.metaData.columnTypes;
+
+        if (result.metaData.getColumnCount() != types.length) {
+            throw Error.error(ErrorCode.X_42564);
+        }
+
+        boolean equalTypes = true;
+
+        for (int i = 0; i < types.length; i++) {
+            equalTypes &= types[i].equals(valueTypes[i]);
+        }
+
+        if (equalTypes) {
+            return result;
+        }
+
+        RowSetNavigator     source = result.initialiseNavigator();
+        RowSetNavigatorData target = new RowSetNavigatorData(
+            session,
+            new HsqlArrayList<Object[]>());
+
+        while (source.next()) {
+            Object[] data = source.getCurrent();
+            Object[] row  = new Object[types.length];
+
+            for (int i = 0; i < types.length; i++) {
+                row[i] = convertReturnValue(
+                    session,
+                    data[i],
+                    valueTypes[i],
+                    types[i]);
+            }
+
+            target.add(row);
+        }
+
+        Result converted = Result.newResult(target);
+
+        converted.metaData = result.metaData.getNewMetaData(types);
+
+        return converted;
     }
 
     public Result invoke(

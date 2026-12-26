@@ -50,6 +50,17 @@ public class StatementExpression extends StatementDMQL {
 
     Expression expression;
 
+    /** the function of a RETURN statement */
+    Routine function;
+
+    StatementExpression(
+            Session session,
+            CompileContext compileContext,
+            int type,
+            Expression expression) {
+        this(session, compileContext, type, expression, null);
+    }
+
     /**
      * for RETURN and flow control
      */
@@ -57,7 +68,8 @@ public class StatementExpression extends StatementDMQL {
             Session session,
             CompileContext compileContext,
             int type,
-            Expression expression) {
+            Expression expression,
+            Routine function) {
 
         super(type, StatementTypes.X_SQL_CONTROL, null);
 
@@ -73,6 +85,7 @@ public class StatementExpression extends StatementDMQL {
 
         isTransactionStatement = false;
         this.expression        = expression;
+        this.function          = function;
 
         setDatabaseObjects(session, compileContext);
         checkAccessRights(session);
@@ -187,7 +200,14 @@ public class StatementExpression extends StatementDMQL {
                     result.setNavigator(navigator);
                 }
 
-                return result;
+                if (function == null) {
+                    return result;
+                }
+
+                return function.convertResult(
+                    session,
+                    result,
+                    expression.getDataType());
 
             default :
                 throw Error.runtimeError(ErrorCode.U_S0500, "");

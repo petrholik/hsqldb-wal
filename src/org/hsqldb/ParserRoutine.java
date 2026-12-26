@@ -1669,7 +1669,8 @@ public class ParserRoutine extends ParserTable {
             session,
             compileContext,
             StatementTypes.RETURN,
-            e);
+            e,
+            routine);
     }
 
     Statement compileIterate() {
