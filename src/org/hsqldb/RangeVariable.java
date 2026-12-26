@@ -73,8 +73,12 @@ public class RangeVariable {
     //
     Table                            rangeTable;
     final SimpleName                 tableAlias;
+
+    /** the end of a subquery without a name in a recorded statement */
+    Token endToken;
     private OrderedHashSet<String>   columnAliases;
     private SimpleName[]             columnAliasNames;
+    private int                      columnAliasCount;
     private OrderedHashSet<HsqlName> columnNames;
     OrderedHashSet<String>           namedJoinColumns;
     HashMap<String, Expression>      namedJoinColumnExpressions;
@@ -199,10 +203,45 @@ public class RangeVariable {
                 this,
                 false) };
 
+        if (columnNameList != null) {
+            columnAliasCount = columnNameList.length;
+
+            if (compileContext.isStoredStatement()) {
+                addNewColumnAliases();
+            }
+        }
+
         compileContext.registerRangeVariable(this);
 
         if (rangeTable.getColumnCount() != 0) {
             setRangeTableVariables();
+        }
+    }
+
+    /**
+     * Columns that were added to the table after the statement was stored have
+     * no name in its list of names. The statement can't refer to them.
+     */
+    private void addNewColumnAliases() {
+
+        int count = rangeTable.getColumnCount();
+
+        if (columnAliasCount >= count) {
+            return;
+        }
+
+        columnAliasNames = (SimpleName[]) ArrayUtil.resizeArray(
+            columnAliasNames,
+            count);
+
+        for (int i = columnAliasCount; i < count; i++) {
+            String name = "SYSTEM_COLUMN_" + (i + 1);
+
+            while (!columnAliases.add(name)) {
+                name += '_';
+            }
+
+            columnAliasNames[i] = HsqlNameManager.getSimpleName(name, true);
         }
     }
 
@@ -450,6 +489,11 @@ public class RangeVariable {
             columnNames = new OrderedHashSet<>();
 
             rangeTable.getColumnNames(usedColumns, columnNames);
+
+            // a list of names needs all the columns it was made for
+            for (int i = 0; i < columnAliasCount; i++) {
+                columnNames.add(rangeTable.getColumn(i).getName());
+            }
         }
 
         return columnNames;

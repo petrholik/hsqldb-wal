@@ -89,6 +89,9 @@ public class QuerySpecification extends QueryExpression {
     Expression                           checkQueryCondition;
     Expression[]                         exprColumns;
     HsqlArrayList<Expression>            exprColumnList;
+
+    /** all columns, when there is only a table or a joined table */
+    ExpressionColumn joinedTableColumns;
     GroupSet                             groupSet;
     private int                          groupByColumnCount;    // (0 or more)
     private int                          keyedColumnCount;    // at the end of the group columns

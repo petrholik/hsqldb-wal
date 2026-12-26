@@ -1424,6 +1424,8 @@ public class ParserDQL extends ParserBase {
         switch (token.tokenType) {
 
             case Tokens.TABLE : {
+                Token tableToken = getRecordedToken();
+
                 read();
 
                 Table table = readNamedSubqueryOrNull();
@@ -1443,6 +1445,15 @@ public class ParserDQL extends ParserBase {
                     table,
                     compileContext,
                     false);
+
+                // the same as an asterisk in a stored statement
+                Expression columns = new ExpressionColumn(
+                    OpTypes.MULTICOLUMN);
+
+                columns.nodes = new Expression[select.exprColumnList.size()];
+
+                select.exprColumnList.toArray(columns.nodes);
+                tableToken.setExpression(columns);
                 break;
             }
 
@@ -2273,6 +2284,7 @@ public class ParserDQL extends ParserBase {
         boolean                joinedTable    = false;
         boolean                isLateral      = false;
         boolean                isTableName    = false;
+        Token                  joinedToken    = null;
 
         switch (token.tokenType) {
 
@@ -2280,7 +2292,8 @@ public class ParserDQL extends ParserBase {
                 table = XreadTableSubqueryOrNull(false);
 
                 if (table == null) {
-                    table = XreadJoinedTableAsSubqueryOrNull();
+                    joinedToken = getRecordedToken();
+                    table       = XreadJoinedTableAsSubqueryOrNull();
 
                     if (table == null) {
                         table = XreadTableSubqueryOrNull(true);
@@ -2402,6 +2415,13 @@ public class ParserDQL extends ParserBase {
         RangeVariable range;
 
         if (joinedTable) {
+            if (alias != null) {
+
+                // the columns are only known by the name of the joined table
+                joinedToken.setExpression(
+                    ((QuerySpecification) table.getQueryExpression()).joinedTableColumns);
+            }
+
             range = new RangeVariableJoined(
                 table,
                 alias,
@@ -2415,6 +2435,12 @@ public class ParserDQL extends ParserBase {
                 columnList,
                 columnNameList,
                 compileContext);
+
+            if (alias == null
+                    && SqlInvariants.SYSTEM_SUBQUERY.equals(
+                        table.getName().name)) {
+                range.endToken = getLastRecordedToken();
+            }
 
             if (sysPeriodSpec != null) {
                 RangeGroup[] ranges = compileContext.getOuterRanges();
@@ -5765,12 +5791,47 @@ public class ParserDQL extends ParserBase {
     QuerySpecification XreadJoinedTableAsView() {
 
         QuerySpecification select = new QuerySpecification(compileContext);
-        Expression         e      = new ExpressionColumn(OpTypes.MULTICOLUMN);
+        ExpressionColumn   e      = new ExpressionColumn(OpTypes.MULTICOLUMN);
+
+        select.joinedTableColumns = e;
 
         select.addSelectColumnExpression(e);
         XreadTableReference(select);
 
         return select;
+    }
+
+    /**
+     * Reads the query of a view, or a table or a joined table without SELECT.
+     */
+    QueryExpression XreadViewQueryExpression() {
+
+        int position = getPosition();
+
+        switch (token.tokenType) {
+
+            case Tokens.WITH :
+            case Tokens.TABLE :
+            case Tokens.VALUES :
+            case Tokens.SELECT :
+                return XreadQueryExpression();
+
+            case Tokens.OPENBRACKET :
+                try {
+                    return XreadQueryExpression();
+                } catch (HsqlException e) {
+                    rewind(position);
+
+                    try {
+                        return XreadJoinedTableAsView();
+                    } catch (HsqlException e2) {
+                        throw e;
+                    }
+                }
+
+            default :
+                return XreadJoinedTableAsView();
+        }
     }
 
     TableDerived XreadTableNamedSubqueryBody(
@@ -6005,13 +6066,7 @@ public class ParserDQL extends ParserBase {
 
         compileContext.incrementDepth();
 
-        QueryExpression queryExpression;
-
-        try {
-            queryExpression = XreadQueryExpression();
-        } catch (HsqlException e) {
-            queryExpression = XreadJoinedTableAsView();
-        }
+        QueryExpression queryExpression = XreadViewQueryExpression();
 
         queryExpression.setView(view);
         queryExpression.resolveReferences(session, RangeGroup.emptyArray);
@@ -8144,6 +8199,9 @@ public class ParserDQL extends ParserBase {
         /** the views in this context are compiled to change their rows */
         boolean isViewChange;
 
+        /** the statement is stored and was compiled before */
+        boolean isStored;
+
         //
         private int subqueryDepth;
         private HsqlArrayList<OrderedHashMap<String, TableDerived>> namedSubqueries;
@@ -8203,6 +8261,18 @@ public class ParserDQL extends ParserBase {
                 subqueryDepth = baseContext.getDepth();
                 isViewChange  = baseContext.isViewChange;
             }
+        }
+
+        /**
+         * Returns true if a statement of the database is compiled again, after
+         * a change or when the database is opened.
+         */
+        boolean isStoredStatement() {
+            return isStored
+                   || session.isProcessingScript()
+                   || session.isProcessingLog()
+                   || session
+                      == session.database.sessionManager.getSysSession();
         }
 
         public void reset() {

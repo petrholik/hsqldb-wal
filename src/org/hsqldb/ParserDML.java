@@ -1757,6 +1757,9 @@ public class ParserDML extends ParserDQL {
             conditions[0] = condition;
 
             readThis(Tokens.THEN);
+
+            Token insertToken = getRecordedToken();
+
             readThis(Tokens.INSERT);
 
             // parse INSERT statement
@@ -1776,6 +1779,9 @@ public class ParserDML extends ParserDQL {
                 readThis(Tokens.CLOSEBRACKET);
 
                 brackets = 0;
+            } else {
+                insertToken.setExpression(table);
+                insertToken.setWithColumnList();
             }
 
             readThis(Tokens.VALUES);

@@ -1222,9 +1222,7 @@ public class ParserDDL extends ParserRoutine {
 
         try {
             isViewDefinition = true;
-            queryExpression  = XreadQueryExpression();
-        } catch (HsqlException e) {
-            queryExpression = XreadJoinedTableAsView();
+            queryExpression  = XreadViewQueryExpression();
         } finally {
             isViewDefinition = false;
         }
@@ -1251,7 +1249,21 @@ public class ParserDDL extends ParserRoutine {
         queryExpression.setView(view);
         queryExpression.resolve(session);
 
-        String statementSQL = recorder.getSQL();
+        String statementSQL = "";
+
+        if (queryExpression instanceof QuerySpecification) {
+            ExpressionColumn columns =
+                ((QuerySpecification) queryExpression).joinedTableColumns;
+
+            // the same as an asterisk in a query, may name the subqueries
+            if (columns != null) {
+                statementSQL = Tokens.T_SELECT + ' '
+                               + columns.getColumnListSQL() + ' '
+                               + Tokens.T_FROM + ' ';
+            }
+        }
+
+        statementSQL += recorder.getSQL();
 
         view.setStatement(statementSQL);
 

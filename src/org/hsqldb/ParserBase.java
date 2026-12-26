@@ -259,6 +259,18 @@ public class ParserBase {
         }
     }
 
+    /**
+     * Returns the recorded token before the current one, or null.
+     */
+    Token getLastRecordedToken() {
+
+        if (isRecording && recordedStatement.size() > 1) {
+            return recordedStatement.get(recordedStatement.size() - 2);
+        }
+
+        return null;
+    }
+
     void replaceToken(String tokenString) {
 
         scanner.replaceToken(tokenString);

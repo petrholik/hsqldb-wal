@@ -31,6 +31,7 @@
 
 package org.hsqldb;
 
+import org.hsqldb.lib.StringConverter;
 import org.hsqldb.types.Type;
 
 /**
@@ -69,6 +70,7 @@ public class Token {
     int     position;
     Object  expression;
     boolean hasColumnList;
+    String  suffix;
 
     void reset() {
 
@@ -98,6 +100,7 @@ public class Token {
         //
         expression    = null;
         hasColumnList = false;
+        suffix        = null;
     }
 
     Token duplicate() {
@@ -151,54 +154,51 @@ public class Token {
         hasColumnList = true;
     }
 
+    /**
+     * Sets SQL that is written after this token.
+     */
+    void setSuffix(String sql) {
+        suffix = sql;
+    }
+
     String getSQL() {
 
+        String sql = getTokenSQL();
+
+        return suffix == null
+               ? sql
+               : sql + (isDelimiter
+                        ? ""
+                        : " ") + suffix;
+    }
+
+    private String getTokenSQL() {
+
         if (expression instanceof ExpressionColumn) {
-            if (tokenType == Tokens.ASTERISK) {
-                StringBuilder sb         = new StringBuilder();
-                Expression    expression = (Expression) this.expression;
+            String columns = ((ExpressionColumn) expression).getColumnListSQL();
 
-                if (expression.opType == OpTypes.MULTICOLUMN
-                        && expression.nodes.length > 0) {
-                    sb.append(' ');
+            if (columns == null) {
+                columns = Tokens.T_ASTERISK;
+            }
 
-                    for (int i = 0; i < expression.nodes.length; i++) {
-                        Expression   e = expression.nodes[i];
-                        ColumnSchema c = e.getColumn();
-                        String       name;
+            switch (tokenType) {
 
-                        if (e.opType == OpTypes.COALESCE) {
-                            if (i > 0) {
-                                sb.append(',');
-                            }
+                case Tokens.ASTERISK :
+                    return ' ' + columns + ' ';
 
-                            sb.append(e.getColumnName());
-                            continue;
-                        }
+                case Tokens.TABLE :
+                    isDelimiter = false;
 
-                        if (e.getRangeVariable().tableAlias == null) {
-                            name = c.getName()
-                                    .getSchemaQualifiedStatementName();
-                        } else {
-                            RangeVariable range = e.getRangeVariable();
+                    return Tokens.T_SELECT + ' ' + columns + ' '
+                           + Tokens.T_FROM;
 
-                            name = range.tableAlias.getStatementName() + '.'
-                                   + c.getName().statementName;
-                        }
+                case Tokens.OPENBRACKET :
 
-                        if (i > 0) {
-                            sb.append(',');
-                        }
+                    // a joined table with a name
+                    return Tokens.T_OPENBRACKET + Tokens.T_SELECT + ' '
+                           + columns + ' ' + Tokens.T_FROM + ' ';
 
-                        sb.append(name);
-                    }
-
-                    sb.append(' ');
-                } else {
-                    return tokenString;
-                }
-
-                return sb.toString();
+                default :
             }
         } else if (expression instanceof Type) {
             isDelimiter = false;
@@ -219,8 +219,11 @@ public class Token {
         } else if (expression instanceof SchemaObject) {
             isDelimiter = false;
 
-            String nameString = ((SchemaObject) expression).getName()
-                    .getSchemaQualifiedStatementName();
+            // INSERT in a MERGE statement has no name of the table
+            String nameString = tokenType == Tokens.INSERT
+                                ? Tokens.T_INSERT
+                                : ((SchemaObject) expression).getName()
+                                        .getSchemaQualifiedStatementName();
 
             if (hasColumnList) {
                 Table table = ((Table) expression);
@@ -245,9 +248,7 @@ public class Token {
 
         if (namePrePrefix != null) {
             if (isDelimitedPrePrefix) {
-                sb.append('"');
-                sb.append(namePrePrefix);
-                sb.append('"');
+                sb.append(getQuoted(namePrePrefix));
             } else {
                 sb.append(namePrePrefix);
             }
@@ -257,9 +258,7 @@ public class Token {
 
         if (namePrefix != null) {
             if (isDelimitedPrefix) {
-                sb.append('"');
-                sb.append(namePrefix);
-                sb.append('"');
+                sb.append(getQuoted(namePrefix));
             } else {
                 sb.append(namePrefix);
             }
@@ -268,9 +267,7 @@ public class Token {
         }
 
         if (isDelimitedIdentifier) {
-            sb.append('"');
-            sb.append(tokenString);
-            sb.append('"');
+            sb.append(getQuoted(tokenString));
 
             isDelimiter = false;
         } else {
@@ -278,6 +275,10 @@ public class Token {
         }
 
         return sb.toString();
+    }
+
+    private static String getQuoted(String name) {
+        return StringConverter.toQuotedString(name, '"', true);
     }
 
     static String getSQL(Token[] tokens) {
@@ -294,7 +295,8 @@ public class Token {
 
             sb.append(sql);
 
-            wasDelimiter = tokens[i].isDelimiter;
+            // the suffix ends with a name
+            wasDelimiter = tokens[i].isDelimiter && tokens[i].suffix == null;
         }
 
         return sb.toString();

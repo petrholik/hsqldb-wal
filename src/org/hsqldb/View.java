@@ -98,6 +98,7 @@ public class View extends TableDerived {
 
         p.isViewDefinition             = true;
         p.compileContext.isViewChange = true;
+        p.compileContext.isStored     = true;
 
         p.read();
 
@@ -310,6 +311,7 @@ public class View extends TableDerived {
         p.reset(session, statement);
 
         p.compileContext.isViewChange |= isChange;
+        p.compileContext.isStored     = true;
 
         p.read();
 

@@ -239,6 +239,28 @@ public class TestViewAsterisks extends TestBase {
     }
 
     /**
+     *  The database names the subqueries that have no name. Replaces these names with Q_1, Q_2 and so on.
+     */
+    private static String numberSubqueries(String statement) {
+
+        String prefix = "SYSTEM_SUBQUERY_";
+        int    index;
+
+        for (int i = 1; (index = statement.indexOf(prefix)) >= 0; i++) {
+            int end = index + prefix.length();
+
+            while (end < statement.length()
+                    && Character.isDigit(statement.charAt(end))) {
+                end++;
+            }
+
+            statement = statement.replaceAll(statement.substring(index, end) + "\\b", "Q_" + i);
+        }
+
+        return statement;
+    }
+
+    /**
      *  creates a view with a given name and statement, ensures that it's statement is translated as expected, and ensures
      *  that the content of the view is as expected
      *
@@ -265,7 +287,8 @@ public class TestViewAsterisks extends TestBase {
 
         createView(viewName, columnList, viewStatement);
 
-        String actualTranslatedStatement = getViewStatement(viewName);
+        String actualTranslatedStatement =
+            numberSubqueries(getViewStatement(viewName));
 
         if (!actualTranslatedStatement.equals(expectedTranslatedStatement)) {
             StringBuilder message = new StringBuilder();
@@ -475,14 +498,14 @@ public class TestViewAsterisks extends TestBase {
         // ................................................................
         checkViewTranslationAndContent(
             "Q1", null, "SELECT * FROM ( SELECT * FROM ABC )",
-            "SELECT ID,A,B,C FROM(SELECT PUBLIC.ABC.ID,PUBLIC.ABC.A,PUBLIC.ABC.B,PUBLIC.ABC.C FROM PUBLIC.ABC)",
+            "SELECT Q_1.ID,Q_1.A,Q_1.B,Q_1.C FROM(SELECT PUBLIC.ABC.ID,PUBLIC.ABC.A,PUBLIC.ABC.B,PUBLIC.ABC.C FROM PUBLIC.ABC)AS Q_1",
             null);
 
         // ................................................................
         checkViewTranslationAndContent(
             "Q2", null,
             "SELECT * FROM ( SELECT * FROM TABLE_A ), ( SELECT * FROM TABLE_B )",
-            "SELECT ID_A,NAME_A,ID_B,NAME_B FROM(SELECT PUBLIC.TABLE_A.ID_A,PUBLIC.TABLE_A.NAME_A FROM PUBLIC.TABLE_A),(SELECT PUBLIC.TABLE_B.ID_B,PUBLIC.TABLE_B.NAME_B FROM PUBLIC.TABLE_B)",
+            "SELECT Q_1.ID_A,Q_1.NAME_A,Q_2.ID_B,Q_2.NAME_B FROM(SELECT PUBLIC.TABLE_A.ID_A,PUBLIC.TABLE_A.NAME_A FROM PUBLIC.TABLE_A)AS Q_1,(SELECT PUBLIC.TABLE_B.ID_B,PUBLIC.TABLE_B.NAME_B FROM PUBLIC.TABLE_B)AS Q_2",
             null);
 
         // ................................................................
@@ -550,7 +573,7 @@ public class TestViewAsterisks extends TestBase {
         checkViewTranslationAndContent(
             "U2", null,
             "SELECT * FROM ( SELECT * FROM TABLE_A UNION SELECT * FROM TABLE_B )",
-            "SELECT ID_A,NAME_A FROM(SELECT PUBLIC.TABLE_A.ID_A,PUBLIC.TABLE_A.NAME_A FROM PUBLIC.TABLE_A UNION SELECT PUBLIC.TABLE_B.ID_B,PUBLIC.TABLE_B.NAME_B FROM PUBLIC.TABLE_B)",
+            "SELECT Q_1.ID_A,Q_1.NAME_A FROM(SELECT PUBLIC.TABLE_A.ID_A,PUBLIC.TABLE_A.NAME_A FROM PUBLIC.TABLE_A UNION SELECT PUBLIC.TABLE_B.ID_B,PUBLIC.TABLE_B.NAME_B FROM PUBLIC.TABLE_B)AS Q_1",
             new Object[][] {
             new Object[] {
                 Integer.valueOf(1), "first A"

@@ -945,6 +945,121 @@ public class ExpressionColumn extends Expression {
         }
     }
 
+    /**
+     * Returns the columns of the asterisk of a stored statement. The statement
+     * must not change when a column is added to one of the tables. A subquery
+     * with columns that have no name or the same name is listed with its own
+     * asterisk, its columns are always the same.
+     */
+    String getColumnListSQL() {
+
+        if (opType != OpTypes.MULTICOLUMN || nodes.length == 0) {
+            return null;
+        }
+
+        ExpressionColumn[] columns = new ExpressionColumn[nodes.length];
+
+        for (int i = 0; i < nodes.length; i++) {
+            columns[i] = getJoinedColumn((ExpressionColumn) nodes[i]);
+        }
+
+        StringBuilder sb = new StringBuilder();
+
+        for (int i = 0; i < columns.length; ) {
+            if (i > 0) {
+                sb.append(',');
+            }
+
+            if (columns[i].opType == OpTypes.COALESCE) {
+                sb.append(columns[i].getSimpleName().getStatementName());
+
+                i++;
+                continue;
+            }
+
+            RangeVariable range   = columns[i].rangeVariable;
+            boolean       isNamed = true;
+            int           end     = i;
+
+            for (; end < columns.length; end++) {
+                if (columns[end].rangeVariable != range) {
+                    break;
+                }
+
+                String name = range.getColumnAlias(
+                    columns[end].columnIndex).name;
+
+                isNamed &= range.findColumn(name) == columns[end].columnIndex;
+            }
+
+            String prefix = getTableSQL(range);
+
+            if (!isNamed) {
+                sb.append(prefix).append('.').append(Tokens.T_ASTERISK);
+
+                i = end;
+                continue;
+            }
+
+            for (int j = i; j < end; j++) {
+                SimpleName name = range.getColumnAlias(columns[j].columnIndex);
+
+                if (j > i) {
+                    sb.append(',');
+                }
+
+                sb.append(prefix).append('.').append(name.getStatementName());
+            }
+
+            i = end;
+        }
+
+        return sb.toString();
+    }
+
+    /**
+     * Returns the column of the table inside a join in parentheses.
+     */
+    private static ExpressionColumn getJoinedColumn(ExpressionColumn e) {
+
+        while (e.opType == OpTypes.COLUMN
+                && e.rangeVariable instanceof RangeVariableJoined
+                && !e.rangeVariable.hasTableAlias()) {
+            QuerySpecification select =
+                (QuerySpecification) e.rangeVariable.rangeTable.getQueryExpression();
+
+            e = (ExpressionColumn) select.exprColumns[e.columnIndex];
+        }
+
+        return e;
+    }
+
+    /**
+     * Returns the name of the table for a reference to a column. A subquery
+     * without a name gets one in the stored statement.
+     */
+    private static String getTableSQL(RangeVariable range) {
+
+        if (range.hasTableAlias()) {
+            return range.getTableAlias().getStatementName();
+        }
+
+        HsqlName name = range.rangeTable.getName();
+
+        if (range.endToken != null) {
+            String alias = SqlInvariants.SYSTEM_SUBQUERY + '_'
+                           + range.rangePosition;
+
+            range.endToken.setSuffix(Tokens.T_AS + ' ' + alias);
+
+            return alias;
+        }
+
+        return name.type == SchemaObject.SUBQUERY
+               ? name.getStatementName()
+               : name.getSchemaQualifiedStatementName();
+    }
+
     protected String describe(Session session, int blanks) {
 
         StringBuilder sb = new StringBuilder(64);
