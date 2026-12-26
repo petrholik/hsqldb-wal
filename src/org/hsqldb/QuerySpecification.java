@@ -2643,8 +2643,24 @@ public class QuerySpecification extends QueryExpression {
             return;
         }
 
-        isInsertable = table.isInsertable();
-        isUpdatable  = table.isUpdatable();
+        if (view != null
+                && table == baseTable
+                && !table.isQueryBased()
+                && table.getTableType() != TableBase.INFO_SCHEMA_TABLE) {
+
+            // the table may be read only just now, which is checked when a
+            // statement is executed
+            isInsertable = true;
+            isUpdatable  = true;
+        } else {
+            isInsertable = table.isInsertable();
+            isUpdatable  = table.isUpdatable();
+        }
+
+        if (view == null && !baseTable.isWritable()) {
+            isInsertable = false;
+            isUpdatable  = false;
+        }
 
         if (!isInsertable && !isUpdatable) {
             return;

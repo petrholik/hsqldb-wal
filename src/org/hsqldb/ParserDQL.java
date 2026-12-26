@@ -7984,7 +7984,7 @@ public class ParserDQL extends ParserBase {
         }
 
         if (ResultProperties.isUpdatable(props)) {
-            queryExpression.isUpdatable = true;
+            queryExpression.setUpdatable();
         }
 
         queryExpression.setReturningResult();
@@ -8013,7 +8013,7 @@ public class ParserDQL extends ParserBase {
         QueryExpression select = XreadSimpleTable();
 
         if (ResultProperties.isUpdatable(props)) {
-            select.isUpdatable = true;
+            select.setUpdatable();
         }
 
         select.setReturningResult();

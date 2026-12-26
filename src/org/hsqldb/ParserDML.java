@@ -236,15 +236,7 @@ public class ParserDML extends ParserDQL {
                 setParameterTypes(insertExpressions, table, insertColumnMap);
 
                 if (table != baseTable) {
-                    int[] baseColumnMap = table.getBaseTableColumnMap();
-                    int[] newColumnMap  = new int[insertColumnMap.length];
-
-                    ArrayUtil.projectRow(
-                        baseColumnMap,
-                        insertColumnMap,
-                        newColumnMap);
-
-                    insertColumnMap = newColumnMap;
+                    insertColumnMap = projectColumnMap(table, insertColumnMap);
                 }
 
                 Expression[] rowList = insertExpressions.nodes;
@@ -410,12 +402,7 @@ public class ParserDML extends ParserDQL {
         insertColumnCheckList = table.getColumnCheckList(insertColumnMap);
 
         if (table != baseTable) {
-            int[] baseColumnMap = table.getBaseTableColumnMap();
-            int[] newColumnMap  = new int[insertColumnMap.length];
-
-            ArrayUtil.projectRow(baseColumnMap, insertColumnMap, newColumnMap);
-
-            insertColumnMap = newColumnMap;
+            insertColumnMap = projectColumnMap(table, insertColumnMap);
         }
 
         int enforcedDefaultIndex = baseTable.getIdentityColumnIndex();
@@ -894,12 +881,7 @@ public class ParserDML extends ParserDQL {
         }
 
         if (table != baseTable) {
-            int[] baseColumnMap = table.getBaseTableColumnMap();
-            int[] newColumnMap  = new int[columnMap.length];
-
-            ArrayUtil.projectRow(baseColumnMap, columnMap, newColumnMap);
-
-            columnMap = newColumnMap;
+            columnMap = projectColumnMap(table, columnMap);
 
             for (int i = 0; i < columnMap.length; i++) {
                 if (baseTable.colGenerated[columnMap[i]]) {
@@ -1592,6 +1574,11 @@ public class ParserDML extends ParserDQL {
             view.getBaseTableColumnMap(),
             columnMap,
             newColumnMap);
+
+        // such as a column with an expression
+        if (ArrayUtil.find(newColumnMap, -1) != -1) {
+            throw Error.error(ErrorCode.X_42545);
+        }
 
         return newColumnMap;
     }

@@ -9826,9 +9826,11 @@ final class DatabaseInformationFull
 
             row[check_option]               = check;
             row[is_updatable]               = table.isUpdatable()
+                    && table.getBaseTable().isWritable()
                                               ? Tokens.T_YES
                                               : Tokens.T_NO;
             row[insertable_into]            = table.isInsertable()
+                    && table.getBaseTable().isWritable()
                                               ? Tokens.T_YES
                                               : Tokens.T_NO;
             row[is_trigger_updatable]       = table.isTriggerUpdatable()

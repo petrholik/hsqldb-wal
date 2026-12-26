@@ -3734,6 +3734,7 @@ class DatabaseInformationMain extends DatabaseInformation {
                 case TableBase.VIEW_TABLE :
                     row[table_type]         = "VIEW";
                     row[is_insertable_into] = table.isInsertable()
+                            && table.getBaseTable().isWritable()
                                               ? Tokens.T_YES
                                               : Tokens.T_NO;
                     break;

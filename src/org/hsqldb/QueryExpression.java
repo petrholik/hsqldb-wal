@@ -1000,12 +1000,22 @@ public class QueryExpression implements RangeGroup {
     }
 
     /**
+     * Used prior to type resolution, which finds out if the rows of the query
+     * can be updated. Those of a UNION and other set operations cannot.
+     */
+    void setUpdatable() {
+        isUpdatable = leftQueryExpression == null;
+    }
+
+    /**
      * Used prior to type resolution
      */
     public void setView(View view) {
 
         this.view             = view;
-        this.isUpdatable      = true;
+
+        setUpdatable();
+
         this.acceptsSequences = true;
         this.isTopLevel       = true;
     }
