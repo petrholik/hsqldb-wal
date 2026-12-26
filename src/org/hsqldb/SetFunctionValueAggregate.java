@@ -42,7 +42,6 @@ import org.hsqldb.lib.HashSet;
 import org.hsqldb.lib.Iterator;
 import org.hsqldb.map.ValuePool;
 import org.hsqldb.types.DTIType;
-import org.hsqldb.types.HsqlDateTime;
 import org.hsqldb.types.IntervalMonthData;
 import org.hsqldb.types.IntervalSecondData;
 import org.hsqldb.types.IntervalType;
@@ -448,47 +447,31 @@ public class SetFunctionValueAggregate implements SetFunction {
                     case Types.SQL_DATE :
                     case Types.SQL_TIMESTAMP :
                     case Types.SQL_TIMESTAMP_WITH_TIME_ZONE : {
-                        BigInteger[] bi = getLongSum().divideAndRemainder(
-                            BigInteger.valueOf(count));
-
-                        if (NumberType.compareToLongLimits(bi[0]) != 0) {
-                            throw Error.error(ErrorCode.X_22015);
-                        }
-
-                        long seconds = bi[0].longValue();
-                        long nanos = (fraction
-                                      + bi[1].longValue()
-                                        * DTIType.limitNanoseconds) / count;
-
-                        nanos = DTIType.normaliseFraction(
-                            (int) nanos,
+                        long seconds = getAverageSeconds();
+                        int nanos = DTIType.normaliseFraction(
+                            getAverageNanos(),
                             type.scale);
 
                         if (typeCode == Types.SQL_DATE) {
-                            seconds = HsqlDateTime.getNormalisedDate(seconds);
+                            seconds -= Math.floorMod(
+                                seconds,
+                                (long) DTIType.secondsInDay);
                             nanos   = 0;
                         }
 
-                        return new TimestampData(seconds, (int) nanos, 0);
+                        return new TimestampData(seconds, nanos, 0);
                     }
 
                     case Types.SQL_TIME :
                     case Types.SQL_TIME_WITH_TIME_ZONE : {
-                        BigInteger[] bi = getLongSum().divideAndRemainder(
-                            BigInteger.valueOf(count));
+                        int nanos = DTIType.normaliseFraction(
+                            getAverageNanos(),
+                            type.scale);
 
-                        if (NumberType.compareToLongLimits(bi[0]) != 0) {
-                            throw Error.error(ErrorCode.X_22015);
-                        }
-
-                        long seconds = bi[0].longValue();
-                        long nanos = (fraction
-                                      + bi[1].longValue()
-                                        * DTIType.limitNanoseconds) / count;
-
-                        nanos = DTIType.normaliseFraction((int) nanos, 0);
-
-                        return new TimeData((int) seconds, (int) nanos, 0);
+                        return new TimeData(
+                            (int) getAverageSeconds(),
+                            nanos,
+                            0);
                     }
 
                     default :
@@ -591,6 +574,8 @@ public class SetFunctionValueAggregate implements SetFunction {
      */
     static final BigInteger multiplier = BigInteger.valueOf(
         0x0000000100000000L);
+    static final BigInteger nanosInSecond = BigInteger.valueOf(
+        DTIType.limitNanoseconds);
 
     private void addLong(long value) {
 
@@ -622,6 +607,32 @@ public class SetFunctionValueAggregate implements SetFunction {
             }
 */
         return result;
+    }
+
+    /**
+     * The average of the points in time in nanoseconds, rounded to the past.
+     * The sum is negative with the dates before 1970.
+     */
+    private BigInteger getAverageInNanos() {
+
+        BigInteger sum = getLongSum().multiply(nanosInSecond)
+                                     .add(BigInteger.valueOf(fraction));
+        BigInteger divisor = BigInteger.valueOf(count);
+
+        return sum.subtract(sum.mod(divisor)).divide(divisor);
+    }
+
+    private long getAverageSeconds() {
+
+        BigInteger average = getAverageInNanos();
+
+        return average.subtract(average.mod(nanosInSecond))
+                      .divide(nanosInSecond)
+                      .longValue();
+    }
+
+    private int getAverageNanos() {
+        return getAverageInNanos().mod(nanosInSecond).intValue();
     }
 
     // end long sum
