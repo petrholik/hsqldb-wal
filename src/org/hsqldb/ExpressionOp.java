@@ -615,11 +615,7 @@ public class ExpressionOp extends Expression {
                 break;
 
             case OpTypes.CONCAT_WS :
-                for (int i = 0; i < nodes.length; i++) {
-                    nodes[i].dataType = Type.SQL_VARCHAR_DEFAULT;
-                }
-
-                dataType = Type.SQL_VARCHAR_DEFAULT;
+                resolveTypesForConcatSeparator(session);
                 break;
 
             case OpTypes.ALTERNATIVE :
@@ -655,6 +651,57 @@ public class ExpressionOp extends Expression {
             default :
                 throw Error.runtimeError(ErrorCode.U_S0500, "ExpressionOp");
         }
+    }
+
+    /**
+     * The values that are not character strings are converted, the same as
+     * those of the concatenation operator.
+     */
+    private void resolveTypesForConcatSeparator(Session session) {
+
+        long precision = 0;
+
+        for (int i = 0; i < nodes.length; i++) {
+            if (nodes[i].dataType == null) {
+                nodes[i].dataType = Type.SQL_VARCHAR_DEFAULT;
+            }
+
+            Type type = nodes[i].dataType;
+
+            if (type.isBinaryType() || type.isArrayType()) {
+                throw Error.error(ErrorCode.X_42563);
+            }
+
+            if (!type.isCharacterType()) {
+                if (session.database.sqlEnforceTypes) {
+                    throw Error.error(ErrorCode.X_42562);
+                }
+
+                nodes[i] = getCastExpression(
+                    session,
+                    nodes[i],
+                    CharacterType.getCharacterType(
+                        Types.SQL_VARCHAR,
+                        type.displaySize()));
+            }
+
+            precision += i == LEFT
+                         ? nodes[i].dataType.precision * (nodes.length - 2)
+                         : nodes[i].dataType.precision;
+        }
+
+        dataType = precision > Type.SQL_VARCHAR_DEFAULT.precision
+                   ? CharacterType.getCharacterType(
+                       Types.SQL_VARCHAR,
+                       precision)
+                   : Type.SQL_VARCHAR_DEFAULT;
+    }
+
+    private static String getConcatString(Session session, Expression e) {
+        return (String) Type.SQL_VARCHAR.convertToType(
+            session,
+            e.getValue(session),
+            e.dataType);
     }
 
     void resolveTypesForAlternative(Session session) {
@@ -1053,7 +1100,7 @@ public class ExpressionOp extends Expression {
             }
 
             case OpTypes.CONCAT_WS : {
-                String sep = (String) nodes[LEFT].getValue(session);
+                String sep = getConcatString(session, nodes[LEFT]);
 
                 if (sep == null) {
                     return null;
@@ -1063,7 +1110,7 @@ public class ExpressionOp extends Expression {
                 boolean       hasValue = false;
 
                 for (int i = 1; i < nodes.length; i++) {
-                    String value = (String) nodes[i].getValue(session);
+                    String value = getConcatString(session, nodes[i]);
 
                     if (value == null) {
                         continue;

@@ -191,7 +191,7 @@ public final class BitType extends BinaryType {
         }
 
         if (newPrecision > maxBitPrecision) {
-            if (typeCode == Types.SQL_BIT) {
+            if (newType.typeCode == Types.SQL_BIT) {
 
                 // Standard disallows type length reduction
                 throw Error.error(ErrorCode.X_42570);

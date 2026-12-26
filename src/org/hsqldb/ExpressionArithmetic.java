@@ -34,6 +34,7 @@ package org.hsqldb;
 import org.hsqldb.error.Error;
 import org.hsqldb.error.ErrorCode;
 import org.hsqldb.lib.List;
+import org.hsqldb.types.BinaryData;
 import org.hsqldb.types.CharacterType;
 import org.hsqldb.types.Type;
 import org.hsqldb.types.Types;
@@ -599,9 +600,10 @@ public class ExpressionArithmetic extends Expression {
             return;
         }
 
-        if (nodes[LEFT].isUnresolvedParam()) {
+        // a parameter or NULL has the type of the other string
+        if (nodes[LEFT].dataType == null) {
             nodes[LEFT].dataType = getParameterType(nodes[RIGHT].dataType);
-        } else if (nodes[RIGHT].isUnresolvedParam()) {
+        } else if (nodes[RIGHT].dataType == null) {
             nodes[RIGHT].dataType = getParameterType(nodes[LEFT].dataType);
         }
 
@@ -673,6 +675,11 @@ public class ExpressionArithmetic extends Expression {
                 newType);
         }
 
+        if (nodes[LEFT].dataType.isNumberType()
+                || nodes[LEFT].dataType.isIntervalType()) {
+            throw Error.error(ErrorCode.X_42562);
+        }
+
         dataType = nodes[LEFT].dataType.getCombinedType(
             session,
             nodes[RIGHT].dataType,
@@ -682,6 +689,15 @@ public class ExpressionArithmetic extends Expression {
                 && nodes[RIGHT].opType == OpTypes.VALUE) {
             setAsConstantValue(session, parent);
         }
+    }
+
+    private static Object getEmptyValue(Type type) {
+
+        return type.isCharacterType()
+               ? (Object) ""
+               : type.isBinaryType()
+                 ? (Object) BinaryData.zeroLengthBinary
+                 : new Object[0];
     }
 
     private Type getParameterType(Type type) {
@@ -754,12 +770,11 @@ public class ExpressionArithmetic extends Expression {
                 return dataType.divide(session, a, b);
 
             case OpTypes.CONCAT :
-                if (!session.database.sqlConcatNulls
-                        && nodes[LEFT].dataType.isCharacterType()) {
+                if (!session.database.sqlConcatNulls) {
                     if (a == null && b != null) {
-                        a = "";
+                        a = getEmptyValue(dataType);
                     } else if (a != null && b == null) {
-                        b = "";
+                        b = getEmptyValue(dataType);
                     }
                 }
 

@@ -254,7 +254,10 @@
     <para><literal>CONCAT_WS ( &lt;char value separator&gt;, &lt;char value
     expr 1&gt;, &lt;char value expr 2&gt; [, ...] )</literal></para>
 
-    <para>The arguments are character strings. Returns a string formed by
+    <para>The arguments are character strings. As with the concatenation
+    operator, values of other types are converted to strings, except binary
+    strings and arrays, unless the database property
+    <literal>sql.enforce_types</literal> is true. Returns a string formed by
     concatenation of the arguments from the second argument, using the
     separator from the first argument. Minimum number of arguments is 3.
     Equivalent to the SQL concatenation expression <literal>&lt;value expr
