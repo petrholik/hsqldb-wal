@@ -225,7 +225,8 @@
       <para>If the old rows or new rows are referenced in the SQL statements
       in the trigger action, they must have names. The REFERENCING clause is
       used to give names to the old and new rows. The clause, REFERENCING OLD
-      | NEW TABLE is used for statement level triggers. The clause,
+      | NEW TABLE can be used for statement level triggers, but the rows of
+      the table are not yet available. The clause,
       REFERENCING OLD | NEW ROW is used for row level triggers. If the old
       rows or new rows are referenced in the SQL statements in the trigger
       action, they must have names. In the SQL statements, the columns of the
@@ -500,8 +501,9 @@
     class that implements the <classname>org.hsqldb.Trigger</classname>
     interface.</simpara>
 
-    <simpara>Early releases of HyperSQL version 2.x did not allow the use of
-    OLD TABLE or NEW TABLE in statement level triggers.</simpara>
+    <simpara>A statement level trigger can be defined with OLD TABLE or NEW
+    TABLE. The rows of these tables are not yet available in the triggered SQL
+    statement and in the condition, which cannot use their names.</simpara>
 
     <indexterm significance="preferred" type="sql">
       <primary>TRIGGERED SQL STATEMENT</primary>

@@ -2413,11 +2413,12 @@ public class ParserRoutine extends ParserTable {
                         read();
                         readIfThis(Tokens.AS);
                         checkIsSimpleName();
-                        read();
 
                         oldTableName = HsqlNameManager.getSimpleName(
                             token.tokenString,
                             token.isDelimitedIdentifier);
+
+                        read();
 
                         SimpleName n = oldTableName;
 
@@ -2432,18 +2433,14 @@ public class ParserRoutine extends ParserTable {
                         HsqlName hsqlName = database.nameManager.newHsqlName(
                             table.getSchemaName(),
                             n.name,
-                            isDelimitedIdentifier(),
+                            n.isNameQuoted,
                             SchemaObject.TRANSITION);
-                        Table transition = new Table(table, hsqlName);
-                        RangeVariable range = new RangeVariable(
-                            transition,
-                            null,
-                            null,
-                            null,
-                            compileContext);
 
-                        transitions[TriggerDef.OLD_TABLE] = transition;
-                        rangeVars[TriggerDef.OLD_TABLE]   = range;
+                        // no range for the names of the columns, which have
+                        // no value without FROM
+                        transitions[TriggerDef.OLD_TABLE] = new Table(
+                            table,
+                            hsqlName);
                     } else {
                         if (Boolean.FALSE.equals(isForEachRow)
                                 || oldRowName != null) {
@@ -2517,18 +2514,14 @@ public class ParserRoutine extends ParserTable {
                         HsqlName hsqlName = database.nameManager.newHsqlName(
                             table.getSchemaName(),
                             n.name,
-                            isDelimitedIdentifier(),
+                            n.isNameQuoted,
                             SchemaObject.TRANSITION);
-                        Table transition = new Table(table, hsqlName);
-                        RangeVariable range = new RangeVariable(
-                            transition,
-                            null,
-                            null,
-                            null,
-                            compileContext);
 
-                        transitions[TriggerDef.NEW_TABLE] = transition;
-                        rangeVars[TriggerDef.NEW_TABLE]   = range;
+                        // no range for the names of the columns, which have
+                        // no value without FROM
+                        transitions[TriggerDef.NEW_TABLE] = new Table(
+                            table,
+                            hsqlName);
                     } else {
                         if (Boolean.FALSE.equals(isForEachRow)
                                 || newRowName != null) {
@@ -2599,11 +2592,6 @@ public class ParserRoutine extends ParserTable {
 
             read();
         }
-
-        //
-        if (rangeVars[TriggerDef.OLD_TABLE] != null) {}
-
-        if (rangeVars[TriggerDef.NEW_TABLE] != null) {}
 
         //
         if (Tokens.T_QUEUE.equals(token.tokenString)) {

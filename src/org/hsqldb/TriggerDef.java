@@ -459,7 +459,7 @@ public class TriggerDef implements Runnable, SchemaObject {
             }
 
             if (transitions[NEW_TABLE] != null) {
-                sb.append(Tokens.T_OLD)
+                sb.append(Tokens.T_NEW)
                   .append(' ')
                   .append(Tokens.T_TABLE)
                   .append(' ')
