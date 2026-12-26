@@ -237,7 +237,9 @@
       <para>For UPDATE trigger, you can specify a list of columns of the
       table. If a list of columns is specified, then if the UPDATE statement
       does not change the columns with SET clauses, then the trigger is not
-      activated at all.</para>
+      activated at all. The same applies to the row level and the statement
+      level triggers. When the rows are updated by the actions of a FOREIGN KEY
+      constraint, the updated columns are those of the constraint.</para>
     </section>
 
     <section xml:id="trc_trigger_action_sql">

@@ -1456,13 +1456,6 @@ public class StatementDML extends StatementDMQL {
         navigator.beforeFirst();
         checkRemovedKeys(session, navigator);
 
-        OrderedHashSet<Table> extraUpdateTables = null;
-        OrderedHashSet<Table> extraDeleteTables = null;
-        boolean hasAfterRowTriggers =
-            table.triggerLists[Trigger.UPDATE_AFTER_ROW].length > 0
-            || hasDelete
-               && table.triggerLists[Trigger.DELETE_AFTER_ROW].length > 0;
-
         while (navigator.next()) {
             Row      row            = navigator.getCurrentRow();
             Table    currentTable   = ((Table) row.getTable());
@@ -1475,91 +1468,14 @@ public class StatementDML extends StatementDMQL {
                 row,
                 changedData,
                 changedColumns);
-
-            if (currentTable != table && changedData == null) {
-                if (extraDeleteTables == null) {
-                    extraDeleteTables = new OrderedHashSet<>();
-                }
-
-                extraDeleteTables.add(currentTable);
-
-                if (currentTable.triggerLists[Trigger.DELETE_AFTER_ROW].length
-                        > 0) {
-                    hasAfterRowTriggers = true;
-                }
-            } else if (currentTable != table) {
-                if (extraUpdateTables == null) {
-                    extraUpdateTables = new OrderedHashSet<>();
-                }
-
-                extraUpdateTables.add(currentTable);
-
-                if (currentTable.triggerLists[Trigger.UPDATE_AFTER_ROW].length
-                        > 0) {
-                    hasAfterRowTriggers = true;
-                }
-            }
         }
 
-        navigator.beforeFirst();
-
-        if (hasAfterRowTriggers) {
-            while (navigator.next()) {
-                Row      row            = navigator.getCurrentRow();
-                Object[] changedData    = navigator.getCurrentChangedData();
-                int[]    changedColumns = navigator.getCurrentChangedColumns();
-                Table    currentTable   = ((Table) row.getTable());
-
-                if (changedData == null) {
-                    currentTable.fireTriggers(
-                        session,
-                        Trigger.DELETE_AFTER_ROW,
-                        row.getData(),
-                        null,
-                        null);
-                    continue;
-                }
-
-                currentTable.fireTriggers(
-                    session,
-                    Trigger.UPDATE_AFTER_ROW,
-                    row.getData(),
-                    changedData,
-                    changedColumns);
-            }
-
-            navigator.beforeFirst();
-        }
-
-        if (type != StatementTypes.MERGE || updateExpressions.length != 0) {
-            baseTable.fireTriggers(session, Trigger.UPDATE_AFTER, navigator);
-        }
-
-        if (mergeDeleteCondition != null) {
-            baseTable.fireTriggers(session, Trigger.DELETE_AFTER, navigator);
-        }
-
-        if (extraUpdateTables != null) {
-            for (int i = 0; i < extraUpdateTables.size(); i++) {
-                Table currentTable = extraUpdateTables.get(i);
-
-                currentTable.fireTriggers(
-                    session,
-                    Trigger.UPDATE_AFTER,
-                    navigator);
-            }
-        }
-
-        if (extraDeleteTables != null) {
-            for (int i = 0; i < extraDeleteTables.size(); i++) {
-                Table currentTable = extraDeleteTables.get(i);
-
-                currentTable.fireTriggers(
-                    session,
-                    Trigger.DELETE_AFTER,
-                    navigator);
-            }
-        }
+        fireAfterTriggers(
+            session,
+            table,
+            navigator,
+            type != StatementTypes.MERGE || updateExpressions.length != 0,
+            mergeDeleteCondition != null);
 
         return mainRowCount;
     }
@@ -1922,108 +1838,156 @@ public class StatementDML extends StatementDMQL {
 
         checkRemovedKeys(session, navigator);
 
-        OrderedHashSet<Table> extraUpdateTables = null;
-        OrderedHashSet<Table> extraDeleteTables = null;
-        boolean hasAfterRowTriggers =
-            table.triggerLists[Trigger.DELETE_AFTER_ROW].length > 0;
-
         if (mainRowCount != navigator.getSize()) {
             while (navigator.next()) {
-                Row      row            = navigator.getCurrentRow();
-                Object[] changedData    = navigator.getCurrentChangedData();
-                int[]    changedColumns = navigator.getCurrentChangedColumns();
-                Table    currentTable   = ((Table) row.getTable());
+                Object[] changedData = navigator.getCurrentChangedData();
 
                 if (changedData != null) {
+                    Row row = navigator.getCurrentRow();
+
                     performIntegrityChecks(
                         session,
-                        currentTable,
+                        ((Table) row.getTable()),
                         row,
                         changedData,
-                        changedColumns);
-                }
-
-                if (currentTable != table) {
-                    if (changedData == null) {
-                        if (currentTable.triggerLists[Trigger.DELETE_AFTER_ROW].length
-                                > 0) {
-                            hasAfterRowTriggers = true;
-                        }
-
-                        if (extraDeleteTables == null) {
-                            extraDeleteTables = new OrderedHashSet<>();
-                        }
-
-                        extraDeleteTables.add(currentTable);
-                    } else {
-                        if (currentTable.triggerLists[Trigger.UPDATE_AFTER_ROW].length
-                                > 0) {
-                            hasAfterRowTriggers = true;
-                        }
-
-                        if (extraUpdateTables == null) {
-                            extraUpdateTables = new OrderedHashSet<>();
-                        }
-
-                        extraUpdateTables.add(currentTable);
-                    }
+                        navigator.getCurrentChangedColumns());
                 }
             }
-
-            navigator.beforeFirst();
         }
 
-        if (hasAfterRowTriggers) {
-            while (navigator.next()) {
-                Row      row          = navigator.getCurrentRow();
-                Object[] changedData  = navigator.getCurrentChangedData();
-                Table    currentTable = ((Table) row.getTable());
-
-                if (changedData == null) {
-                    currentTable.fireTriggers(
-                        session,
-                        Trigger.DELETE_AFTER_ROW,
-                        row.getData(),
-                        null,
-                        null);
-                } else {
-                    currentTable.fireTriggers(
-                        session,
-                        Trigger.UPDATE_AFTER_ROW,
-                        row.getData(),
-                        changedData,
-                        null);
-                }
-            }
-
-            navigator.beforeFirst();
-        }
-
-        table.fireTriggers(session, Trigger.DELETE_AFTER, navigator);
-
-        if (extraUpdateTables != null) {
-            for (int i = 0; i < extraUpdateTables.size(); i++) {
-                Table currentTable = extraUpdateTables.get(i);
-
-                currentTable.fireTriggers(
-                    session,
-                    Trigger.UPDATE_AFTER,
-                    navigator);
-            }
-        }
-
-        if (extraDeleteTables != null) {
-            for (int i = 0; i < extraDeleteTables.size(); i++) {
-                Table currentTable = extraDeleteTables.get(i);
-
-                currentTable.fireTriggers(
-                    session,
-                    Trigger.DELETE_AFTER,
-                    navigator);
-            }
-        }
+        fireAfterTriggers(session, table, navigator, false, true);
 
         return mainRowCount;
+    }
+
+    /**
+     * Fires the AFTER triggers for the changes of a statement and of its
+     * referential actions: the row triggers for each changed row, then the
+     * statement triggers once for each table.
+     *
+     * @param table the table of the statement
+     * @param isUpdate true if the statement can update rows of its table
+     * @param isDelete true if the statement can delete rows of its table
+     */
+    private void fireAfterTriggers(
+            Session session,
+            Table table,
+            RowSetNavigatorDataChange navigator,
+            boolean isUpdate,
+            boolean isDelete) {
+
+        OrderedHashSet<Table> updateTables = new OrderedHashSet<>();
+        OrderedHashSet<Table> deleteTables = new OrderedHashSet<>();
+
+        boolean               hasRowTriggers = false;
+
+        navigator.beforeFirst();
+
+        while (navigator.next()) {
+            Table   currentTable = ((Table) navigator.getCurrentRow()
+                    .getTable());
+            boolean deleted      = navigator.getCurrentChangedData() == null;
+
+            if (deleted) {
+                deleteTables.add(currentTable);
+            } else {
+                updateTables.add(currentTable);
+            }
+
+            hasRowTriggers |= currentTable.hasTrigger(
+                deleted
+                ? Trigger.DELETE_AFTER_ROW
+                : Trigger.UPDATE_AFTER_ROW);
+        }
+
+        navigator.beforeFirst();
+
+        while (hasRowTriggers && navigator.next()) {
+            Row      row          = navigator.getCurrentRow();
+            Object[] changedData  = navigator.getCurrentChangedData();
+            Table    currentTable = ((Table) row.getTable());
+
+            currentTable.fireTriggers(
+                session,
+                changedData == null
+                ? Trigger.DELETE_AFTER_ROW
+                : Trigger.UPDATE_AFTER_ROW,
+                row.getData(),
+                changedData,
+                navigator.getCurrentChangedColumns());
+        }
+
+        // those of the table of the statement are fired without rows too
+        if (updateTables.remove(table) || isUpdate) {
+            fireUpdateTriggers(session, table, navigator, isUpdate);
+        }
+
+        if (deleteTables.remove(table) || isDelete) {
+            table.fireTriggers(session, Trigger.DELETE_AFTER, navigator);
+        }
+
+        for (int i = 0; i < updateTables.size(); i++) {
+            fireUpdateTriggers(session, updateTables.get(i), navigator, false);
+        }
+
+        for (int i = 0; i < deleteTables.size(); i++) {
+            deleteTables.get(i)
+                        .fireTriggers(
+                            session,
+                            Trigger.DELETE_AFTER,
+                            navigator);
+        }
+
+        navigator.beforeFirst();
+    }
+
+    /**
+     * Fires the UPDATE statement triggers of a table for the columns that were
+     * updated in any of its rows.
+     */
+    private void fireUpdateTriggers(
+            Session session,
+            Table table,
+            RowSetNavigatorDataChange navigator,
+            boolean isUpdate) {
+
+        if (!table.hasTrigger(Trigger.UPDATE_AFTER)) {
+            return;
+        }
+
+        boolean[] columnCheckList = table.getNewColumnCheckList();
+
+        if (isUpdate) {
+            ArrayUtil.intIndexesToBooleanArray(
+                updateColumnMap,
+                columnCheckList);
+        }
+
+        int[] columns = null;
+
+        navigator.beforeFirst();
+
+        while (navigator.next()) {
+            int[] changedColumns = navigator.getCurrentChangedColumns();
+
+            // usually the same array for all the rows
+            if (navigator.getCurrentRow().getTable() == table
+                    && navigator.getCurrentChangedData() != null
+                    && changedColumns != columns) {
+                ArrayUtil.intIndexesToBooleanArray(
+                    changedColumns,
+                    columnCheckList);
+
+                columns = changedColumns;
+            }
+        }
+
+        table.fireTriggers(
+            session,
+            Trigger.UPDATE_AFTER,
+            null,
+            null,
+            ArrayUtil.booleanArrayToIntIndexes(columnCheckList));
     }
 
     void performIntegrityChecks(
