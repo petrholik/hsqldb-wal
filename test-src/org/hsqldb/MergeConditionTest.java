@@ -39,6 +39,8 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -239,6 +241,144 @@ public class MergeConditionTest extends TestCase {
         }
 
         return rows.toString();
+    }
+
+    // conditions of the WHEN parts, only the source has them all
+    private static final String[] SOURCE_CONDITIONS = {
+        "x.a = 5", "x.a IN (2, 5)", "x.b NOT IN (50, 60)",
+        "x.a IN (SELECT id + 3 FROM t)", "(x.a, x.b) IN ((5, 50), (6, 6))",
+        "x.b = (SELECT MAX(b) FROM x WHERE a > 4)",
+        "x.b = ANY (SELECT v + 10 FROM t)",
+        "x.b >= ALL (SELECT v FROM t WHERE v IS NOT NULL)",
+        "EXISTS (SELECT 1 FROM t WHERE v = 40)",
+        "NOT EXISTS (SELECT 1 FROM x y WHERE y.b = x.b AND y.a = 5)",
+        "CASE WHEN x.a IN (4, 5) THEN x.b IN (50, 51) ELSE TRUE END"
+    };
+
+    /** the conditions of WHEN MATCHED and WHEN NOT MATCHED */
+    public void testWhen() throws Exception {
+
+        try (Connection c = DriverManager.getConnection(
+                "jdbc:hsqldb:mem:mergeconditionwhen", "SA", "");
+                Statement st = c.createStatement()) {
+            st.execute("CREATE TABLE t(id INT PRIMARY KEY, v INT)");
+            st.execute("CREATE TABLE x(a INT, b INT)");
+            st.execute("INSERT INTO t VALUES (1, 10), (2, 20), (3, NULL),"
+                       + " (4, 40)");
+            st.execute("INSERT INTO x VALUES (1, 10), (2, 99), (5, 50),"
+                       + " (NULL, 20), (4, NULL), (6, 60)");
+            c.setAutoCommit(false);
+
+            List<String> all = new ArrayList<>();
+
+            for (String[] list : new String[][]{ CONDITIONS,
+                    SOURCE_CONDITIONS }) {
+                for (String condition : list) {
+                    all.add(condition);
+                }
+            }
+
+            int number = 0;
+
+            for (String source : new String[]{ "x",
+                    "(SELECT a, b FROM x WHERE a <> 2 OR b IN (99, 1)) x" }) {
+                for (String first : all) {
+                    for (String second : all) {
+                        String third = SOURCE_CONDITIONS[number++
+                            % SOURCE_CONDITIONS.length];
+
+                        checkWhen(st, source, first, second, third);
+                    }
+                }
+            }
+
+            // the subqueries are read again each time
+            try (PreparedStatement ps = c.prepareStatement(
+                    "MERGE INTO t USING x ON t.id = x.a"
+                    + " WHEN MATCHED AND t.v IN (SELECT b FROM x WHERE b < ?)"
+                    + " THEN UPDATE SET v = v + 1"
+                    + " WHEN NOT MATCHED AND x.a IN (?, 6)"
+                    + " THEN INSERT VALUES (x.a, x.b)")) {
+                ps.setInt(1, 5);
+                ps.setInt(2, 7);
+                assertEquals(1, ps.executeUpdate());
+                assertEquals("1=10 2=20 3=null 4=40 6=60 ", rows(st));
+                ps.setInt(1, 15);
+                ps.setInt(2, 5);
+                assertEquals(2, ps.executeUpdate());
+                assertEquals("1=11 2=20 3=null 4=40 5=50 6=60 ", rows(st));
+                assertEquals(0, ps.executeUpdate());
+                st.execute("INSERT INTO x VALUES (9, 11)");
+                assertEquals(1, ps.executeUpdate());
+                assertEquals("1=12 2=20 3=null 4=40 5=50 6=60 ", rows(st));
+            }
+
+            st.execute("SHUTDOWN");
+        }
+    }
+
+    private static void checkWhen(
+            Statement st,
+            String source,
+            String delete,
+            String update,
+            String insert)
+            throws SQLException {
+
+        Map<Integer, String> expected = new TreeMap<>();
+        int                  count    = 0;
+
+        try (ResultSet rs = st.executeQuery("SELECT * FROM t")) {
+            while (rs.next()) {
+                expected.put(rs.getInt(1), rs.getString(2));
+            }
+        }
+
+        String matched = "SELECT t.id FROM t, " + source
+                         + " WHERE t.id = x.a AND (";
+
+        try (ResultSet rs = st.executeQuery(matched + delete + ")")) {
+            while (rs.next()) {
+                expected.remove(rs.getInt(1));
+                count++;
+            }
+        }
+
+        try (ResultSet rs = st.executeQuery(matched + update
+                + ") AND CASE WHEN " + delete
+                + " THEN FALSE ELSE TRUE END")) {
+            while (rs.next()) {
+                expected.put(rs.getInt(1), "-1");
+                count++;
+            }
+        }
+
+        try (ResultSet rs = st.executeQuery(
+                "SELECT COALESCE(a, 0) + 100, b FROM " + source
+                + " WHERE (a IS NULL OR a > 4) AND (" + insert + ")")) {
+            while (rs.next()) {
+                expected.put(rs.getInt(1), rs.getString(2));
+                count++;
+            }
+        }
+
+        StringBuilder rows = new StringBuilder();
+
+        for (Map.Entry<Integer, String> row : expected.entrySet()) {
+            rows.append(row.getKey()).append('=').append(
+                row.getValue()).append(' ');
+        }
+
+        String merge = "MERGE INTO t USING " + source + " ON t.id = x.a"
+                       + " WHEN MATCHED AND " + delete + " THEN DELETE"
+                       + " WHEN NOT MATCHED AND " + insert
+                       + " THEN INSERT VALUES (COALESCE(x.a, 0) + 100, x.b)"
+                       + " WHEN MATCHED AND " + update
+                       + " THEN UPDATE SET v = -1";
+
+        assertEquals(merge, count + ": " + rows,
+                     st.executeUpdate(merge) + ": " + rows(st));
+        st.getConnection().rollback();
     }
 
     /** the example of the ticket 1727 of HSQLDB */

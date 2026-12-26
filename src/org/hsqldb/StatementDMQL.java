@@ -268,6 +268,14 @@ public abstract class StatementDMQL extends Statement {
         }
     }
 
+    /**
+     * Returns the conditions that are not in the range variables, some of them
+     * may be null.
+     */
+    Expression[] getConditions() {
+        return new Expression[]{ condition };
+    }
+
     TableDerived[] getSubqueries(Session session) {
 
         OrderedHashSet<TableDerived> subQueries = null;
@@ -291,8 +299,12 @@ public abstract class StatementDMQL extends Statement {
             subQueries = insertExpression.collectAllSubqueries(subQueries);
         }
 
-        if (condition != null) {
-            subQueries = condition.collectAllSubqueries(subQueries);
+        Expression[] conditions = getConditions();
+
+        for (int i = 0; i < conditions.length; i++) {
+            if (conditions[i] != null) {
+                subQueries = conditions[i].collectAllSubqueries(subQueries);
+            }
         }
 
         if (queryExpression != null) {

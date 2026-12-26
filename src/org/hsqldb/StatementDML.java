@@ -236,6 +236,11 @@ public class StatementDML extends StatementDMQL {
             null);
     }
 
+    Expression[] getConditions() {
+        return new Expression[]{ condition, mergeInsertCondition,
+                                 mergeUpdateCondition, mergeDeleteCondition };
+    }
+
     void setupChecks() {
 
         if (targetTable != baseTable) {
