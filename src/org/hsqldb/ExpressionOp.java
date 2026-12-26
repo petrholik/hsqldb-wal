@@ -704,6 +704,22 @@ public class ExpressionOp extends Expression {
             e.dataType);
     }
 
+    /**
+     * Returns the type of a character string that is one of two values.
+     */
+    private static Type getStringType(Type a, Type b) {
+
+        long precision = Math.max(
+            a.precision,
+            b.isCharacterType()
+            ? b.precision
+            : b.displaySize());
+
+        return precision > Type.SQL_VARCHAR_DEFAULT.precision
+               ? CharacterType.getCharacterType(Types.SQL_VARCHAR, precision)
+               : Type.SQL_VARCHAR_DEFAULT;
+    }
+
     void resolveTypesForAlternative(Session session) {
 
         if (nodes[LEFT].dataType == null) {
@@ -724,7 +740,9 @@ public class ExpressionOp extends Expression {
 
             if (!nodes[RIGHT].dataType.equals(nodes[LEFT].dataType)) {
                 if (dataType.isCharacterType()) {
-                    dataType = Type.SQL_VARCHAR_DEFAULT;
+                    dataType = getStringType(
+                        nodes[RIGHT].dataType,
+                        nodes[LEFT].dataType);
                 }
 
                 nodes[LEFT] = new ExpressionOp(nodes[LEFT], dataType);
