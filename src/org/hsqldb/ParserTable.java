@@ -1351,6 +1351,13 @@ public class ParserTable extends ParserDML {
                                 true);
                             isIdentity = true;
 
+                            // a previous version could have stored it
+                            if (!typeObject.isNumberType()
+                                    && !session.isProcessingScript()
+                                    && !session.isProcessingLog()) {
+                                throw Error.error(ErrorCode.X_42563);
+                            }
+
                             read();
                             break;
                         }

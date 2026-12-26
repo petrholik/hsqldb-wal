@@ -3365,6 +3365,8 @@ public class Table extends TableBase implements SchemaObject {
             } else {
                 if (id == null) {
                     id = session.sessionData.getSequenceValue(identitySequence);
+                    id = (Number) getIdentityValue(session, id);
+
                     data[identityColumn] = id;
                 }
             }
@@ -3373,6 +3375,16 @@ public class Table extends TableBase implements SchemaObject {
                 session.setLastIdentity(id);
             }
         }
+    }
+
+    /**
+     * A named sequence can have a different type than the column.
+     */
+    private Object getIdentityValue(Session session, Number value) {
+        return colTypes[identityColumn].convertToType(
+            session,
+            value,
+            identitySequence.getDataType());
     }
 
     public Object getColumnDefaultOrGeneratedValue(
@@ -3487,8 +3499,8 @@ public class Table extends TableBase implements SchemaObject {
             Number id = (Number) data[identityColumn];
 
             if (id == null) {
-                id                   = identitySequence.getValueObject();
-                data[identityColumn] = id;
+                id = identitySequence.getValueObject();
+                data[identityColumn] = getIdentityValue(session, id);
             } else {
                 if (identitySequence.getName() == null) {
                     identitySequence.update(id);

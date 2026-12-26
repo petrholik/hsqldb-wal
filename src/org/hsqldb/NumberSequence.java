@@ -672,6 +672,41 @@ public final class NumberSequence implements SchemaObject {
         return copy;
     }
 
+    /**
+     * A copy for a column that is changed to the type. The limits are changed
+     * if they are those of the old type.
+     */
+    synchronized NumberSequence duplicate(Type type) {
+
+        NumberSequence copy = duplicate();
+
+        copy.dataType = type;
+
+        if (minValue == getDefaultMinOrMax(false)) {
+            copy.minValue = copy.getDefaultMinOrMax(false);
+        }
+
+        if (maxValue == getDefaultMinOrMax(true)) {
+            copy.maxValue = copy.getDefaultMinOrMax(true);
+        }
+
+        copy.checkInTypeRange(copy.minValue);
+        copy.checkInTypeRange(copy.maxValue);
+
+        // the last value can be the largest one of the smaller type
+        if (!limitReached
+                && (increment > 0
+                    ? currValue > copy.maxValue
+                    : currValue < copy.minValue)) {
+            copy.currValue    -= increment;
+            copy.limitReached = true;
+        }
+
+        copy.checkValues();
+
+        return copy;
+    }
+
     synchronized void reset(NumberSequence other) {
 
         name       = other.name;

@@ -2937,7 +2937,7 @@ public class ParserDDL extends ParserRoutine {
                 }
 
                 case Tokens.GENERATED : {
-                    sequence = readSequence(table, column, true);
+                    sequence = readSequence(table, type, true);
                     break;
                 }
 
@@ -3097,7 +3097,10 @@ public class ParserDDL extends ParserRoutine {
             throw Error.error(ErrorCode.X_42525);
         }
 
-        NumberSequence sequence = readSequence(table, column, false);
+        NumberSequence sequence = readSequence(
+            table,
+            column.getDataType(),
+            false);
         String         sql      = getLastPart();
         Object[] args = new Object[]{ StatementTypes.ALTER_COLUMN_SEQUENCE,
                                       table, column, Integer.valueOf(
@@ -3116,14 +3119,14 @@ public class ParserDDL extends ParserRoutine {
 
     NumberSequence readSequence(
             Table table,
-            ColumnSchema column,
+            Type type,
             boolean withType) {
 
         readThis(Tokens.GENERATED);
 
         NumberSequence sequence;
 
-        sequence = new NumberSequence(null, column.getDataType());
+        sequence = new NumberSequence(null, type);
 
         boolean generatedAlways = false;
 

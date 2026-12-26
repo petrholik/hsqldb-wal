@@ -363,6 +363,25 @@ public class StatementSchema extends Statement {
     }
 
     /**
+     * The sequence of an identity column after its type is changed. A named
+     * sequence is not changed.
+     */
+    private static NumberSequence getIdentitySequence(
+            ColumnSchema column,
+            NumberSequence sequence,
+            Type type) {
+
+        if (sequence == null
+                || sequence != column.getIdentitySequence()
+                || sequence.getName() != null
+                || sequence.getDataType().equals(type)) {
+            return sequence;
+        }
+
+        return sequence.duplicate(type);
+    }
+
+    /**
      * Logs the statement, with the rows that its replay would not make again.
      * For a table made from a query, this is its definition with all its rows.
      */
@@ -839,6 +858,11 @@ public class StatementSchema extends Statement {
                             ColumnSchema newCol = column.duplicate();
 
                             newCol.setType(type);
+                            newCol.setIdentity(
+                                getIdentitySequence(
+                                    column,
+                                    column.getIdentitySequence(),
+                                    type));
 
                             TableWorks tw = new TableWorks(session, table);
 
@@ -854,7 +878,8 @@ public class StatementSchema extends Statement {
                             ColumnSchema newCol = column.duplicate();
 
                             newCol.setType(type);
-                            newCol.setIdentity(sequence);
+                            newCol.setIdentity(
+                                getIdentitySequence(column, sequence, type));
 
                             TableWorks tw = new TableWorks(session, table);
 

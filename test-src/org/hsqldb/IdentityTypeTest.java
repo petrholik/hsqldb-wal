@@ -1,0 +1,526 @@
+/* Copyright (c) 2026, Holik Labs s.r.o.
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions are met:
+ *
+ * Redistributions of source code must retain the above copyright notice, this
+ * list of conditions and the following disclaimer.
+ *
+ * Redistributions in binary form must reproduce the above copyright notice,
+ * this list of conditions and the following disclaimer in the documentation
+ * and/or other materials provided with the distribution.
+ *
+ * Neither the name of Holik Labs s.r.o. nor the names of its contributors
+ * may be used to endorse or promote products derived from this software
+ * without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ * ARE DISCLAIMED. IN NO EVENT SHALL HOLIK LABS S.R.O. OR CONTRIBUTORS BE
+ * LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+ * POSSIBILITY OF SUCH DAMAGE.
+ */
+package org.hsqldb;
+
+import java.io.File;
+import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+
+import junit.framework.TestCase;
+
+/**
+ * The type of an identity column and of its sequence.
+ */
+public class IdentityTypeTest extends TestCase {
+
+    private static final String[] shutdowns = { "SHUTDOWN", "SHUTDOWN SCRIPT",
+            "SHUTDOWN IMMEDIATELY" };
+
+    /**
+     * The name, the smallest and the largest value, the error after it. The
+     * sequence of a DECIMAL column has the limits of BIGINT, but a value does
+     * not fit the column.
+     */
+    private static final String[][] types = {
+        { "SMALLINT", "-32768", "32767", "2200H" },
+        { "INTEGER", "-2147483648", "2147483647", "2200H" },
+        { "BIGINT", "-9223372036854775808", "9223372036854775807", "2200H" },
+        { "DECIMAL(4,0)", "-9999", "9999", "22003" },
+        { "DECIMAL(12,0)", "-999999999999", "999999999999", "22003" }
+    };
+
+    private File       dir;
+    private Connection c;
+    private Statement  s;
+
+    protected void setUp() throws Exception {
+
+        dir = Files.createTempDirectory("identitytype").toFile();
+
+        open();
+    }
+
+    protected void tearDown() throws Exception {
+
+        try {
+            s.execute("SHUTDOWN IMMEDIATELY");
+        } finally {
+            delete(dir);
+        }
+    }
+
+    private static void delete(File file) {
+
+        File[] files = file.listFiles();
+
+        if (files != null) {
+            for (File child : files) {
+                delete(child);
+            }
+        }
+
+        file.delete();
+    }
+
+    private void open() throws SQLException {
+
+        c = DriverManager.getConnection("jdbc:hsqldb:file:" + dir + "/db",
+                                        "SA", "");
+        s = c.createStatement();
+    }
+
+    private void reopen(String shutdown) throws SQLException {
+        s.execute(shutdown);
+        open();
+    }
+
+    private String query(String sql) throws SQLException {
+
+        StringBuilder sb = new StringBuilder();
+
+        try (ResultSet rs = s.executeQuery(sql)) {
+            int count = rs.getMetaData().getColumnCount();
+
+            while (rs.next()) {
+                sb.append(sb.length() == 0
+                          ? ""
+                          : " ");
+
+                for (int i = 1; i <= count; i++) {
+                    sb.append(i == 1
+                              ? ""
+                              : "/").append(rs.getString(i));
+                }
+            }
+        }
+
+        return sb.toString();
+    }
+
+    /** returns "" or the state of the error */
+    private String execute(String sql) {
+
+        try {
+            s.execute(sql);
+
+            return "";
+        } catch (SQLException e) {
+            return e.getSQLState();
+        }
+    }
+
+    private String ids() throws SQLException {
+        return query("SELECT id FROM t ORDER BY v");
+    }
+
+    /** the ways to change only the type, or to define all again */
+    private static String[] alters(String type, String table) {
+        return new String[]{
+            "ALTER TABLE " + table + " ALTER COLUMN id SET DATA TYPE " + type,
+            "ALTER TABLE " + table + " ALTER COLUMN id " + type + " IDENTITY",
+            "ALTER TABLE " + table + " ALTER COLUMN id " + type
+            + " GENERATED BY DEFAULT AS IDENTITY (START WITH 2)"
+        };
+    }
+
+    /** the sequence goes on in the limits of the new type */
+    public void testChangedType() throws SQLException {
+
+        int count = 0;
+
+        for (String[] from : types) {
+            for (String[] to : types) {
+                for (int form = 0; form < 3; form++) {
+                    String shutdown = shutdowns[count++ % shutdowns.length];
+                    String table = count % 2 == 0
+                                   ? "CREATE TABLE t"
+                                   : "CREATE CACHED TABLE t";
+                    String alter   = alters(to[0], "t")[form];
+                    String message = from[0] + ' ' + alter + ' ' + shutdown;
+
+                    s.execute(table + "(id " + from[0] + " GENERATED BY"
+                              + " DEFAULT AS IDENTITY PRIMARY KEY,"
+                              + " v INT)");
+                    s.execute("INSERT INTO t(v) VALUES (1), (2)");
+                    assertEquals(message, "", execute(alter));
+                    s.execute("INSERT INTO t(v) VALUES (3)");
+                    assertEquals(message, "0 1 2", ids());
+                    assertEquals(message, "2", query("CALL IDENTITY()"));
+                    assertEquals(message, "3",
+                                 query("SELECT v FROM t WHERE id = 2"));
+                    reopen(shutdown);
+                    s.execute("INSERT INTO t(v) VALUES (4)");
+                    assertEquals(message, "0 1 2 3", ids());
+
+                    // the limits of the new type
+                    s.execute("DELETE FROM t");
+                    s.execute("ALTER TABLE t ALTER COLUMN id RESTART WITH "
+                              + to[2]);
+                    s.execute("INSERT INTO t(v) VALUES (5)");
+                    assertEquals(message, to[2], ids());
+                    assertEquals(message, to[3],
+                                 execute("INSERT INTO t(v) VALUES (6)"));
+
+                    if (form == 0) {
+                        reopen(shutdown);
+                    }
+
+                    assertEquals(message, to[3],
+                                 execute("INSERT INTO t(v) VALUES (6)"));
+                    s.execute("DELETE FROM t");
+                    s.execute("ALTER TABLE t ALTER COLUMN id RESTART WITH "
+                              + to[1]);
+                    s.execute("INSERT INTO t(v) VALUES (7), (8)");
+                    assertEquals(message,
+                                 to[1] + ' '
+                                 + new BigDecimal(to[1]).add(BigDecimal.ONE),
+                                 ids());
+
+                    if (to[0].equals("SMALLINT") || to[0].equals("INTEGER")) {
+                        assertEquals(message, "42597",
+                                     execute("ALTER TABLE t ALTER COLUMN id"
+                                             + " RESTART WITH "
+                                             + new BigDecimal(to[2]).add(
+                                                 BigDecimal.ONE)));
+                    }
+
+                    s.execute("DROP TABLE t");
+                }
+            }
+        }
+    }
+
+    /** the last value of the old type is not the last one of the new type */
+    public void testLastValue() throws SQLException {
+
+        for (String shutdown : shutdowns) {
+            for (int increment : new int[]{ 1, -1 }) {
+                int limit = increment > 0
+                            ? 2
+                            : 1;
+
+                for (String[] from : types) {
+                    if (from[0].startsWith("DECIMAL")) {
+                        continue;
+                    }
+
+                    for (String[] to : types) {
+                        BigDecimal last = new BigDecimal(from[limit]);
+                        BigDecimal next =
+                            last.add(BigDecimal.valueOf(increment));
+                        boolean isWider =
+                            next.abs().compareTo(new BigDecimal(to[2])) <= 0;
+                        String message = shutdown + ' ' + from[0] + " to "
+                                         + to[0] + ' ' + increment;
+
+                        s.execute("CREATE TABLE t(id " + from[0]
+                                  + " GENERATED BY DEFAULT AS IDENTITY (START"
+                                  + " WITH 1 INCREMENT BY " + increment
+                                  + ") PRIMARY KEY, v INT)");
+                        s.execute("INSERT INTO t VALUES (" + last + ", 1)");
+                        assertEquals(message, "2200H",
+                                     execute("INSERT INTO t(v) VALUES (2)"));
+
+                        String alter = alters(to[0], "t")[0];
+
+                        if (isWider) {
+                            s.execute(alter);
+                            s.execute("INSERT INTO t(v) VALUES (2)");
+                            assertEquals(message, last + " " + next, ids());
+                            reopen(shutdown);
+                            s.execute("INSERT INTO t(v) VALUES (3)");
+                            assertEquals(message,
+                                         last + " " + next + " "
+                                         + next.add(BigDecimal.valueOf(
+                                             increment)), ids());
+                        } else {
+                            String state = execute(alter);
+
+                            // the value must fit
+                            assertEquals(message,
+                                         last.abs().compareTo(
+                                             new BigDecimal(to[2])) <= 0
+                                         || last.compareTo(
+                                             new BigDecimal(to[1])) == 0
+                                         ? ""
+                                         : "22003", state);
+                            assertEquals(message, "2200H",
+                                         execute("INSERT INTO t(v) VALUES"
+                                                 + " (2)"));
+                            reopen(shutdown);
+                            assertEquals(message, "2200H",
+                                         execute("INSERT INTO t(v) VALUES"
+                                                 + " (2)"));
+                            assertEquals(message, last.toString(), ids());
+                        }
+
+                        s.execute("DROP TABLE t");
+                    }
+                }
+            }
+        }
+    }
+
+    /** the next value does not fit the smaller type, but all the rows do */
+    public void testNextValueOutsideType() throws SQLException {
+
+        for (String shutdown : shutdowns) {
+            s.execute("CREATE CACHED TABLE t(id INT GENERATED BY DEFAULT AS"
+                      + " IDENTITY PRIMARY KEY, v INT)");
+            s.execute("INSERT INTO t VALUES (1, 1), (50000, 2)");
+            assertEquals("22003", execute(alters("SMALLINT", "t")[0]));
+            s.execute("INSERT INTO t(v) VALUES (3)");
+            assertEquals("1 50000 50001", ids());
+            s.execute("DELETE FROM t WHERE id > 1");
+            s.execute(alters("SMALLINT", "t")[0]);
+            assertEquals("2200H", execute("INSERT INTO t(v) VALUES (4)"));
+            reopen(shutdown);
+            s.execute("ALTER TABLE t ALTER COLUMN id RESTART WITH 7");
+            s.execute("INSERT INTO t(v) VALUES (5)");
+            assertEquals("1 7", ids());
+            s.execute("DROP TABLE t");
+        }
+    }
+
+    /** the options of the sequence are kept */
+    public void testOptions() throws SQLException {
+
+        for (String shutdown : shutdowns) {
+            s.execute("CREATE CACHED TABLE t(id SMALLINT GENERATED ALWAYS AS"
+                      + " IDENTITY (START WITH 10 INCREMENT BY 5 MINVALUE 10"
+                      + " MAXVALUE 25 CYCLE), v INT)");
+            s.execute("INSERT INTO t(v) VALUES (1)");
+            s.execute(alters("BIGINT", "t")[0]);
+            reopen(shutdown);
+            s.execute("INSERT INTO t(v) VALUES (2), (3), (4), (5)");
+            assertEquals("10 15 20 25 10", ids());
+            assertEquals("42542", execute("INSERT INTO t VALUES (5, 6)"));
+            assertEquals("42597",
+                         execute("ALTER TABLE t ALTER COLUMN id RESTART WITH"
+                                 + " 26"));
+
+            // these limits are not those of the type
+            s.execute("DELETE FROM t");
+            s.execute("ALTER TABLE t ALTER COLUMN id SET MAXVALUE 40000");
+            assertEquals("42597", execute(alters("SMALLINT", "t")[0]));
+            s.execute("INSERT INTO t(v) VALUES (1)");
+            assertEquals("15", ids());
+            assertEquals("BIGINT",
+                         query("SELECT data_type FROM"
+                               + " information_schema.columns WHERE"
+                               + " table_name = 'T' AND column_name ="
+                               + " 'ID'"));
+            s.execute("ALTER TABLE t ALTER COLUMN id SET MAXVALUE 32767");
+            s.execute(alters("SMALLINT", "t")[0]);
+            reopen(shutdown);
+            s.execute("INSERT INTO t(v) VALUES (2)");
+            assertEquals("15 20", ids());
+            s.execute("DROP TABLE t");
+        }
+    }
+
+    /** the sequence does not have to have the type of the column */
+    public void testNamedSequence() throws Exception {
+
+        String[] columns = { "SMALLINT", "INT", "BIGINT", "DECIMAL(10)",
+                             "DECIMAL(10,2)", "DOUBLE" };
+        String[] values  = { "5", "5", "5", "5", "5.00", "5.0E0" };
+        String[] numbers = { "", "6", "6", "6", "6.00", "6.0E0" };
+        String[] others  = { "", "40000", "40000", "40000", "40000.00",
+                             "40000.0E0" };
+        int      count   = 0;
+
+        for (String[] type : types) {
+            for (int i = 0; i < columns.length; i++) {
+                for (String kind : new String[]{ "", "CACHED " }) {
+                    String shutdown = shutdowns[count++ % shutdowns.length];
+                    String message  = type[0] + ' ' + columns[i] + ' '
+                                      + shutdown;
+
+                    s.execute("CREATE SEQUENCE q AS " + type[0]
+                              + " START WITH 5");
+                    s.execute("CREATE " + kind + "TABLE t(id " + columns[i]
+                              + " GENERATED BY DEFAULT AS SEQUENCE q PRIMARY"
+                              + " KEY, v INT, w DECIMAL(20,2) GENERATED"
+                              + " ALWAYS AS (id + 1))");
+                    s.executeUpdate("INSERT INTO t(v) VALUES (1)",
+                                    Statement.RETURN_GENERATED_KEYS);
+
+                    try (ResultSet rs = s.getGeneratedKeys()) {
+                        assertTrue(rs.next());
+                        assertEquals(message, values[i], rs.getString(1));
+                    }
+
+                    assertEquals(message, 0,
+                                 new BigDecimal("5").compareTo(
+                                     new BigDecimal(
+                                         query("CALL IDENTITY()"))));
+                    s.execute("INSERT INTO t VALUES (DEFAULT, 2, DEFAULT)");
+                    s.execute("MERGE INTO t USING (VALUES (3)) x(v) ON t.v ="
+                              + " x.v WHEN NOT MATCHED THEN INSERT (v) VALUES"
+                              + " (x.v)");
+                    s.execute("INSERT INTO t(id, v) VALUES (100, 4)");
+                    reopen(shutdown);
+                    s.execute("INSERT INTO t(v) VALUES (5)");
+                    assertEquals(message, "5 6 7 8 100",
+                                 query("SELECT CAST(id AS INT) FROM t ORDER"
+                                       + " BY id"));
+                    assertEquals(message, "2/7.00",
+                                 query("SELECT v, w FROM t WHERE id = 6"));
+                    assertEquals(message, "5 8",
+                                 query("SELECT CAST(id AS INT) FROM t WHERE"
+                                       + " id IN (5, 8)"));
+
+                    if (numbers[i].length() > 0) {
+                        assertEquals(message, numbers[i],
+                                     query("SELECT id FROM t WHERE v = 2"));
+                    }
+
+                    s.execute("DROP TABLE t");
+                    s.execute("DROP SEQUENCE q");
+
+                    if (type[0].equals("SMALLINT")
+                            || type[0].equals("DECIMAL(4,0)")) {
+                        continue;
+                    }
+
+                    // a value of the sequence outside the type of the column
+                    s.execute("CREATE SEQUENCE q AS " + type[0]
+                              + " START WITH 40000");
+                    s.execute("CREATE " + kind + "TABLE t(id " + columns[i]
+                              + ", v INT)");
+
+                    // the other way to add it needs an integral type
+                    if (!columns[i].equals("DOUBLE")
+                            && !columns[i].equals("DECIMAL(10,2)")) {
+                        s.execute("ALTER TABLE t ALTER COLUMN id GENERATED"
+                                  + " BY DEFAULT AS SEQUENCE q");
+                    } else {
+                        s.execute("ALTER TABLE t DROP COLUMN id");
+                        s.execute("ALTER TABLE t ADD COLUMN id " + columns[i]
+                                  + " GENERATED BY DEFAULT AS SEQUENCE q"
+                                  + " BEFORE v");
+                    }
+
+                    assertEquals(message, others[i].length() == 0
+                                          ? "22003"
+                                          : "", execute("INSERT INTO t(v)"
+                                          + " VALUES (1)"));
+
+                    if (kind.length() > 0) {
+                        reopen(shutdown);
+                    }
+
+                    assertEquals(message, others[i], ids());
+                    s.execute("DROP TABLE t");
+                    s.execute("DROP SEQUENCE q");
+                }
+            }
+        }
+    }
+
+    /** the type of a column with a named sequence is changed */
+    public void testNamedSequenceChangedType() throws SQLException {
+
+        for (String shutdown : shutdowns) {
+            s.execute("CREATE SEQUENCE q START WITH 5");
+            s.execute("CREATE TABLE t(id INT GENERATED BY DEFAULT AS SEQUENCE"
+                      + " q, v INT)");
+            s.execute("INSERT INTO t(v) VALUES (1)");
+            s.execute(alters("DECIMAL(10)", "t")[0]);
+            s.execute("INSERT INTO t(v) VALUES (2)");
+            reopen(shutdown);
+            s.execute(alters("SMALLINT", "t")[0]);
+            s.execute("INSERT INTO t(v) VALUES (3)");
+            s.execute("ALTER SEQUENCE q RESTART WITH 40000");
+            assertEquals("22003", execute("INSERT INTO t(v) VALUES (4)"));
+            assertEquals("5 6 7", ids());
+
+            // the sequence is not changed
+            assertEquals("INTEGER",
+                         query("SELECT data_type FROM"
+                               + " information_schema.sequences WHERE"
+                               + " sequence_name = 'Q'"));
+            assertEquals("40001", query("CALL NEXT VALUE FOR q"));
+            s.execute("DROP TABLE t");
+            s.execute("DROP SEQUENCE q");
+        }
+    }
+
+    /** a sequence has only numbers */
+    public void testRefused() throws SQLException {
+
+        s.execute("CREATE SEQUENCE q");
+        s.execute("CREATE TABLE t(id INT, v INT)");
+
+        for (String type : new String[]{ "DATE", "VARCHAR(20)", "BOOLEAN",
+                "TIMESTAMP", "UUID", "VARBINARY(10)", "CLOB", "INT ARRAY",
+                "INTERVAL DAY" }) {
+            assertEquals(type, "42563",
+                         execute("CREATE TABLE u(id " + type
+                                 + " GENERATED BY DEFAULT AS SEQUENCE q)"));
+            assertEquals(type, "42563",
+                         execute("ALTER TABLE t ADD COLUMN x " + type
+                                 + " GENERATED BY DEFAULT AS SEQUENCE q"));
+            assertEquals(type, "42563",
+                         execute("CREATE TABLE u(id " + type
+                                 + " GENERATED BY DEFAULT AS IDENTITY)"));
+            s.execute("CREATE TABLE u(id " + type + ")");
+            assertEquals(type, "42525",
+                         execute("ALTER TABLE u ALTER COLUMN id GENERATED BY"
+                                 + " DEFAULT AS SEQUENCE q"));
+            assertEquals(type, "42525",
+                         execute("ALTER TABLE u ALTER COLUMN id GENERATED BY"
+                                 + " DEFAULT AS IDENTITY"));
+            s.execute("DROP TABLE u");
+        }
+
+        s.execute("ALTER TABLE t ALTER COLUMN id GENERATED BY DEFAULT AS"
+                  + " IDENTITY");
+
+        for (String type : new String[]{ "DATE", "VARCHAR(20)", "DOUBLE",
+                "DECIMAL(10,2)" }) {
+            for (String alter : alters(type, "t")) {
+                String state = execute(alter);
+
+                assertTrue(alter + ' ' + state,
+                           state.equals("42561") || state.equals("42563"));
+            }
+        }
+
+        s.execute("INSERT INTO t(v) VALUES (1)");
+        assertEquals("0", ids());
+    }
+}
