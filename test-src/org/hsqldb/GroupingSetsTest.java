@@ -309,6 +309,70 @@ public class GroupingSetsTest extends TestCase {
         }
     }
 
+    /** a function defined by the user is called for the rows of each set */
+    public void testUserAggregate() throws Exception {
+
+        // the sum, or -1 without rows, and the number of rows as a fraction
+        st.execute("CREATE AGGREGATE FUNCTION total(IN val INT, IN flag"
+                   + " BOOLEAN, INOUT total DECIMAL(12,3), INOUT cnt INT)"
+                   + " RETURNS DECIMAL(12,3) CONTAINS SQL BEGIN ATOMIC IF flag"
+                   + " THEN IF val IS NOT NULL THEN SIGNAL SQLSTATE '45000';"
+                   + " END IF; RETURN COALESCE(total, -1) + COALESCE(cnt, 0) *"
+                   + " 0.001; ELSE SET cnt = COALESCE(cnt, 0) + 1; SET total ="
+                   + " COALESCE(total, 0) + COALESCE(val, 0); RETURN NULL; END"
+                   + " IF; END");
+        st.execute("CREATE AGGREGATE FUNCTION longest(IN val VARCHAR(9), IN"
+                   + " flag BOOLEAN, INOUT s VARCHAR(9), INOUT cnt INT) RETURNS"
+                   + " VARCHAR(9) CONTAINS SQL BEGIN ATOMIC IF flag THEN RETURN"
+                   + " s; ELSE SET s = GREATEST(COALESCE(s, val),"
+                   + " COALESCE(val, s)); RETURN NULL; END IF; END");
+
+        for (int rows : new int[]{ 40, 7, 1, 0 }) {
+            fill(rows);
+            assertSameAsGroups("total(i)");
+            assertSameAsGroups("total(i), total(b), longest(s), COUNT(*)");
+            assertSameAsGroups("total(i + a) * 2, SUM(i), longest(c || s)");
+            assertSameAsGroups("total(i) FILTER (WHERE b = 1), longest(s)"
+                               + " FILTER (WHERE FALSE)");
+
+            for (String[] specification : specifications) {
+                assertSameAsGroups(specification,
+                                   "COUNT(*) HAVING total(i) > 5", "");
+                assertSameAsGroups(specification,
+                                   "total(i) HAVING longest(s) = 's3'", "");
+            }
+        }
+
+        st.execute("DELETE FROM t");
+        st.execute("INSERT INTO t(a, i) VALUES (1, 1), (1, 2), (2, 5), (NULL,"
+                   + " 9)");
+        assertQuery("SELECT a FROM t GROUP BY ROLLUP(a) ORDER BY total(i)",
+                    "1", "2", "null", "null");
+        assertQuery("SELECT total(i) AS x FROM t GROUP BY ROLLUP(a) ORDER BY x"
+                    + " DESC", "17.004", "9.001", "5.001", "3.002");
+        assertQuery("SELECT total(i) FROM t GROUP BY ()", "17.004");
+        assertQuery("SELECT total(i) FROM t", "17.004");
+
+        // an error in the function
+        st.execute("CREATE AGGREGATE FUNCTION wrong(IN val INT, IN flag"
+                   + " BOOLEAN, INOUT total INT, INOUT cnt INT) RETURNS INT"
+                   + " CONTAINS SQL BEGIN ATOMIC IF val = 5 THEN SIGNAL SQLSTATE"
+                   + " '45001'; END IF; RETURN 1; END");
+
+        for (String groupBy : new String[]{ "", " GROUP BY a", " GROUP BY ()",
+                                            " GROUP BY ROLLUP(a)" }) {
+            try {
+                query("SELECT wrong(i) FROM t" + groupBy);
+                fail(groupBy);
+            } catch (SQLException e) {
+                assertEquals("45001", e.getSQLState());
+            }
+
+            assertEquals(1, new java.util.HashSet<>(query(
+                "SELECT wrong(i) FROM t WHERE i < 5" + groupBy)).size());
+        }
+    }
+
     /** GROUPING had the value of the last set or of another query */
     public void testGrouping() throws Exception {
 

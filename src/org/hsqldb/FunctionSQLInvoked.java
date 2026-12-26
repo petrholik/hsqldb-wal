@@ -35,6 +35,7 @@ import org.hsqldb.HsqlNameManager.HsqlName;
 import org.hsqldb.error.Error;
 import org.hsqldb.error.ErrorCode;
 import org.hsqldb.lib.ArrayListIdentity;
+import org.hsqldb.lib.HsqlArrayList;
 import org.hsqldb.lib.List;
 import org.hsqldb.lib.Set;
 import org.hsqldb.map.ValuePool;
@@ -53,6 +54,9 @@ public class FunctionSQLInvoked extends Expression {
     RoutineSchema routineSchema;
     Routine       routine;
     Expression    condition = Expression.EXPR_TRUE;    // needed for equals() method
+
+    /** the aggregate function is called when the grouping sets are known */
+    private boolean isGroupingSets;
 
     FunctionSQLInvoked(RoutineSchema routineSchema) {
 
@@ -131,6 +135,21 @@ public class FunctionSQLInvoked extends Expression {
 
     private Object getValueInternal(Session session, Object[] aggregateData) {
 
+        Type[]   dataTypes = routine.getParameterTypes();
+        Object[] values    = new Object[nodes.length];
+
+        for (int i = 0; i < nodes.length; i++) {
+            values[i] = nodes[i].getValue(session, dataTypes[i]);
+        }
+
+        return getValueInternal(session, aggregateData, values);
+    }
+
+    private Object getValueInternal(
+            Session session,
+            Object[] aggregateData,
+            Object[] values) {
+
         boolean  isValue = false;
         Result   result;
         int      extraArg = routine.javaMethodWithConnection
@@ -162,11 +181,9 @@ public class FunctionSQLInvoked extends Expression {
             }
         }
 
-        Type[] dataTypes = routine.getParameterTypes();
-
         for (int i = 0; i < nodes.length; i++) {
             Expression e     = nodes[i];
-            Object     value = e.getValue(session, dataTypes[i]);
+            Object     value = values[i];
 
             if (value == null) {
                 if (routine.isNullInputOutput()) {
@@ -301,7 +318,14 @@ public class FunctionSQLInvoked extends Expression {
         }
 
         if (currValue == null) {
-            currValue = new SetFunctionValueUser();
+            currValue = getNewValue();
+        }
+
+        if (isGroupingSets) {
+            ((SetFunctionValueUser) currValue).arguments.add(
+                nodes[0].getValue(session, routine.getParameterTypes()[0]));
+
+            return currValue;
         }
 
         Object[] array = ((SetFunctionValueUser) currValue).list;
@@ -313,17 +337,70 @@ public class FunctionSQLInvoked extends Expression {
         return currValue;
     }
 
+    public SetFunction updateAggregatingValue(
+            Session session,
+            SetFunction currValue,
+            SetFunction value) {
+
+        if (value == null) {
+            return currValue;
+        }
+
+        if (currValue == null) {
+            currValue = getNewValue();
+        }
+
+        currValue.addGroup(value);
+
+        return currValue;
+    }
+
+    private SetFunctionValueUser getNewValue() {
+
+        SetFunctionValueUser value = new SetFunctionValueUser();
+
+        if (isGroupingSets) {
+            value.arguments = new HsqlArrayList<>();
+        }
+
+        return value;
+    }
+
+    /**
+     * Used for an aggregate function in a query with grouping sets.
+     */
+    void setGroupingSets() {
+        isGroupingSets = true;
+    }
+
     public Object getAggregatedValue(Session session, SetFunction currValue) {
 
         if (currValue == null) {
-            currValue = new SetFunctionValueUser();
+            currValue = getNewValue();
         }
 
         Object[] array = ((SetFunctionValueUser) currValue).list;
+        Result   result;
 
-        array[0] = Boolean.TRUE;
+        if (isGroupingSets) {
+            HsqlArrayList<Object> arguments =
+                ((SetFunctionValueUser) currValue).arguments;
 
-        Result result = (Result) getValueInternal(session, array);
+            for (int i = 0; i < arguments.size(); i++) {
+                array[0] = Boolean.FALSE;
+
+                getValueInternal(
+                    session,
+                    array,
+                    new Object[]{ arguments.get(i) });
+            }
+
+            array[0] = Boolean.TRUE;
+            result = (Result) getValueInternal(session, array, new Object[1]);
+        } else {
+            array[0] = Boolean.TRUE;
+            result   = (Result) getValueInternal(session, array);
+        }
 
         if (result.isError()) {
             throw result.getException();

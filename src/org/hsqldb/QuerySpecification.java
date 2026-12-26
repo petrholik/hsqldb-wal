@@ -1658,6 +1658,13 @@ public class QuerySpecification extends QueryExpression {
         }
 
         if (isGroupingSets) {
+            for (int i = indexStartAggregates; i < indexLimitExpressions;
+                    i++) {
+                if (exprColumns[i].getType() == OpTypes.USER_AGGREGATE) {
+                    ((FunctionSQLInvoked) exprColumns[i]).setGroupingSets();
+                }
+            }
+
             for (int i = 0; i < indexLimitVisible; i++) {
                 exprColumns[i] = exprColumns[i].replaceExpressions(
                     tempSet,

@@ -31,6 +31,8 @@
 
 package org.hsqldb;
 
+import org.hsqldb.lib.HsqlArrayList;
+
 /**
  * Value for user-defined aggregate functions.
  * @author Fred Toussi (fredt@users dot sourceforge.net)
@@ -42,11 +44,20 @@ public class SetFunctionValueUser implements SetFunction {
 
     Object[] list = new Object[3];
 
+    /** arguments of the calls, used with grouping sets only */
+    HsqlArrayList<Object> arguments;
+
     public void add(Object itemLeft, Object itemRight) {}
 
     public void add(Object item) {}
 
-    public void addGroup(SetFunction item) {}
+    /**
+     * The state of the function cannot be combined with that of another group.
+     * The function is called for the arguments of all groups at the end.
+     */
+    public void addGroup(SetFunction item) {
+        arguments.addAll(((SetFunctionValueUser) item).arguments);
+    }
 
     public Object getValue() {
         return list;
