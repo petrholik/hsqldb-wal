@@ -220,6 +220,115 @@ public class GrantTest extends TestCase {
         }
     }
 
+    /** the rights to all kinds of objects, r is the role */
+    private static final String[] grants = {
+        "GRANT SELECT ON t0 TO r", "GRANT DELETE, INSERT ON t0 TO r",
+        "GRANT SELECT(id) ON t0 TO r; GRANT SELECT(b) ON t0 TO r",
+        "GRANT SELECT(id) ON t0 TO r; GRANT SELECT ON t0 TO r",
+        "GRANT SELECT ON t0 TO r; REVOKE SELECT(id) ON t0 FROM r RESTRICT",
+        "GRANT INSERT(id), UPDATE(b), REFERENCES(id) ON t0 TO r",
+        "GRANT TRIGGER ON t0 TO r", "GRANT SELECT, TRIGGER ON TABLE t0 TO r",
+        "GRANT SELECT, TRIGGER ON t0 TO r;"
+        + " REVOKE SELECT ON t0 FROM r RESTRICT",
+        "GRANT SELECT(b), TRIGGER ON t0 TO r;"
+        + " REVOKE TRIGGER ON t0 FROM r RESTRICT",
+        "GRANT ALL ON t0 TO r", "GRANT ALL PRIVILEGES ON v TO r",
+        "GRANT ALL ON t0 TO r; REVOKE TRIGGER ON t0 FROM r RESTRICT",
+        "GRANT ALL ON t0 TO r; REVOKE SELECT ON t0 FROM r RESTRICT",
+        "GRANT ALL ON t0 TO r;"
+        + " REVOKE SELECT(b), UPDATE(id, c) ON t0 FROM r RESTRICT",
+        "GRANT ALL ON t0 TO r; REVOKE ALL ON t0 FROM r RESTRICT",
+        "GRANT SELECT(b) ON v TO r", "GRANT SELECT(\"a\"\"b\") ON \"q\"\"T\" TO r",
+        "GRANT USAGE ON SEQUENCE sq TO r", "GRANT USAGE ON DOMAIN dm TO r",
+        "GRANT USAGE ON TYPE ty TO r", "GRANT EXECUTE ON FUNCTION fu TO r",
+        "GRANT EXECUTE ON PROCEDURE pr TO r", "GRANT ALL ON FUNCTION fu TO r",
+        "GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO r",
+        "GRANT SELECT ON ALL TABLES IN SCHEMA public TO r",
+        "GRANT ALL ON ALL TABLES IN SCHEMA public TO r"
+    };
+
+    /** all the rights are the same after the database is opened again */
+    public void testOpen() throws Exception {
+
+        path = dir + "/db";
+
+        String[] expected = new String[grants.length];
+
+        try (Connection c = connect("SA"); Statement s = c.createStatement()) {
+            create(s, 1);
+            s.execute("CREATE TABLE \"q\"\"T\"(\"a\"\"b\" INT, c INT)");
+            s.execute("CREATE VIEW v AS SELECT * FROM t0");
+            s.execute("CREATE SEQUENCE sq");
+            s.execute("CREATE DOMAIN dm AS INT");
+            s.execute("CREATE TYPE ty AS INT");
+            s.execute("CREATE FUNCTION fu(i INT) RETURNS INT RETURN i");
+            s.execute("CREATE PROCEDURE pr(OUT i INT) SET i = 1");
+
+            for (int i = 0; i < grants.length; i++) {
+                s.execute("CREATE ROLE r" + i);
+
+                for (String sql : grants[i].split("; ")) {
+                    s.execute(sql.replaceAll(" r\\b", " r" + i));
+                }
+
+                expected[i] = allRights(s, i);
+
+                assertEquals(grants[i] + ": " + expected[i],
+                             grants[i].contains("REVOKE ALL"),
+                             expected[i].isEmpty());
+            }
+
+            // some of the expected values
+            assertEquals("DBA, TRIGGER, T0, NO; TRIGGER B; TRIGGER C;"
+                         + " TRIGGER ID; ", expected[6]);
+            assertEquals(expected[6], expected[8]);
+            assertEquals("DBA, SELECT, T0, NO; SELECT B; ", expected[9]);
+        }
+
+        for (String end : new String[] {
+            "SHUTDOWN IMMEDIATELY", "SHUTDOWN", "SHUTDOWN SCRIPT",
+            "SHUTDOWN COMPACT", "SHUTDOWN"
+        }) {
+            try (Connection c = connect("SA");
+                    Statement s = c.createStatement()) {
+                for (int i = 0; i < grants.length; i++) {
+                    assertEquals(grants[i] + ", before " + end, expected[i],
+                                 allRights(s, i));
+                }
+
+                s.execute(end);
+            }
+        }
+    }
+
+    private static String allRights(Statement s, int i) throws SQLException {
+
+        StringBuilder sb = new StringBuilder();
+
+        try (ResultSet rs = s.executeQuery(
+                "SELECT a FROM ("
+                + "SELECT 1, grantor || ', ' || TRIM(privilege_type) || ', '"
+                + " || table_name || ', ' || is_grantable, grantee"
+                + " FROM INFORMATION_SCHEMA.TABLE_PRIVILEGES"
+                + " UNION SELECT 2, TRIM(privilege_type) || ' ' || column_name"
+                + " || RTRIM(CASEWHEN(is_grantable = 'YES', ' OPTION', '')),"
+                + " grantee"
+                + " FROM INFORMATION_SCHEMA.COLUMN_PRIVILEGES"
+                + " UNION SELECT 3, grantor || ', ' || object_type || ', '"
+                + " || object_name || ', ' || is_grantable, grantee"
+                + " FROM INFORMATION_SCHEMA.USAGE_PRIVILEGES"
+                + " UNION SELECT 4, grantor || ', ' || routine_name || ', '"
+                + " || is_grantable, grantee"
+                + " FROM INFORMATION_SCHEMA.ROUTINE_PRIVILEGES)"
+                + " AS p(n, a, b) WHERE b = 'R" + i + "' ORDER BY n, a")) {
+            while (rs.next()) {
+                sb.append(rs.getString(1)).append("; ");
+            }
+        }
+
+        return sb.toString();
+    }
+
     /** the rights now and after the database is opened again */
     private void check(String[] messages, String change, String table,
                        String[] expected) throws SQLException {

@@ -3619,6 +3619,7 @@ public class ParserDDL extends ParserRoutine {
             case Tokens.USAGE :
             case Tokens.EXECUTE :
             case Tokens.REFERENCES :
+            case Tokens.TRIGGER :
                 return true;
 
             default :

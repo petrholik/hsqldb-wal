@@ -202,6 +202,7 @@ public final class Right {
         isFullInsert     |= right.isFullInsert;
         isFullUpdate     |= right.isFullUpdate;
         isFullReferences |= right.isFullReferences;
+        isFullTrigger    |= right.isFullTrigger;
         isFullDelete     |= right.isFullDelete;
 
         if (isFullSelect) {
@@ -275,7 +276,7 @@ public final class Right {
         if (isFull) {
             isFull = false;
             isFullSelect = isFullInsert = isFullUpdate = isFullReferences =
-                isFullDelete = true;
+                isFullTrigger = isFullDelete = true;
         }
 
         if (right.isFullDelete) {
@@ -381,7 +382,7 @@ public final class Right {
     void clear() {
 
         isFull = isFullSelect = isFullInsert = isFullUpdate =
-            isFullReferences = isFullDelete = false;
+            isFullReferences = isFullTrigger = isFullDelete = false;
         selectColumnSet = insertColumnSet = updateColumnSet =
             referencesColumnSet = triggerColumnSet = null;
     }
@@ -396,6 +397,7 @@ public final class Right {
                 || isFullInsert
                 || isFullUpdate
                 || isFullReferences
+                || isFullTrigger
                 || isFullDelete) {
             return false;
         }
@@ -425,7 +427,11 @@ public final class Right {
             return table.getColumnNameSet();
         }
 
-        if (isFullSelect || isFullInsert || isFullUpdate || isFullReferences) {
+        if (isFullSelect
+                || isFullInsert
+                || isFullUpdate
+                || isFullReferences
+                || isFullTrigger) {
             return table.getColumnNameSet();
         }
 
