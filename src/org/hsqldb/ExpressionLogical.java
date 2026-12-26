@@ -2353,7 +2353,9 @@ public class ExpressionLogical extends Expression {
                     case OpTypes.GREATER :
                     case OpTypes.GREATER_EQUAL :
                     case OpTypes.GREATER_EQUAL_PRE :
-                        if (!hasNulls) {
+
+                        // the last row in another order is not the largest
+                        if (!hasNulls && isIndexed) {
                             it = index.lastRow(session, store, 0, null);
 
                             it.next();
@@ -2367,7 +2369,7 @@ public class ExpressionLogical extends Expression {
 
                     case OpTypes.SMALLER :
                     case OpTypes.SMALLER_EQUAL :
-                        if (!hasNulls) {
+                        if (!hasNulls && isIndexed) {
                             it = index.firstRow(store);
 
                             it.next();
