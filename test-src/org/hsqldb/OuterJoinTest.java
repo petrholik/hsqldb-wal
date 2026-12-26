@@ -1,0 +1,456 @@
+/* Copyright (c) 2026, Holik Labs s.r.o.
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions are met:
+ *
+ * Redistributions of source code must retain the above copyright notice, this
+ * list of conditions and the following disclaimer.
+ *
+ * Redistributions in binary form must reproduce the above copyright notice,
+ * this list of conditions and the following disclaimer in the documentation
+ * and/or other materials provided with the distribution.
+ *
+ * Neither the name of Holik Labs s.r.o. nor the names of its contributors
+ * may be used to endorse or promote products derived from this software
+ * without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ * ARE DISCLAIMED. IN NO EVENT SHALL HOLIK LABS S.R.O. OR CONTRIBUTORS BE
+ * LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+ * POSSIBILITY OF SUCH DAMAGE.
+ */
+
+
+package org.hsqldb;
+
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Random;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import org.hsqldb.testbase.ForSubject;
+
+import junit.framework.TestCase;
+
+/**
+ * The results of joins compared with those of a simple evaluation in Java,
+ * which goes through all combinations of the rows.
+ */
+@ForSubject(RangeVariable.class)
+public class OuterJoinTest extends TestCase {
+
+    private static final String[]      COLUMNS   = { "id", "x", "y" };
+    private static final String[]      OPERATORS = {
+        "=", "=", "=", "<", "<=", ">", ">=", "<>"
+    };
+    private static final AtomicInteger databases = new AtomicInteger();
+
+    private Connection c;
+    private Statement  st;
+    private String     url;
+
+    protected void setUp() throws Exception {
+
+        super.setUp();
+        Class.forName("org.hsqldb.jdbc.JDBCDriver");
+
+        url = "jdbc:hsqldb:mem:outerjoin" + databases.incrementAndGet();
+        c   = DriverManager.getConnection(url, "SA", "");
+        st  = c.createStatement();
+    }
+
+    protected void tearDown() throws Exception {
+        st.execute("SHUTDOWN");
+        c.close();
+        super.tearDown();
+    }
+
+    /** tables with indexes, which the conditions can use */
+    public void testTables() throws Exception {
+        testRandom(1, 3000, "#");
+    }
+
+    /** each part of an OR in WHERE can use an index */
+    public void testOrInWhere() throws Exception {
+
+        st.execute("CREATE TABLE a(id INT PRIMARY KEY, x INT)");
+        st.execute("CREATE TABLE b(id INT PRIMARY KEY, x INT)");
+        st.execute("INSERT INTO a VALUES (1, 1), (2, 2), (3, 3)");
+        st.execute("INSERT INTO b VALUES (1, 1), (2, 2), (4, 4), (5, 5),"
+                   + " (6, 6)");
+
+        for (String type : new String[]{ "RIGHT", "FULL" }) {
+            String join = "SELECT a.id, b.id FROM a " + type
+                          + " JOIN b ON a.x = b.x ";
+
+            check("[[1, 1], [null, 5]]", join + "WHERE b.id = 1 OR b.id = 5");
+            check("[[null, 5], [null, 6]]",
+                  join + "WHERE b.id = 5 OR b.id = 6");
+            check("[[null, 5], [null, 6]]",
+                  join + "WHERE b.id = 5 OR b.id = 6 OR b.id = 7");
+            check("[[null, 5], [null, 6]]",
+                  join + "WHERE b.id >= 5 OR b.id = 6 OR b.id > 4");
+            check("[[1, 1], [null, 5], [null, 6]]",
+                  join + "WHERE b.id = 1 OR b.id > 4 AND b.x < 7");
+            check("[[null, 6]]",
+                  join + "WHERE (b.id = 5 OR b.id = 6) AND b.x = 6");
+            check("[[1, 1], [2, 2], [null, 4]]",
+                  join + "OR a.id = b.id WHERE b.id < 5");
+            check("[[1, 1], [null, 5]]",
+                  join + "OR a.id = b.id WHERE b.id = 1 OR b.id = 5");
+        }
+
+        check("[[1, 1, null], [null, 5, null], [null, null, 4],"
+              + " [null, null, 5]]",
+              "SELECT a.id, b.id, c.id FROM a RIGHT JOIN b ON a.x = b.x"
+              + " FULL JOIN b c ON FALSE WHERE b.id = 1 OR b.id = 5"
+              + " OR c.id = 4 OR c.id = 5");
+        check("[[null, 5, 5], [null, 6, 6]]",
+              "SELECT a.id, b.id, c.id FROM a RIGHT JOIN b ON a.x = b.x"
+              + " LEFT JOIN b c ON b.id = c.id WHERE b.id = 5 OR b.id = 6");
+    }
+
+    public void testDerivedTables() throws Exception {
+        testRandom(2, 1500, "(SELECT * FROM #)");
+        testRandom(3, 1000, "(SELECT id, x, y FROM # WHERE id > 0 LIMIT 10)");
+        testRandom(4, 1000,
+                   "(SELECT id, MAX(x) x, MIN(y) y FROM # GROUP BY id)");
+    }
+
+    /** a condition, with its value for the rows of the tables */
+    private interface Condition {
+        Boolean test(Integer[][] rows);
+    }
+
+    private static final class Sql {
+
+        final String    text;
+        final Condition condition;
+
+        Sql(String text, Condition condition) {
+            this.text      = text;
+            this.condition = condition;
+        }
+    }
+
+    private void testRandom(int seed, int count, String source)
+    throws SQLException {
+
+        Random        random = new Random(seed);
+        List<String>  errors = new ArrayList<>();
+        Integer[][][] tables = null;
+        int           wrong  = 0;
+
+        for (int i = 0; i < count; i++) {
+            if (i % 100 == 0) {
+                tables = createTables(random);
+            }
+
+            int           size  = 2 + random.nextInt(2);
+            StringBuilder sql   = new StringBuilder("SELECT * FROM ");
+            List<Integer[][]> rows  = new ArrayList<>();
+
+            for (Integer[] row : tables[0]) {
+                rows.add(new Integer[][]{ row, null, null });
+            }
+
+            sql.append(source.replace("#", "t0")).append(" t0");
+
+            for (int t = 1; t < size; t++) {
+                String type = new String[] {
+                    "INNER", "LEFT", "RIGHT", "FULL", "RIGHT", "FULL"
+                }[random.nextInt(6)];
+                Sql on = condition(random, t + 1, 2);
+
+                sql.append(' ').append(type).append(" JOIN ");
+                sql.append(source.replace("#", "t" + t)).append(" t").append(t);
+                sql.append(" ON ").append(on.text);
+
+                rows = join(rows, tables[t], t, type, on.condition);
+            }
+
+            if (random.nextInt(3) > 0) {
+                Sql where = condition(random, size, 2);
+
+                sql.append(" WHERE ").append(where.text);
+
+                List<Integer[][]> accepted = new ArrayList<>();
+
+                for (Integer[][] row : rows) {
+                    if (Boolean.TRUE.equals(where.condition.test(row))) {
+                        accepted.add(row);
+                    }
+                }
+
+                rows = accepted;
+            }
+
+            List<String> expected = new ArrayList<>();
+
+            for (Integer[][] row : rows) {
+                List<Integer> values = new ArrayList<>();
+
+                for (int t = 0; t < size; t++) {
+                    for (int k = 0; k < 3; k++) {
+                        values.add(row[t] == null ? null : row[t][k]);
+                    }
+                }
+
+                expected.add(values.toString());
+            }
+
+            Collections.sort(expected);
+
+            List<String> result = query(st, sql.toString());
+
+            if (!result.equals(expected)) {
+                wrong++;
+
+                if (errors.isEmpty()
+                        || sql.length() + expected.toString().length()
+                           < errors.get(0).length()
+                             + errors.get(1).length()) {
+                    errors.clear();
+                    errors.add(sql.toString());
+                    errors.add("expected " + expected);
+                    errors.add("but was " + result);
+                    errors.add("tables " + Arrays.deepToString(tables));
+                }
+            }
+        }
+
+        assertTrue(wrong + " of " + count + " wrong, such as " + errors,
+                   wrong == 0);
+    }
+
+    private void check(String expected, String sql) {
+        assertEquals(sql, expected, query(st, sql).toString());
+    }
+
+    private Integer[][][] createTables(Random random) throws SQLException {
+
+        Integer[][][] tables = new Integer[3][][];
+
+        for (int t = 0; t < 3; t++) {
+            String    name = "t" + t;
+            Integer[][] rows = new Integer[random.nextInt(6)][];
+
+            st.execute("DROP TABLE " + name + " IF EXISTS CASCADE");
+            st.execute("CREATE TABLE " + name + "(id INT PRIMARY KEY, x INT,"
+                       + " y INT)");
+
+            if (random.nextInt(4) > 0) {
+                st.execute("CREATE INDEX i" + t + " ON " + name
+                           + (random.nextBoolean() ? "(x)" : "(x, y)"));
+            }
+
+            for (int i = 0; i < rows.length; i++) {
+                rows[i] = new Integer[] {
+                    i + 1, value(random), value(random)
+                };
+
+                st.execute("INSERT INTO " + name + " VALUES (" + rows[i][0]
+                           + ", " + rows[i][1] + ", " + rows[i][2] + ")");
+            }
+
+            tables[t] = rows;
+        }
+
+        return tables;
+    }
+
+    private static Integer value(Random random) {
+        return random.nextInt(5) == 0
+               ? null
+               : Integer.valueOf(random.nextInt(5));
+    }
+
+    private static List<Integer[][]> join(List<Integer[][]> left,
+                                          Integer[][] table, int t,
+                                          String type, Condition on) {
+
+        List<Integer[][]> result = new ArrayList<>();
+        boolean[]         found  = new boolean[table.length];
+
+        for (Integer[][] row : left) {
+            boolean match = false;
+
+            for (int i = 0; i < table.length; i++) {
+                Integer[][] joined = row.clone();
+
+                joined[t] = table[i];
+
+                if (Boolean.TRUE.equals(on.test(joined))) {
+                    match    = true;
+                    found[i] = true;
+
+                    result.add(joined);
+                }
+            }
+
+            if (!match && (type.equals("LEFT") || type.equals("FULL"))) {
+                result.add(row);
+            }
+        }
+
+        if (type.equals("RIGHT") || type.equals("FULL")) {
+            for (int i = 0; i < table.length; i++) {
+                if (!found[i]) {
+                    Integer[][] joined = new Integer[3][];
+
+                    joined[t] = table[i];
+
+                    result.add(joined);
+                }
+            }
+        }
+
+        return result;
+    }
+
+    /** a condition on the first tables */
+    private static Sql condition(Random random, int tables, int depth) {
+
+        int kind = random.nextInt(depth > 0 ? 14 : 8);
+
+        if (kind >= 12) {
+            Sql e = condition(random, tables, depth - 1);
+
+            return new Sql("NOT (" + e.text + ")", rows -> {
+                Boolean b = e.condition.test(rows);
+
+                return b == null ? null : Boolean.valueOf(!b);
+            });
+        }
+
+        if (kind >= 8) {
+            Sql     e  = condition(random, tables, depth - 1);
+            Sql     f  = condition(random, tables, depth - 1);
+            boolean or = kind >= 10;
+
+            return new Sql("(" + e.text + (or ? " OR " : " AND ") + f.text + ")",
+                           rows -> {
+                Boolean a = e.condition.test(rows);
+                Boolean b = f.condition.test(rows);
+
+                if (a != null && a == or || b != null && b == or) {
+                    return or;
+                }
+
+                return a == null || b == null ? null : Boolean.valueOf(!or);
+            });
+        }
+
+        int    table  = random.nextInt(tables);
+        int    column = random.nextInt(3);
+        String name   = "t" + table + "." + COLUMNS[column];
+
+        if (kind == 7) {
+            boolean isNull = random.nextBoolean();
+
+            return new Sql(name + (isNull ? " IS NULL" : " IS NOT NULL"),
+                           rows -> (get(rows, table, column) == null)
+                                   == isNull);
+        }
+
+        if (kind == 6) {
+            int a = random.nextInt(6);
+            int b = random.nextInt(6);
+
+            return new Sql(name + " IN (" + a + ", " + b + ")", rows -> {
+                Integer value = get(rows, table, column);
+
+                return value == null
+                       ? null
+                       : Boolean.valueOf(value == a || value == b);
+            });
+        }
+
+        String  operator = OPERATORS[random.nextInt(OPERATORS.length)];
+        boolean constant = random.nextInt(3) == 0;
+        int     number   = random.nextInt(6);
+        int     other    = random.nextInt(tables);
+        int     with     = random.nextInt(3);
+
+        return new Sql(name + ' ' + operator + ' '
+                       + (constant ? "" + number
+                          : "t" + other + "." + COLUMNS[with]), rows -> {
+            Integer a = get(rows, table, column);
+            Integer b = constant ? Integer.valueOf(number)
+                                 : get(rows, other, with);
+
+            if (a == null || b == null) {
+                return null;
+            }
+
+            int result = a.compareTo(b);
+
+            switch (operator) {
+
+                case "=" :
+                    return result == 0;
+
+                case "<" :
+                    return result < 0;
+
+                case "<=" :
+                    return result <= 0;
+
+                case ">" :
+                    return result > 0;
+
+                case ">=" :
+                    return result >= 0;
+
+                default :
+                    return result != 0;
+            }
+        });
+    }
+
+    private static Integer get(Integer[][] rows, int table, int column) {
+        return rows[table] == null
+               ? null
+               : rows[table][column];
+    }
+
+    /** returns the sorted rows, or the error */
+    private static List<String> query(Statement st, String sql) {
+
+        List<String> rows = new ArrayList<>();
+
+        try (ResultSet rs = st.executeQuery(sql)) {
+            while (rs.next()) {
+                List<Object> row = new ArrayList<>();
+
+                for (int i = 1; i <= rs.getMetaData().getColumnCount(); i++) {
+                    row.add(rs.getObject(i));
+                }
+
+                rows.add(row.toString());
+            }
+        } catch (SQLException e) {
+            rows.clear();
+            rows.add(e.toString());
+        }
+
+        Collections.sort(rows);
+
+        return rows;
+    }
+}

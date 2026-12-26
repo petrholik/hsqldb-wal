@@ -1725,25 +1725,36 @@ public class RangeVariable {
 
         public boolean next() {
 
-            if (isOnRightOuterRows) {
-                if (it == RangeIterator.emptyRowIterator) {
-                    return false;
-                }
-
-                return findNextRight();
-            } else {
+            if (!isOnRightOuterRows) {
                 return super.next();
             }
+
+            // an OR in WHERE has a condition for each part, while an OR in ON
+            // repeats the condition of WHERE
+            while (condIndex < conditions.length) {
+                if (findNextRight()) {
+                    return true;
+                }
+
+                condIndex++;
+
+                if (condIndex < conditions.length) {
+                    if (conditions[condIndex] == conditions[condIndex - 1]) {
+                        condIndex = conditions.length;
+                    } else {
+                        initialiseIterator();
+                    }
+                }
+            }
+
+            return false;
         }
 
         private boolean findNextRight() {
 
-            boolean result = false;
-
             while (true) {
                 if (it.next()) {}
                 else {
-                    it = RangeIterator.emptyRowIterator;
                     break;
                 }
 
@@ -1763,17 +1774,19 @@ public class RangeVariable {
                     continue;
                 }
 
-                result = true;
-                break;
-            }
+                // the row may meet the next condition too
+                if (condIndex < conditions.length - 1) {
+                    lookup.add(it.getRowId());
+                }
 
-            if (result) {
                 return true;
             }
 
             it.release();
 
-            return result;
+            it = RangeIterator.emptyRowIterator;
+
+            return false;
         }
 
         private boolean lookupAndTest() {
