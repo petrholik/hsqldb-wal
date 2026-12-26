@@ -132,6 +132,8 @@ public class StatementDML extends StatementDMQL {
 
         if (type == StatementTypes.TRUNCATE) {
             isTruncate = true;
+
+            session.getGrantee().checkDeleteAll(targetTable);
         }
 
         targetRange.addAllColumns();

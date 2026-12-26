@@ -1811,7 +1811,7 @@ public class StatementCommand extends Statement {
 
                 tables = new Table[]{ table };
 
-                session.getGrantee().checkDelete(table);
+                session.getGrantee().checkDeleteAll(table);
 
                 if (timestamp != null) {
                     TablePeriodWorks works = new TablePeriodWorks(

@@ -4048,6 +4048,11 @@ DIRECT SALES (null) (null)  3778500
       under transaction control and can be rolled back if the connection is
       not in the auto-commit mode.</simpara>
 
+      <simpara>The user needs the DELETE right on the table. The statement is
+      refused if the DELETE or the SELECT right of the user has a FILTER
+      condition, because it would also delete the rows that the user cannot
+      access.</simpara>
+
       <simpara>HyperSQL also supports the optional AND COMMIT and NO CHECK
       options. If AND COMMIT is used, then the transaction is committed with
       the execution of the TRUNCATE statement. The action cannot be rolled

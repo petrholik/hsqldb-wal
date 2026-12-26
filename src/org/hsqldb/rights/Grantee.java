@@ -748,6 +748,34 @@ public class Grantee implements SchemaObject {
         throw Error.error(ErrorCode.X_42501, object.getName().name);
     }
 
+    /**
+     * Checks the right to delete all the rows of the table. A right with a
+     * FILTER is not enough, because the rows are not read.
+     */
+    public void checkDeleteAll(Table table) {
+
+        Right   right     = checkDelete(table);
+        boolean hasFilter = right.getFilterSQL(
+            GrantConstants.DELETE,
+            table,
+            null).length > 0;
+
+        if (!hasFilter
+                && isAccessible(table.getName(), GrantConstants.SELECT)) {
+            boolean[] columnCheckList = table.getNewColumnCheckList();
+
+            right = checkSelect(table, columnCheckList);
+            hasFilter = right.getFilterSQL(
+                GrantConstants.SELECT,
+                table,
+                columnCheckList).length > 0;
+        }
+
+        if (hasFilter) {
+            throw Error.error(ErrorCode.X_42501, table.getName().name);
+        }
+    }
+
     public Right checkAccess(SchemaObject object) {
 
         if (isFullyAccessibleByRole(object.getName())) {
