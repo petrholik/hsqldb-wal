@@ -1477,6 +1477,11 @@ public class RangeVariableResolver {
                 continue;
             }
 
+            // a comparison with another column of the same row is not indexable
+            if (!e.isIndexable(conditions.rangeVar)) {
+                continue;
+            }
+
             boolean isIndexed = false;
 
             switch (e.getType()) {

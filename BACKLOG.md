@@ -160,6 +160,12 @@ Candidates to report to HSQLDB, each with its test:
   three sort as before. `TestCollation` failed for these names, and for
   three more that are correct but not in every Java version
   (`CollationNamesTest`).
+- `RangeVariableResolver.setNonEqualityConditions` starts the search in an
+  index with a comparison of the indexed column with another column of the
+  same row, when there is another condition on the indexed column: `id
+  BETWEEN a AND 100` or `id > a AND id > 3` find no rows. The value of the
+  other column is not known before the row is found. This is the ticket 1771
+  of HSQLDB, same in 2.7.3 and r6863 (`RangeConditionTest`).
 
 ## Known upstream behaviour
 

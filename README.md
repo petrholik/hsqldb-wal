@@ -159,6 +159,9 @@ with `hsqldb.nio_data_file=false`.
 
 - `WHERE c = 'text'` on a `CLOB` or `BLOB` column found no rows in an encrypted
   database or with `hsqldb.lob_compressed=true`.
+- `WHERE id BETWEEN a AND 100` found no rows when `id` has an index and `a` is another
+  column of the same table, and so did other pairs of comparisons like this one. An
+  `UPDATE` or `DELETE` left the rows as they were.
 - `SELECT COUNT(*)` without a condition counted the history of a system-versioned
   table too.
 - `ALTER TABLE t ADD c INT DEFAULT -1 CHECK (c > 0)` did not check the rows that were
@@ -215,7 +218,7 @@ file. The price is a warning about `sun.misc.Unsafe` on recent Java versions.
 
 ## How it is tested
 
-I added a lot of tests: 154 JUnit tests of the log, crash recovery, checkpoints,
+I added a lot of tests: 158 JUnit tests of the log, crash recovery, checkpoints,
 defragmentation, backups and `ALTER TABLE`, and a round trip that runs all of
 HSQLDB's own SQL scripts, stops the database without a checkpoint, opens it again
 from the log and compares the content.
