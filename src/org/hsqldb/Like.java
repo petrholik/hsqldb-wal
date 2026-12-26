@@ -172,7 +172,8 @@ class Like implements Cloneable {
             o = ((CharacterType) dataType).upper(session, o);
         }
 
-        long    length   = getLength(session, o);
+        Source  source   = new Source(session, o);
+        long    length   = source.length;
         boolean isString = o instanceof String;
 
         if (isString && prefix.length() > 0) {
@@ -187,39 +188,97 @@ class Like implements Cloneable {
             return compare == 0;
         }
 
-        return matches(session, o, length);
+        return matches(source);
     }
 
-    char getChar(Session session, Object o, long i) {
+    /**
+     * The characters of a string or the bytes of a binary string. A LOB is
+     * read in blocks. The last two are kept, as the characters after a % are
+     * compared again from the next position.
+     */
+    private static final class Source {
 
-        char c;
+        private static final int blockSize = 4096;
 
-        if (isBinary) {
-            c = (char) ((BlobData) o).getBytes()[(int) i];
-        } else {
-            if (o instanceof String) {
-                c = ((String) o).charAt((int) i);
-            } else if (o instanceof ClobData) {
-                c = ((ClobData) o).getChars(session, i, 1)[0];
+        //
+        private final SessionInterface session;
+        private final Object           data;
+        private final long             length;
+        private String                 chars;
+        private String                 otherChars;
+        private byte[]                 bytes;
+        private byte[]                 otherBytes;
+        private long                   start;
+        private long                   otherStart;
+        private long                   end;
+        private long                   otherEnd;
+
+        Source(SessionInterface session, Object data) {
+
+            this.session = session;
+            this.data    = data;
+
+            if (data instanceof LobData) {
+                length = ((LobData) data).length(session);
+
+                if (data instanceof BinaryData) {
+                    bytes = ((BinaryData) data).getBytes();
+                    end   = length;
+                }
             } else {
-                c = ((char[]) o)[(int) i];
+                chars  = (String) data;
+                length = chars.length();
+                end    = length;
             }
         }
 
-        return c;
-    }
+        char getChar(long position) {
 
-    int getLength(SessionInterface session, Object o) {
+            if (position < start || position >= end) {
+                swapBlocks();
 
-        int l;
+                if (position < start || position >= end) {
+                    readBlock(position);
+                }
+            }
 
-        if (o instanceof LobData) {
-            l = (int) ((LobData) o).length(session);
-        } else {
-            l = ((String) o).length();
+            int index = (int) (position - start);
+
+            return bytes == null
+                   ? chars.charAt(index)
+                   : (char) bytes[index];
         }
 
-        return l;
+        private void swapBlocks() {
+
+            String chars = otherChars;
+            byte[] bytes = otherBytes;
+            long   start = otherStart;
+            long   end   = otherEnd;
+
+            otherChars = this.chars;
+            otherBytes = this.bytes;
+            otherStart = this.start;
+            otherEnd   = this.end;
+            this.chars = chars;
+            this.bytes = bytes;
+            this.start = start;
+            this.end   = end;
+        }
+
+        private void readBlock(long position) {
+
+            int size = (int) Math.min(blockSize, length - position);
+
+            if (data instanceof ClobData) {
+                chars = ((ClobData) data).getSubString(session, position, size);
+            } else {
+                bytes = ((BlobData) data).getBytes(session, position, size);
+            }
+
+            start = position;
+            end   = position + size;
+        }
     }
 
     /**
@@ -227,8 +286,9 @@ class Like implements Cloneable {
      * more characters. Trying the earlier ones again cannot find a match that
      * was not found, but takes a time that grows with each %.
      */
-    private boolean matches(Session session, Object o, long length) {
+    private boolean matches(Source source) {
 
+        long length          = source.length;
         int  i               = 0;
         long j               = 0;
         int  percentIndex    = -1;
@@ -246,7 +306,7 @@ class Like implements Cloneable {
                 i++;
             } else if (i < iLen
                        && (wildCardType[i] == UNDERSCORE_CHAR
-                           || cLike[i] == getChar(session, o, j))) {
+                           || cLike[i] == source.getChar(j))) {
                 i++;
                 j++;
             } else if (percentIndex >= 0) {
@@ -283,9 +343,9 @@ class Like implements Cloneable {
 
                 return;
             } else {
-                int length = getLength(session, escape);
+                Source source = new Source(session, escape);
 
-                if (length != 1) {
+                if (source.length != 1) {
                     if (isBinary) {
                         throw Error.error(ErrorCode.X_2200D);
                     } else {
@@ -293,7 +353,7 @@ class Like implements Cloneable {
                     }
                 }
 
-                escapeChar = getChar(session, escape, 0);
+                escapeChar = source.getChar(0);
             }
         }
 
@@ -308,7 +368,8 @@ class Like implements Cloneable {
         iLen           = 0;
         iFirstWildCard = -1;
 
-        int l = getLength(session, pattern);
+        Source source = new Source(session, pattern);
+        int    l      = (int) source.length;
 
         cLike        = new char[l];
         wildCardType = new int[l];
@@ -317,7 +378,7 @@ class Like implements Cloneable {
                 bPercent  = false;
 
         for (int i = 0; i < l; i++) {
-            char c = getChar(session, pattern, i);
+            char c = source.getChar(i);
 
             if (!bEscaping) {
                 if (escapeChar == c) {

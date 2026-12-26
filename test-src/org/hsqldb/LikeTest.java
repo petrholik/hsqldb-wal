@@ -264,6 +264,211 @@ public class LikeTest extends TestCase {
         assertEquals("0", list("SELECT COUNT(*) FROM a WHERE s = 'c'"));
     }
 
+    /** the same results with LOBs, also over the ends of the blocks read */
+    public void testLobs() throws Exception {
+
+        st.execute("CREATE TABLE t (id INT PRIMARY KEY, s VARCHAR(20000), "
+                   + "c CLOB, v VARBINARY(20000), b BLOB)");
+        st.execute("CREATE TABLE p (id INT PRIMARY KEY, s VARCHAR(20000), "
+                   + "c CLOB, v VARBINARY(20000), b BLOB)");
+
+        List<String> values = new ArrayList<String>();
+
+        values.add(null);
+        values.add("");
+        values.add("a");
+        values.add("ab");
+        values.add("%");
+        values.add("a%_");
+
+        for (int length : new int[] {
+            4095, 4096, 4097, 8191, 8192, 8193, 12288
+        }) {
+            values.add(repeat("a", length));
+            values.add(repeat("a", length - 1) + "b");
+            values.add("b" + repeat("a", length - 1));
+            values.add(repeat("a", length - 3) + "abc" + repeat("a", 5));
+        }
+
+        String[] patterns = {
+            null, "", "%", "a", "a%", "%a", "%b", "%b%", "%abc%", "b%", "_",
+            "%_", "_%", "a!%!_", "a!%%", "!%", "%!%", "%a%b%c%",
+            "%abc_____", "%abc____", repeat("a", 4096), repeat("_", 4096),
+            repeat("a", 4096) + "%", repeat("a", 4095) + "b",
+            "%" + repeat("a", 20), "%" + repeat("a", 20) + "%",
+            "%" + repeat("a", 30) + "b", "b%" + repeat("a", 20) + "_",
+            "%" + repeat("a", 20) + "abc%",
+            repeat("a%", 100), repeat("a", 12289), "%ab%c%d"
+        };
+
+        insertLobs("t", values.toArray(new String[0]));
+        insertLobs("p", patterns);
+
+        String select = "SELECT p.id * 1000 + t.id FROM t, p WHERE ";
+
+        for (String not : new String[] { "", "NOT " }) {
+            String expected = list(select + "t.s " + not
+                                   + "LIKE p.s ESCAPE '!' ORDER BY 1");
+
+            for (String columns : new String[] {
+                "t.v p.v", "t.b p.b", "t.b p.v", "t.v p.b"
+            }) {
+                String[] parts = columns.split(" ");
+
+                assertEquals(not + columns, expected,
+                             list(select + parts[0] + " " + not + "LIKE "
+                                  + parts[1] + " ESCAPE X'21' ORDER BY 1"));
+            }
+
+            for (String columns : new String[] {
+                "t.c p.c", "t.c p.s", "t.s p.c"
+            }) {
+                String[] parts = columns.split(" ");
+
+                assertEquals(not + columns, expected,
+                             list(select + parts[0] + " " + not + "LIKE "
+                                  + parts[1] + " ESCAPE '!' ORDER BY 1"));
+            }
+
+            for (int i = 0; i < patterns.length; i++) {
+                String pattern = patterns[i];
+
+                expected = list("SELECT t.id FROM t, p WHERE p.id = " + i
+                                + " AND t.s " + not
+                                + "LIKE p.s ESCAPE '!' ORDER BY 1");
+
+                PreparedStatement ps = connection.prepareStatement(
+                    "SELECT id FROM t WHERE c " + not
+                    + "LIKE ? ESCAPE '!' ORDER BY 1");
+
+                ps.setString(1, pattern);
+                assertEquals(not + pattern, expected, list(ps));
+
+                ps = connection.prepareStatement("SELECT id FROM t WHERE b "
+                                                 + not
+                                                 + "LIKE ? ESCAPE X'21' "
+                                                 + "ORDER BY 1");
+
+                ps.setBytes(1, pattern == null ? null
+                                               : pattern.getBytes("UTF-8"));
+                assertEquals(not + pattern, expected, list(ps));
+
+                if (pattern == null) {
+                    continue;
+                }
+
+                for (String condition : new String[] {
+                    "c " + not + "LIKE '" + pattern + "' ESCAPE '!'",
+                    "v " + not + "LIKE " + hex(pattern) + " ESCAPE X'21'",
+                    "b " + not + "LIKE " + hex(pattern) + " ESCAPE X'21'"
+                }) {
+                    assertEquals(condition, expected,
+                                 list("SELECT id FROM t WHERE " + condition
+                                      + " ORDER BY 1"));
+                    assertEquals("CASE " + condition, expected,
+                                 list("SELECT id FROM t WHERE CASE WHEN "
+                                      + condition
+                                      + " THEN 1 ELSE 0 END = 1 ORDER BY 1"));
+                    list("EXPLAIN PLAN FOR SELECT id FROM t WHERE "
+                         + condition);
+                }
+            }
+        }
+
+        // no other LOBs were made by the conditions
+        assertEquals("0", list("SELECT COUNT(*) FROM SYSTEM_LOBS.LOB_IDS "
+                               + "WHERE LOB_USAGE_COUNT <= 0"));
+    }
+
+    private void insertLobs(String table, String[] values) throws Exception {
+
+        PreparedStatement ps = connection.prepareStatement("INSERT INTO "
+            + table + " VALUES (?, ?, ?, ?, ?)");
+
+        for (int i = 0; i < values.length; i++) {
+            String s = values[i];
+
+            ps.setInt(1, i);
+            ps.setString(2, s);
+            ps.setString(3, s);
+            ps.setBytes(4, s == null ? null : s.getBytes("UTF-8"));
+            ps.setBytes(5, s == null ? null : s.getBytes("UTF-8"));
+            ps.execute();
+        }
+    }
+
+    private static String hex(String s) {
+
+        StringBuilder sb = new StringBuilder("X'");
+
+        for (int i = 0; i < s.length(); i++) {
+            sb.append(Integer.toHexString(s.charAt(i)));
+        }
+
+        return sb.append('\'').toString();
+    }
+
+    /** bytes that are not characters, and the negative ones */
+    public void testBytes() throws Exception {
+
+        st.execute("CREATE TABLE t (id INT PRIMARY KEY, v VARBINARY(4), "
+                   + "f BINARY(2), b BLOB)");
+        st.execute("CREATE INDEX i ON t(v)");
+        st.execute("CREATE INDEX j ON t(f)");
+        st.execute("INSERT INTO t VALUES (1, X'00', X'00', X'00'), "
+                   + "(2, X'FF80', X'FF80', X'FF80'), "
+                   + "(3, X'80', X'80', X'80'), (4, X'8000', X'8000', X'8000'), "
+                   + "(5, X'7FFF', X'7FFF', X'7FFF'), "
+                   + "(6, X'FF25', X'FF25', X'FF25')");
+
+        String[][] cases = {
+            { "X'FF25'", "2 6", "2 6" }, { "X'8025'", "3 4", "3 4" },
+            { "X'255F'", "1 2 3 4 5 6", "1 2 3 4 5 6" },
+            { "X'25FF'", "5", "5" }, { "X'5F'", "1 3", "" },
+            { "X'5F5F'", "2 4 5 6", "1 2 3 4 5 6" }, { "X'80'", "3", null },
+            { "X'8000'", "4", "3 4" }, { "X'2580'", "2 3", "2" },
+            { "X'FF25' ESCAPE X'FF'", "", "" },
+            { "X'FFFF25' ESCAPE X'80'", "", "" },
+            { "X'FF8025' ESCAPE X'80'", "6", "6" },
+            { "X'2500' ESCAPE X'80'", "1 4", "1 3 4" },
+        };
+
+        for (String[] item : cases) {
+            assertEquals("v " + item[0], item[1],
+                         list("SELECT id FROM t WHERE v LIKE " + item[0]
+                              + " ORDER BY id"));
+            assertEquals("b " + item[0], item[1],
+                         list("SELECT id FROM t WHERE b LIKE " + item[0]
+                              + " ORDER BY id"));
+
+            if (item[2] != null) {
+                assertEquals("f " + item[0], item[2],
+                             list("SELECT id FROM t WHERE f LIKE " + item[0]
+                                  + " ORDER BY id"));
+            }
+        }
+
+        assertEquals("2 6", list("SELECT id FROM t WHERE b LIKE "
+                                 + "X'FFFF25' ESCAPE X'FF' OR "
+                                 + "b LIKE X'FF25' ORDER BY id"));
+
+        for (String pattern : new String[] {
+            "X'FF61' ESCAPE X'FF'", "X'61FF' ESCAPE X'FF'",
+            "X'61' ESCAPE X'FFFF'", "X'61' ESCAPE X''"
+        }) {
+            for (String column : new String[] { "v", "f", "b" }) {
+                try {
+                    list("SELECT id FROM t WHERE " + column + " LIKE "
+                         + pattern);
+                    fail(column + pattern);
+                } catch (SQLException e) {
+                    assertTrue(pattern + e.getSQLState(),
+                               e.getSQLState().startsWith("22"));
+                }
+            }
+        }
+    }
+
     /** the time grew about nine times with each % */
     public void testManyPercents() throws Exception {
 

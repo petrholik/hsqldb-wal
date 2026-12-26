@@ -39,6 +39,7 @@ import org.hsqldb.lib.StringConverter;
 import org.hsqldb.map.ValuePool;
 import org.hsqldb.types.BinaryData;
 import org.hsqldb.types.BinaryType;
+import org.hsqldb.types.BlobData;
 import org.hsqldb.types.CharacterType;
 import org.hsqldb.types.DateFormat;
 import org.hsqldb.types.DateTimeType;
@@ -776,15 +777,14 @@ public class ExpressionOp extends Expression {
                 int     escapeChar = Integer.MAX_VALUE;
 
                 if (dataType.isBinaryType()) {
-                    BinaryData left = (BinaryData) nodes[LEFT].getValue(
-                        session);
+                    BlobData left = (BlobData) nodes[LEFT].getValue(session);
 
                     if (left == null) {
                         return null;
                     }
 
                     if (hasEscape) {
-                        BinaryData right = (BinaryData) nodes[RIGHT].getValue(
+                        BlobData right = (BlobData) nodes[RIGHT].getValue(
                             session);
 
                         if (right == null) {
@@ -795,10 +795,13 @@ public class ExpressionOp extends Expression {
                             throw Error.error(ErrorCode.X_2200D);
                         }
 
-                        escapeChar = right.getBytes()[0];
+                        escapeChar = right.getBytes(session, 0, 1)[0];
                     }
 
-                    byte[]  array       = left.getBytes();
+                    byte[] array = left.getBytes(
+                        session,
+                        0,
+                        (int) left.length(session));
                     byte[]  newArray    = new byte[array.length];
                     boolean wasEscape   = false;
                     int     escapeCount = 0;

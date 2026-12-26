@@ -290,7 +290,9 @@ public final class ExpressionLike extends ExpressionLogical {
             opType     = OpTypes.EQUAL;
             nodes[RIGHT] = new ExpressionValue(
                 likeObject.getRangeLow(),
-                Type.SQL_VARCHAR);
+                likeObject.isBinary
+                ? Type.SQL_VARBINARY
+                : Type.SQL_VARCHAR);
             likeObject = null;
 
             setEqualityMode();
@@ -303,7 +305,9 @@ public final class ExpressionLike extends ExpressionLogical {
             return;
         }
 
-        if (nodes[LEFT].opType == OpTypes.COLUMN) {
+        // a LOB has no index and its prefix would be stored as a new LOB
+        if (nodes[LEFT].opType == OpTypes.COLUMN
+                && !nodes[LEFT].dataType.isLobType()) {
             ExpressionLike newLike = new ExpressionLike(this);
             Expression prefix = new ExpressionOp(
                 OpTypes.LIKE_ARG,
