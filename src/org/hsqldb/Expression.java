@@ -2067,6 +2067,12 @@ public class Expression implements Cloneable {
                 }
             }
         }
+
+        resolveTypes(session, null);
+
+        if (getDataType() == null || !getDataType().isBooleanType()) {
+            throw Error.error(ErrorCode.X_42568);
+        }
     }
 
     static List<Expression> resolveColumnSet(

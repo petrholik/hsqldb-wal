@@ -8242,6 +8242,9 @@ public class ParserDQL extends ParserBase {
         /** the statement is stored and was compiled before */
         boolean isStored;
 
+        /** false for the definitions of schema objects */
+        boolean isParameterAllowed = true;
+
         //
         private int subqueryDepth;
         private HsqlArrayList<OrderedHashMap<String, TableDerived>> namedSubqueries;
@@ -8684,7 +8687,16 @@ public class ParserDQL extends ParserBase {
         }
 
         private void addParameter(ExpressionColumn e, int position) {
+
+            if (!isParameterAllowed) {
+                throw Error.error(ErrorCode.X_42575);
+            }
+
             parameters.put(position, e);
+        }
+
+        boolean hasParameters() {
+            return !parameters.isEmpty();
         }
 
         private void addDomainOrType(SchemaObject object) {

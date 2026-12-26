@@ -143,6 +143,32 @@ public class ParserCommand extends ParserDDL {
         return list;
     }
 
+    /**
+     * The definitions stored by a previous version can have parameters.
+     */
+    private boolean isStoredStatement() {
+        return session.isProcessingScript() || session.isProcessingLog();
+    }
+
+    /**
+     * A parameter has no value in the definition of a schema object.
+     */
+    private boolean isParameterAllowed() {
+
+        switch (token.tokenType) {
+
+            case Tokens.CREATE :
+            case Tokens.ALTER :
+            case Tokens.GRANT :
+            case Tokens.REVOKE :
+            case Tokens.DECLARE :
+                return isStoredStatement();
+
+            default :
+                return true;
+        }
+    }
+
     private Statement compilePart(int props) {
 
         Statement cs;
@@ -153,6 +179,8 @@ public class ParserCommand extends ParserDDL {
         if (token.tokenType == Tokens.X_STARTPARSE) {
             read();
         }
+
+        compileContext.isParameterAllowed = isParameterAllowed();
 
         switch (token.tokenType) {
 
@@ -315,6 +343,11 @@ public class ParserCommand extends ParserDDL {
 
             default :
                 throw unexpectedToken();
+        }
+
+        // the statements that use the parameters have taken them
+        if (compileContext.hasParameters() && !isStoredStatement()) {
+            throw Error.error(ErrorCode.X_42575);
         }
 
         // SET_SESSION_AUTHORIZATION is translated dynamically at runtime for logging
