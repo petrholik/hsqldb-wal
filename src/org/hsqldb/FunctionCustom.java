@@ -4658,6 +4658,7 @@ public class FunctionCustom extends FunctionSQL {
             case FUNC_REGEXP_INSTR :
             case FUNC_REGEXP_LIKE :
             case FUNC_REGEXP_MATCHES :
+            case FUNC_REGEXP_SUBSTR :
             case FUNC_REGEXP_SUBSTRING :
             case FUNC_REGEXP_SUBSTRING_ARRAY :
             case FUNC_REPEAT :
