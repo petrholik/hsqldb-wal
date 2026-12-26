@@ -258,14 +258,16 @@ public class StatementDML extends StatementDMQL {
             return;
         }
 
-        Grantee grantee = session.getGrantee();
+        Grantee       grantee     = session.getGrantee();
+        RangeVariable targetRange =
+            targetRangeVariables[targetRangeVariables.length - 1];
 
         if (insertExpression != null) {
             mergeInsertFilter = getFilter(
                 session,
                 grantee.checkInsert(targetTable, insertCheckColumns),
                 GrantConstants.INSERT,
-                targetRangeVariables[1]);
+                targetRange);
         }
 
         if (updateExpressions.length != 0) {
@@ -273,7 +275,7 @@ public class StatementDML extends StatementDMQL {
                 session,
                 grantee.checkUpdate(targetTable, updateCheckColumns),
                 GrantConstants.UPDATE,
-                targetRangeVariables[1]);
+                targetRange);
             mergeUpdateCondition = ExpressionLogical.andExpressions(
                 mergeUpdateCondition,
                 mergeUpdateFilter);
@@ -286,7 +288,7 @@ public class StatementDML extends StatementDMQL {
                     session,
                     grantee.checkDelete(targetTable),
                     GrantConstants.DELETE,
-                    targetRangeVariables[1]));
+                    targetRange));
         }
     }
 
@@ -875,8 +877,7 @@ public class StatementDML extends StatementDMQL {
         }
 
         for (int currentIndex = 0; currentIndex >= 0; ) {
-            RangeIterator it          = rangeIterators[currentIndex];
-            boolean       beforeFirst = it.isBeforeFirst();
+            RangeIterator it = rangeIterators[currentIndex];
 
             if (it.next()) {
                 if (currentIndex < joinRangeVariables.length - 1) {
@@ -884,31 +885,33 @@ public class StatementDML extends StatementDMQL {
                     continue;
                 }
             } else {
-                if (currentIndex == 1
-                        && beforeFirst
-                        && insertExpression != null) {
-                    Object[] data = getInsertData(
-                        session,
-                        colTypes,
-                        insertExpression.nodes[0].nodes);
-
-                    if (data != null) {
-                        if (mergeInsertCondition.testCondition(session)) {
-                            newData.add(data);
-                        }
-                    }
-                }
-
                 it.reset();
 
                 currentIndex--;
                 continue;
             }
 
+            // the last iterator is that of the target, with an outer row when
+            // no row matches
+            Row row = it.getCurrentRow();
+
+            if (row == null) {
+                Object[] data = getInsertData(
+                    session,
+                    colTypes,
+                    insertExpression.nodes[0].nodes);
+
+                if (data != null) {
+                    if (mergeInsertCondition.testCondition(session)) {
+                        newData.add(data);
+                    }
+                }
+
+                continue;
+            }
+
             // row matches!
             if (hasWhenMatched) {
-                Row row = it.getCurrentRow();    // this is always the second iterator
-
                 session.sessionData.startRowProcessing();
 
                 try {

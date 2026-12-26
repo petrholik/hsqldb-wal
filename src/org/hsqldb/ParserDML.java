@@ -1448,6 +1448,13 @@ public class ParserDML extends ParserDQL {
             throw Error.error(ErrorCode.X_42568);
         }
 
+        if (insertExpression != null) {
+
+            // all the rows of the source are needed, also those that do not
+            // satisfy the condition
+            targetRange.setJoinType(true, false);
+        }
+
         fullRangeVars[1].addJoinCondition(mergeCondition);
 
         RangeVariableResolver resolver = new RangeVariableResolver(

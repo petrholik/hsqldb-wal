@@ -61,6 +61,8 @@ public class MergeRightsTest extends TestCase {
           "DELETE FROM t" + MATCHED + " AND v = 2" },
         { "WHEN MATCHED THEN UPDATE SET v = v + 1",
           "UPDATE t SET v = v + 1" + MATCHED },
+        { "AND t.id IN (2, 3) WHEN MATCHED THEN UPDATE SET v = v + 1",
+          "UPDATE t SET v = v + 1" + MATCHED + " AND (id = 2 OR id = 3)" },
         { "WHEN MATCHED THEN UPDATE SET v = v + 9",
           "UPDATE t SET v = v + 9" + MATCHED },
         { "WHEN MATCHED THEN UPDATE SET w = 5, v = 3",
