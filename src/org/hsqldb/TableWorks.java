@@ -1555,7 +1555,8 @@ public class TableWorks {
         int colIndex = table.getColumnIndex(oldCol.getName().name);
 
         // 0 if only metadata change is required ; 1 only range check is required ; -1 data conversion is required
-        int checkData = newType.canMoveFrom(oldType);
+        int     checkData = newType.canMoveFrom(oldType);
+        boolean isChecked = checkData == Type.ReType.check;
 
         if (newCol.isIdentity()
                 && table.hasIdentityColumn()
@@ -1579,9 +1580,9 @@ public class TableWorks {
         }
 
         if (checkData == Type.ReType.check) {
-            checkConvertColDataType(oldCol, newCol);
-
-            checkData = Type.ReType.keep;
+            checkData = checkConvertColDataType(oldCol, newCol)
+                        ? Type.ReType.keep
+                        : Type.ReType.change;
         }
 
         if (checkData == Type.ReType.keep) {
@@ -1609,7 +1610,8 @@ public class TableWorks {
 
         // values converted to LOBs are checked when they are moved: each
         // conversion creates a new LOB, and the replay can't create any
-        if (!newCol.getDataType().isLobType()
+        if (!isChecked
+                && !newCol.getDataType().isLobType()
                 && !(session.isProcessingLog()
                      && session.sessionData.loggedRows != null)) {
             checkConvertColDataType(oldCol, newCol);
@@ -1619,12 +1621,15 @@ public class TableWorks {
     }
 
     /**
+     * Checks that all values can be converted to the new type. Returns true if
+     * no value is changed, for example without the spaces at the end.
      *
      * @param oldCol Column
      * @param newCol Column
      */
-    void checkConvertColDataType(ColumnSchema oldCol, ColumnSchema newCol) {
+    boolean checkConvertColDataType(ColumnSchema oldCol, ColumnSchema newCol) {
 
+        boolean     isSame   = true;
         int         colIndex = table.getColumnIndex(oldCol.getName().name);
         Type        oldType  = oldCol.getDataType();
         Type        newType  = newCol.getDataType();
@@ -1638,17 +1643,25 @@ public class TableWorks {
                 throw Error.error(ErrorCode.X_23502);
             }
 
-            newType.convertToType(session, o, oldType);
+            Object value = newType.convertToType(session, o, oldType);
+
+            isSame &= value == o || (value != null && value.equals(o));
 
             if (newType.isDomainType()) {
                 Constraint[] checks = newType.userTypeModifier.getConstraints();
 
                 for (int i = 0; i < checks.length; i++) {
-                    checks[i].checkCheckConstraint(session, table, oldCol, o);
+                    checks[i].checkCheckConstraint(
+                        session,
+                        table,
+                        oldCol,
+                        value);
                     checkAddDomainConstraint(newType, checks[i]);
                 }
             }
         }
+
+        return isSame;
     }
 
     /**

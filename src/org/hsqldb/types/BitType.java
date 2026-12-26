@@ -479,7 +479,10 @@ public final class BitType extends BinaryType {
             }
 
             case Types.SQL_BIT_VARYING : {
-                return otherType.isBitType() && precision >= otherType.precision
+
+                // the values of BIT are compared in another way
+                return otherType.typeCode == typeCode
+                       && precision >= otherType.precision
                        ? ReType.keep
                        : ReType.change;
             }

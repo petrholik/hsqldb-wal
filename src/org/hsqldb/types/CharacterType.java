@@ -818,7 +818,13 @@ public class CharacterType extends Type {
     public int canMoveFrom(Type otherType) {
 
         if (otherType == this) {
-            return 0;
+            return ReType.keep;
+        }
+
+        // the indexes have another order
+        if (otherType.isCharacterType()
+                && !collation.isSameComparison(otherType.getCollation())) {
+            return ReType.change;
         }
 
         switch (typeCode) {

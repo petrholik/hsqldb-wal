@@ -820,12 +820,6 @@ public final class IntervalType extends DTIType {
             return ReType.keep;
         }
 
-        if (typeCode == otherType.typeCode) {
-            return scale >= otherType.scale
-                   ? ReType.keep
-                   : ReType.change;
-        }
-
         if (!otherType.isIntervalType()) {
             return ReType.change;
         }

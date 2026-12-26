@@ -645,29 +645,12 @@ public class BinaryType extends Type {
                            : ReType.check;
                 }
 
-                if (otherType.typeCode == Types.SQL_BINARY) {
-                    return precision >= otherType.precision
-                           ? ReType.keep
-                           : ReType.change;
-                }
-
-                if (otherType.typeCode == Types.SQL_GUID) {
-                    return precision >= otherType.precision
-                           ? ReType.keep
-                           : ReType.change;
-                }
-
+                // the values of BINARY and UUID are compared in another way
                 break;
             }
 
             case Types.SQL_BINARY : {
                 if (otherType.typeCode == typeCode) {
-                    return precision == otherType.precision
-                           ? ReType.keep
-                           : ReType.change;
-                }
-
-                if (otherType.typeCode == Types.SQL_GUID) {
                     return precision == otherType.precision
                            ? ReType.keep
                            : ReType.change;
