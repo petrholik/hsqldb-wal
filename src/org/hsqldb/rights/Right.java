@@ -102,6 +102,21 @@ public final class Right {
         isFull = full;
     }
 
+    /**
+     * All the rights to a table, but not as the ALL of the owner, so that the
+     * rows can be limited by a FILTER.
+     */
+    public static Right newAllTableRights() {
+
+        Right right = new Right();
+
+        for (int type : tablePrivilegeTypes) {
+            right.set(type, null);
+        }
+
+        return right;
+    }
+
     public boolean isFull() {
         return isFull;
     }

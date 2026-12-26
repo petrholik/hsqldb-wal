@@ -295,6 +295,76 @@ public class RowFilterTest extends TestCase {
           "ALTER TABLE t5 ALTER COLUMN e RENAME TO x", "t5" }
     };
 
+    /** the filter of ALL is valid for each right, and for no other user */
+    public void testAll() throws Exception {
+
+        String all = "[[1, 5, 1], [2, 1, 1], [5, 2, 1], [6, null, 3],"
+                     + " [7, 1, 1], [9, 9, 9]]";
+
+        st.execute("CREATE USER owner PASSWORD 'o'");
+        st.execute("CREATE SCHEMA own AUTHORIZATION owner");
+
+        for (String sql : new String[]{ "ALL", "ALL PRIVILEGES" }) {
+            createTable("FALSE");
+            st.execute("REVOKE SELECT ON t FROM r RESTRICT");
+            st.execute("CREATE TABLE own.t AS (SELECT * FROM t) WITH DATA");
+            st.execute("GRANT " + sql + " ON t FILTER (WHERE x = 1) TO r");
+
+            for (int i = 0; i < 2; i++) {
+                assertEquals("[[2, 1, 1], [7, 1, 1]]",
+                             query(user, "SELECT * FROM t").toString());
+
+                // the owner of another schema and the administrator
+                try (Connection c = DriverManager.getConnection(url, "OWNER",
+                                                                "o");
+                        Statement s = c.createStatement()) {
+                    assertEquals(all, query(s, "SELECT * FROM own.t").toString());
+                    assertEquals(4, s.executeUpdate(
+                        "UPDATE own.t SET y = 1 WHERE y = 1 AND x < 9"));
+                }
+
+                assertEquals(all, query(st, "SELECT * FROM t").toString());
+
+                // the rights as they are written to the script
+                List<String> script = query(st, "SCRIPT");
+
+                st.execute("REVOKE ALL ON t FROM r RESTRICT");
+
+                for (String row : script) {
+                    if (row.contains("PUBLIC.T TO R")) {
+                        st.execute(row.substring(1, row.length() - 1));
+                    }
+                }
+            }
+
+            userConnection.setAutoCommit(false);
+            assertEquals(2, user.executeUpdate("UPDATE t SET y = 2"));
+            assertEquals(0, user.executeUpdate("DELETE FROM t WHERE id = 1"));
+            assertEquals(2, user.executeUpdate("DELETE FROM t"));
+            assertEquals(1, user.executeUpdate(
+                "INSERT INTO t VALUES (10, 1, 0)"));
+
+            try {
+                user.execute("INSERT INTO t VALUES (11, 2, 0)");
+                fail();
+            } catch (SQLException e) {
+                assertEquals("44000", e.getSQLState());
+            }
+
+            userConnection.rollback();
+            userConnection.setAutoCommit(true);
+            st.execute("DROP TABLE t");
+            st.execute("DROP TABLE own.t");
+        }
+
+        try {
+            user.executeQuery("SELECT * FROM own.t");
+            fail();
+        } catch (SQLException e) {
+            assertEquals("42501", e.getSQLState());
+        }
+    }
+
     /** a database with a filter that is no longer valid can be opened */
     public void testOpen() throws Exception {
 

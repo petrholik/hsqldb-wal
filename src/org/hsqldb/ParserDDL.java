@@ -3965,6 +3965,12 @@ public class ParserDDL extends ParserRoutine {
                 String filter = readFilterSQLOrNull();
 
                 if (filter != null) {
+                    if (isAll) {
+
+                        // not for the shared object
+                        right = Right.newAllTableRights();
+                    }
+
                     right.setFilterSQL(filter);
                 }
             }
