@@ -1634,15 +1634,19 @@ public class FunctionCustom extends FunctionSQL {
                 if (nodes[0].dataType.isNumberType()) {
                     seconds = ((Number) data[0]).longValue();
                 } else if (nodes[0].dataType.typeCode == Types.SQL_TIMESTAMP) {
+                    nanos   = ((TimestampData) data[0]).getNanos();
                     seconds = ((TimestampData) data[0]).getSeconds();
                     seconds = HsqlDateTime.convertMillisToCalendar(
                         calendar,
                         seconds * 1000) / 1000;
                 } else if (nodes[0].dataType.typeCode
                            == Types.SQL_TIMESTAMP_WITH_TIME_ZONE) {
+                    nanos   = ((TimestampData) data[0]).getNanos();
                     seconds = ((TimestampData) data[0]).getSeconds();
                 } else {
-                    throw Error.error(ErrorCode.X_42566, (String) data[1]);
+                    throw Error.runtimeError(
+                        ErrorCode.U_S0500,
+                        "FunctionCustom");
                 }
 
                 calendar.setTimeInMillis(seconds * 1000);
@@ -3561,15 +3565,17 @@ public class FunctionCustom extends FunctionSQL {
                     argType = nodes[0].dataType = Type.SQL_BIGINT;
                 }
 
+                dataType = Type.SQL_TIMESTAMP_WITH_TIME_ZONE;
+
                 if (argType.typeCode == Types.SQL_TIMESTAMP
                         || argType.typeCode
-                           == Types.SQL_TIMESTAMP_WITH_TIME_ZONE) {}
-                else if (argType.isNumberType()) {}
-                else {
+                           == Types.SQL_TIMESTAMP_WITH_TIME_ZONE) {
+                    if (argType.scale > dataType.scale) {
+                        dataType = Type.SQL_TIMESTAMP_WITH_TIME_ZONE_MAX;
+                    }
+                } else if (!argType.isNumberType()) {
                     throw Error.error(ErrorCode.X_42561);
                 }
-
-                dataType = Type.SQL_TIMESTAMP_WITH_TIME_ZONE;
 
                 return;
             }

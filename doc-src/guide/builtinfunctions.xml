@@ -2603,7 +2603,7 @@ VALUES FROM_TZ(TIMESTAMP'2022-03-28 11:00:00','-5:00')
 
       <para>TIMESTAMP_WITH_ZONE ( &lt;num value expr&gt; )</para>
 
-      <para>TIMESTAMP_WITH_ZONE ( &lt;char value expr&gt; )</para>
+      <para>TIMESTAMP_WITH_ZONE ( &lt;timestamp value expr&gt; )</para>
 
       <para>This function translates the arguments into a TIMESTAMP WITH TIME
       ZONE value.</para>
