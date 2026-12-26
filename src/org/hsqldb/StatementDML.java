@@ -961,7 +961,12 @@ public class StatementDML extends StatementDMQL {
                         rangeIterators[i].reset();
                     }
 
-                    throw Error.error(ErrorCode.X_21000);
+                    // a row that is changed in two ways
+                    if (e.getErrorCode() == -ErrorCode.X_27000) {
+                        throw Error.error(ErrorCode.X_21000);
+                    }
+
+                    throw e;
                 }
             }
         }

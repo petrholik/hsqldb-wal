@@ -100,6 +100,72 @@ public class MergeValuesTest extends TestCase {
             + " VALUES (x.a, 1 / (x.a - x.a))"));
     }
 
+    /** an error of a matched row is reported as in the other statements */
+    public void testErrors() throws Exception {
+
+        String merge = "MERGE INTO t USING x ON t.id = x.a WHEN MATCHED ";
+
+        // the row 1 has b = 0
+        String[][] errors = {
+            { "THEN UPDATE SET v = 10 / x.b", "22012" },
+            { "AND 10 / x.b = 2 THEN UPDATE SET v = 7", "22012" },
+            { "AND 10 / x.b = 2 THEN DELETE", "22012" },
+            { "THEN UPDATE SET v = CAST('a' || x.b AS INT)", "22018" },
+            { "THEN UPDATE SET v = x.b + 2147483647", "22003" },
+            { "THEN UPDATE SET v = (SELECT a FROM x)", "21000" },
+            { "THEN UPDATE SET id = 7", "23505" },
+            { "THEN UPDATE SET id = NULL", "23502" },
+            { "THEN UPDATE SET v = f(x.b)", "45000" }
+        };
+
+        st.execute("CREATE FUNCTION f(a INT) RETURNS INT BEGIN ATOMIC"
+                   + " IF a = 5 THEN SIGNAL SQLSTATE '45000'"
+                   + " SET MESSAGE_TEXT = 'five'; END IF; RETURN a; END");
+
+        for (String[] error : errors) {
+            assertEquals(error[0], error[1], execute(merge + error[0]));
+            assertEquals(error[0], "1=1 2=2 ", rows());
+
+            // the connection can go on
+            assertEquals("1", execute(merge + "AND id = 2 THEN UPDATE SET v = 2"));
+        }
+
+        // a row can not be changed in two ways, but twice in the same way
+        st.execute("INSERT INTO x VALUES (2, 6)");
+        assertEquals("21000", execute(merge + "THEN UPDATE SET v = x.b"));
+        assertEquals("21000", execute(merge + "AND x.b = 5 THEN UPDATE SET v = 7"
+                                      + " WHEN MATCHED THEN DELETE"));
+        assertEquals("21000", execute(merge + "AND x.b = 5 THEN DELETE"
+                                      + " WHEN MATCHED THEN UPDATE SET v = 7"));
+        assertEquals("1=1 2=2 ", rows());
+        assertEquals("2", execute(merge + "THEN UPDATE SET v = 9"));
+        assertEquals("1=9 2=9 ", rows());
+        assertEquals("2", execute(merge + "THEN DELETE"));
+        assertEquals("", rows());
+    }
+
+    /** a timeout in the values */
+    public void testStoppedStatement() throws Exception {
+
+        st.execute("INSERT INTO t SELECT a, a FROM"
+                   + " UNNEST(SEQUENCE_ARRAY(10, 3000, 1)) s(a)");
+        st.setQueryTimeout(1);
+
+        long start = System.currentTimeMillis();
+
+        try {
+            st.executeUpdate("MERGE INTO t USING x ON t.id = x.a"
+                             + " WHEN MATCHED THEN UPDATE SET v ="
+                             + " (SELECT COUNT(*) FROM t a, t b"
+                             + " WHERE a.v + b.v < x.a)");
+            fail("not stopped");
+        } catch (SQLException e) {
+            assertEquals("40502", e.getSQLState());
+        }
+
+        assertTrue(System.currentTimeMillis() - start < 20000);
+    }
+
     private String execute(String sql) {
 
         try {
