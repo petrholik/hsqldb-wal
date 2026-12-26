@@ -51,10 +51,12 @@ import org.hsqldb.persist.PersistentStore;
 import org.hsqldb.result.Result;
 import org.hsqldb.result.ResultMetaData;
 import org.hsqldb.types.ArrayType;
+import org.hsqldb.types.BinaryType;
 import org.hsqldb.types.CharacterType;
 import org.hsqldb.types.Collation;
 import org.hsqldb.types.NullType;
 import org.hsqldb.types.RowType;
+import org.hsqldb.types.NumberType;
 import org.hsqldb.types.Type;
 import org.hsqldb.types.Types;
 
@@ -1126,6 +1128,48 @@ public class Expression implements Cloneable {
         nodes     = emptyArray;
     }
 
+    /**
+     * Returns the type of a parameter that is compared with a value of the given
+     * type. A longer value of the parameter is not equal, but no error.
+     */
+    private static Type getParameterType(Type type) {
+
+        switch (type.typeCode) {
+
+            case Types.SQL_CHAR :
+            case Types.SQL_VARCHAR :
+                return CharacterType.getCharacterType(
+                    Types.SQL_VARCHAR,
+                    Integer.MAX_VALUE,
+                    type.getCollation());
+
+            case Types.SQL_CLOB :
+                return CharacterType.getCharacterType(
+                    Types.SQL_CLOB,
+                    Math.max(
+                        Type.SQL_VARCHAR_DEFAULT.precision,
+                        type.precision),
+                    type.getCollation());
+
+            case Types.SQL_VARBINARY :
+                return BinaryType.getBinaryType(
+                    Types.SQL_VARBINARY,
+                    Integer.MAX_VALUE);
+
+            case Types.SQL_NUMERIC :
+            case Types.SQL_DECIMAL :
+                return NumberType.getNumberType(
+                    type.typeCode,
+                    Math.max(
+                        NumberType.defaultNumericPrecision,
+                        type.precision),
+                    type.scale);
+
+            default :
+                return type;
+        }
+    }
+
     void prepareTable(Session session, Expression row, int degree) {
 
         if (nodeDataTypes != null) {
@@ -1165,25 +1209,8 @@ public class Expression implements Cloneable {
                 type = Type.SQL_VARCHAR_DEFAULT;
             }
 
-            int typeCode = type.typeCode;
-
-            if (hasUresolvedParameter && type.isCharacterType()) {
-                if (typeCode == Types.SQL_CHAR
-                        || type.precision
-                           < Type.SQL_VARCHAR_DEFAULT.precision) {
-                    if (typeCode == Types.SQL_CHAR) {
-                        typeCode = Types.SQL_VARCHAR;
-                    }
-
-                    long precision = Math.max(
-                        Type.SQL_VARCHAR_DEFAULT.precision,
-                        type.precision);
-
-                    type = CharacterType.getCharacterType(
-                        typeCode,
-                        precision,
-                        type.getCollation());
-                }
+            if (hasUresolvedParameter) {
+                type = getParameterType(type);
             }
 
             nodeDataTypes[j] = type;
