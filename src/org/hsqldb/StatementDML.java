@@ -38,7 +38,7 @@ import org.hsqldb.error.Error;
 import org.hsqldb.error.ErrorCode;
 import org.hsqldb.error.HsqlException;
 import org.hsqldb.lib.ArrayUtil;
-import org.hsqldb.lib.HashSet;
+import org.hsqldb.lib.HsqlDeque;
 import org.hsqldb.lib.OrderedHashSet;
 import org.hsqldb.navigator.RangeIterator;
 import org.hsqldb.navigator.RowIterator;
@@ -1345,9 +1345,6 @@ public class StatementDML extends StatementDMQL {
         navigator.beforeFirst();
 
         if (table.fkMainConstraints.length > 0) {
-            HashSet<Constraint> path =
-                session.sessionContext.getConstraintPath();
-
             if (hasDelete && table.cascadingDeletes > 0) {
                 for (int i = 0; i < mainRowCount; i++) {
                     navigator.next();
@@ -1359,9 +1356,7 @@ public class StatementDML extends StatementDMQL {
                             navigator.getCurrentRow(),
                             null,
                             null,
-                            path,
                             true);
-                        path.clear();
                     }
                 }
 
@@ -1385,9 +1380,7 @@ public class StatementDML extends StatementDMQL {
                     data == null
                     ? null
                     : this.updateColumnMap,
-                    path,
                     false);
-                path.clear();
             }
 
             navigator.beforeFirst();
@@ -1690,9 +1683,6 @@ public class StatementDML extends StatementDMQL {
         navigator.beforeFirst();
 
         if (table.fkMainConstraints.length > 0) {
-            HashSet<Constraint> path =
-                session.sessionContext.getConstraintPath();
-
             if (table.cascadingDeletes > 0) {
                 for (int i = 0; i < mainRowCount; i++) {
                     navigator.next();
@@ -1705,9 +1695,7 @@ public class StatementDML extends StatementDMQL {
                         row,
                         null,
                         null,
-                        path,
                         true);
-                    path.clear();
                 }
 
                 navigator.beforeFirst();
@@ -1726,9 +1714,7 @@ public class StatementDML extends StatementDMQL {
                     row,
                     null,
                     null,
-                    path,
                     false);
-                path.clear();
             }
 
             navigator.beforeFirst();
@@ -2069,12 +2055,67 @@ public class StatementDML extends StatementDMQL {
             Row row,
             Object[] data,
             int[] changedCols,
-            HashSet<Constraint> path,
             boolean deleteCascade) {
 
         if (!session.database.isReferentialIntegrity()) {
             return;
         }
+
+        // the changed rows whose references are not changed yet
+        HsqlDeque<RowChange> changes = new HsqlDeque<>();
+
+        changeReferences(
+            session,
+            navigator,
+            row,
+            data,
+            changedCols,
+            deleteCascade,
+            changes);
+
+        while (!changes.isEmpty()) {
+            RowChange change = changes.removeFirst();
+
+            row  = change.row;
+            data = navigator.getChangedData(row);
+
+            if (change.oldData == null) {
+                changedCols = null;
+            } else if (data == null) {
+
+                // deleted by another action after it was updated
+                continue;
+            } else {
+                changedCols = ((Table) row.getTable()).getChangedColumns(
+                    session,
+                    change.oldData,
+                    data);
+            }
+
+            changeReferences(
+                session,
+                navigator,
+                row,
+                data,
+                changedCols,
+                deleteCascade,
+                changes);
+        }
+    }
+
+    /**
+     * Performs the actions for the rows that reference a row directly.
+     *
+     * @param changes receives the changed rows that can be referenced too
+     */
+    private static void changeReferences(
+            Session session,
+            RowSetNavigatorDataChange navigator,
+            Row row,
+            Object[] data,
+            int[] changedCols,
+            boolean deleteCascade,
+            HsqlDeque<RowChange> changes) {
 
         boolean delete = data == null;
         Table   table  = (Table) row.getTable();
@@ -2149,14 +2190,7 @@ public class StatementDML extends StatementDMQL {
                             }
 
                             if (result) {
-                                performReferentialActions(
-                                    session,
-                                    navigator,
-                                    refRow,
-                                    null,
-                                    null,
-                                    path,
-                                    deleteCascade);
+                                changes.add(new RowChange(refRow, null));
                             }
 
                             continue;
@@ -2258,6 +2292,14 @@ public class StatementDML extends StatementDMQL {
                         continue;
                 }
 
+                Object[] oldData = navigator.getChangedData(refRow);
+
+                if (oldData == null) {
+                    oldData = refRow.getData();
+                } else {
+                    oldData = (Object[]) ArrayUtil.duplicateArray(oldData);
+                }
+
                 try {
                     refData = navigator.addRow(
                         session,
@@ -2283,19 +2325,9 @@ public class StatementDML extends StatementDMQL {
                     continue;
                 }
 
-                if (!path.add(c)) {
-                    continue;
+                if (c.core.refTable.fkMainConstraints.length > 0) {
+                    changes.add(new RowChange(refRow, oldData));
                 }
-
-                performReferentialActions(
-                    session,
-                    navigator,
-                    refRow,
-                    refData,
-                    c.core.refCols,
-                    path,
-                    deleteCascade);
-                path.remove(c);
             }
 
             refiterator.release();
@@ -2360,6 +2392,22 @@ public class StatementDML extends StatementDMQL {
         return count == columns.length
                ? columns
                : ArrayUtil.arraySlice(changed, 0, count);
+    }
+
+    /**
+     * A row that was changed by a referential action.
+     */
+    private static final class RowChange {
+
+        final Row row;
+
+        /** the data before the action, or null if the row is deleted */
+        final Object[] oldData;
+
+        RowChange(Row row, Object[] oldData) {
+            this.row     = row;
+            this.oldData = oldData;
+        }
     }
 
     /**

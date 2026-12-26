@@ -35,7 +35,6 @@ import org.hsqldb.RangeGroup.RangeGroupSimple;
 import org.hsqldb.error.Error;
 import org.hsqldb.error.ErrorCode;
 import org.hsqldb.lib.ArrayUtil;
-import org.hsqldb.lib.HashSet;
 import org.hsqldb.lib.HsqlDeque;
 import org.hsqldb.lib.List;
 import org.hsqldb.lib.LongDeque;
@@ -109,7 +108,6 @@ public class SessionContext {
      * Reusable set of all FK constraints that have so far been enforced while
      * a cascading insert or delete is in progress.
      */
-    HashSet<Constraint>   constraintPath;
     StatementResultUpdate rowUpdateStatement = new StatementResultUpdate();
 
     //
@@ -341,20 +339,6 @@ public class SessionContext {
 
     public void setGroup(List group) {
         currentGroup = group;
-    }
-
-    /**
-     * For cascade operations
-     */
-    public HashSet<Constraint> getConstraintPath() {
-
-        if (constraintPath == null) {
-            constraintPath = new HashSet<>();
-        } else {
-            constraintPath.clear();
-        }
-
-        return constraintPath;
     }
 
     public void addSessionVariable(ColumnSchema variable) {

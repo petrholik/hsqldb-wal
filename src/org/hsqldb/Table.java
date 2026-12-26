@@ -1235,6 +1235,28 @@ public class Table extends TableBase implements SchemaObject {
         }
     }
 
+    /**
+     * Returns the columns with different values. LOB columns can't be keys and
+     * are not compared.
+     */
+    int[] getChangedColumns(
+            Session session,
+            Object[] oldData,
+            Object[] newData) {
+
+        boolean[] columnCheckList = new boolean[columnCount];
+
+        for (int i = 0; i < columnCount; i++) {
+            columnCheckList[i] = !colTypes[i].isLobType()
+                                 && colTypes[i].compare(
+                                     session,
+                                     oldData[i],
+                                     newData[i]) != 0;
+        }
+
+        return ArrayUtil.booleanArrayToIntIndexes(columnCheckList);
+    }
+
     Constraint getNotNullConstraintForColumn(int colIndex) {
 
         for (int i = 0, size = constraintList.length; i < size; i++) {
