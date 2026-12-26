@@ -1951,9 +1951,16 @@ public class FunctionSQL extends Expression {
         switch (part) {
 
             case Types.SQL_INTERVAL_SECOND : {
-                return ((DTIType) nodes[1].dataType).getSecondPart(
+                Number seconds = ((DTIType) nodes[1].dataType).getSecondPart(
                     session,
                     data[1]);
+
+                // without a fraction
+                if (dataType.typeCode == Types.SQL_BIGINT) {
+                    return ValuePool.getLong(seconds.longValue());
+                }
+
+                return seconds;
             }
 
             case Types.DTI_MONTH_NAME :

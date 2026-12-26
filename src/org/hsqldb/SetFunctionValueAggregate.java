@@ -387,7 +387,7 @@ public class SetFunctionValueAggregate implements SetFunction {
                                 Long.valueOf(count));
                         }
 
-                        return Long.valueOf(loLong / count);
+                        return ValuePool.getInt((int) (loLong / count));
 
                     case Types.SQL_BIGINT : {
                         long value = getLongSum().divide(

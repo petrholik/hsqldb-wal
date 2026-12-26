@@ -63,7 +63,7 @@ public class UnionTypeTest extends TestCase {
             "CAST(NULL AS INT)", "NULL", "5000000000", "2.5", "d", "d * 2",
             "id / 2.5", "CAST(d AS DECIMAL(3,1))", "ROUND(d, 1)", "id * d",
             "2.5E0", "e", "e / 3", "CAST(d AS DOUBLE)", "SQRT(id)",
-            "MAX(id)", "MIN(d)", "SUM(id)", "AVG(d)", "COUNT(*)", "COUNT(id)",
+            "MAX(id)", "MIN(d)", "SUM(id)", "AVG(id)", "COUNT(*)", "COUNT(id)",
             "MAX(e)", "SUM(d) / 2", "MAX(id) / 2", "COUNT(*) + 1"
         }, {
             "v", "UPPER(v)", "CAST(v AS VARCHAR(2))", "CAST(v AS CHAR(2))",
