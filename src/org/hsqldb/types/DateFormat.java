@@ -154,6 +154,10 @@ public class DateFormat {
             ParsePosition    ppos = new ParsePosition(0);
             TemporalAccessor ta   = formatter.parse(string, ppos);
 
+            checkDayOfMonth(
+                ta,
+                formatter.parseUnresolved(string, new ParsePosition(0)));
+
             switch (dataType.typeCode) {
 
                 case Types.SQL_TIMESTAMP_WITH_TIME_ZONE :
@@ -192,6 +196,27 @@ public class DateFormat {
             return new TimestampData(seconds, nanos, zone);
         } catch (Exception e) {
             throw Error.error(e, ErrorCode.X_22007, e.toString());
+        }
+    }
+
+    /**
+     * The formatter returns the last day of the month for the 30 February or
+     * the 31 April. Hour 24 of a day is the start of the next day.
+     */
+    private static void checkDayOfMonth(
+            TemporalAccessor ta,
+            TemporalAccessor fields) {
+
+        if (fields == null || !fields.isSupported(ChronoField.DAY_OF_MONTH)) {
+            return;
+        }
+
+        LocalDate date = LocalDate.from(ta);
+        long      day  = fields.getLong(ChronoField.DAY_OF_MONTH);
+
+        if (day != date.getDayOfMonth()
+                && day != date.minusDays(1).getDayOfMonth()) {
+            throw Error.error(ErrorCode.X_22007);
         }
     }
 

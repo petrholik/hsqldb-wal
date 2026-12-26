@@ -193,6 +193,57 @@ public class DateFormatTest extends TestCase {
                     + " TO_CHAR(DATE '1582-10-04' + 1 DAY, 'JAVA:EEEE, d')");
     }
 
+    /** the last day of the month was returned */
+    public void testDayOfMonth() throws Exception {
+
+        for (String date : new String[]{ "2021-02-29", "2021-02-30",
+                                         "2021-02-31", "2020-02-30",
+                                         "2100-02-29", "2021-04-31",
+                                         "2021-06-31", "2021-09-31",
+                                         "2021-11-31", "2021-01-32",
+                                         "2021-01-00", "1500-02-30",
+                                         "1000-04-31" }) {
+            String local = date.substring(8) + "." + date.substring(5, 7) + "."
+                           + date.substring(0, 4);
+
+            assertFails("DATE '" + date + "'");
+            assertFails("TO_DATE('" + date + "', 'YYYY-MM-DD')");
+            assertFails("TO_DATE('" + local + "', 'DD.MM.YYYY')");
+            assertFails("TO_DATE('" + date + "', 'JAVA:uuuu-MM-dd')");
+            assertFails("CAST('" + local + "' AS DATE FORMAT 'DD.MM.YYYY')");
+            assertFails("TO_TIMESTAMP('" + date
+                        + " 10:20:30', 'YYYY-MM-DD HH24:MI:SS')");
+            assertFails("TO_TIMESTAMP('" + date
+                        + " 24:00:00', 'YYYY-MM-DD HH24:MI:SS')");
+            assertFails("TO_TIMESTAMP_TZ('" + date
+                        + " 10:20:30+02:00', 'YYYY-MM-DD HH24:MI:SSTZ')");
+        }
+
+        // the last days of the months
+        for (String date : new String[]{ "2021-01-31", "2021-02-28",
+                                         "2020-02-29", "2000-02-29",
+                                         "2021-04-30", "2021-12-31" }) {
+            String next = value("DATE '" + date + "' + 1 DAY");
+
+            assertValue(date + " 00:00:00",
+                        "TO_DATE('" + date + "', 'YYYY-MM-DD')");
+
+            // the end of the day is the start of the next day
+            assertValue(next + " 00:00:00",
+                        "TO_DATE('" + date
+                        + " 24:00:00', 'YYYY-MM-DD HH24:MI:SS')");
+        }
+
+        // the day of the year or the name of the month
+        assertValue("2021-03-01 00:00:00", "TO_DATE('2021-60', 'YYYY-DDD')");
+        assertValue("2020-12-31 00:00:00", "TO_DATE('2020-366', 'YYYY-DDD')");
+        assertFails("TO_DATE('2021-366', 'YYYY-DDD')");
+        assertValue("2020-02-29 00:00:00",
+                    "TO_DATE('29-FEB-2020', 'DD-MON-YYYY')");
+        assertFails("TO_DATE('29-FEB-2021', 'DD-MON-YYYY')");
+        assertFails("TO_DATE('31 September 2021', 'DD MONTH YYYY')");
+    }
+
     public void testStoredAndCompared() throws Exception {
 
         st.execute("CREATE TABLE t(d DATE, s VARCHAR(20) GENERATED ALWAYS AS"
