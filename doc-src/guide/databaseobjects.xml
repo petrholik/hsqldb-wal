@@ -297,6 +297,13 @@
       string with spaces before comparison. This method of comparison was used
       in versions older than 2.0.</para>
 
+      <para>When two strings with different collations are compared, or
+      combined with UNION, COALESCE, etc., the result does not depend on their
+      order. Any other collation has precedence over SQL_TEXT, which is also
+      the collation of string literals. When neither of the two is SQL_TEXT, a
+      case-insensitive UCC collation has precedence, then a collation with NO
+      PAD, then the one with the name that sorts first.</para>
+
       <para>User defined collations can be created based on existing
       collations to control the space padding. These collations are part of
       the current schema.</para>

@@ -140,19 +140,15 @@ public final class ClobType extends CharacterType {
             return 1;
         }
 
-        if (b instanceof String) {
-            long lobId = ((ClobData) a).getId();
-
-            return session.database.lobManager.compare(
-                collation,
-                lobId,
-                (String) b);
+        if (a instanceof String && b instanceof String) {
+            return Type.getType(Type.SQL_VARCHAR, collation).compare(
+                session,
+                a,
+                b,
+                opType);
         }
 
-        return session.database.lobManager.compare(
-            collation,
-            (ClobData) a,
-            (ClobData) b);
+        return compareClob(session, a, b);
     }
 
     public Object convertToDefaultType(SessionInterface session, Object a) {

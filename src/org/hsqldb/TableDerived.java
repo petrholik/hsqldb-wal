@@ -35,6 +35,7 @@ import org.hsqldb.HsqlNameManager.HsqlName;
 import org.hsqldb.ParserDQL.CompileContext;
 import org.hsqldb.error.Error;
 import org.hsqldb.error.ErrorCode;
+import org.hsqldb.index.Index;
 import org.hsqldb.lib.ArrayUtil;
 import org.hsqldb.lib.OrderedHashMap;
 import org.hsqldb.navigator.RowIterator;
@@ -381,6 +382,28 @@ public class TableDerived extends Table {
         } else if (uniquePredicate || hasFullIndex) {
             fullIndex = createIndexForColumns(session, cols);
         }
+    }
+
+    /**
+     * Keeps the rows of the subquery of IN that are equal for the collations of
+     * its columns, when they are compared with other values in another way.
+     */
+    void setNotUniqueRows(Session session) {
+
+        if (!uniqueRows) {
+            return;
+        }
+
+        uniqueRows      = false;
+        uniquePredicate = true;
+        fullIndex       = null;
+        indexList       = Index.emptyArray;
+
+        for (int i = 0; i < columnCount; i++) {
+            getColumn(i).setPrimaryKey(false);
+        }
+
+        setTableIndexesForSubquery(session);
     }
 
     void setCorrelated() {

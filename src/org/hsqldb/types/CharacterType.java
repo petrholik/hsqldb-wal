@@ -42,6 +42,7 @@ import org.hsqldb.error.ErrorCode;
 import org.hsqldb.lib.ArrayUtil;
 import org.hsqldb.lib.StringConverter;
 import org.hsqldb.lib.StringUtil;
+import org.hsqldb.persist.LobManager;
 
 /**
  * Type subclass for CHARACTER, VARCHAR, etc.<p>
@@ -234,6 +235,28 @@ public class CharacterType extends Type {
 
     public Type getAggregateType(Type other) {
 
+        Type type = getAggregateTypeOnly(other);
+
+        // the result does not depend on the order of the types
+        if (other != null
+                && other.isCharacterType()
+                && collation != other.getCollation()) {
+            Collation combined = collation.getComparisonCollation(
+                other.getCollation());
+
+            if (combined != type.getCollation()) {
+                return getCharacterType(
+                    type.typeCode,
+                    type.precision,
+                    combined);
+            }
+        }
+
+        return type;
+    }
+
+    private Type getAggregateTypeOnly(Type other) {
+
         if (other == null) {
             return this;
         }
@@ -356,7 +379,10 @@ public class CharacterType extends Type {
             }
         }
 
-        return getCharacterType(newType.typeCode, newPrecision, collation);
+        return getCharacterType(
+            newType.typeCode,
+            newPrecision,
+            collation.getComparisonCollation(other.getCollation()));
     }
 
     public int compare(Session session, Object a, Object b) {
@@ -377,13 +403,8 @@ public class CharacterType extends Type {
             return 1;
         }
 
-        if (b instanceof ClobData) {
-            long lobId = ((ClobData) b).getId();
-
-            return -session.database.lobManager.compare(
-                collation,
-                lobId,
-                (String) a);
+        if (a instanceof ClobData || b instanceof ClobData) {
+            return compareClob(session, a, b);
         }
 
         String as = (String) a;
@@ -413,6 +434,30 @@ public class CharacterType extends Type {
         }
 
         return collation.compare(as, bs);
+    }
+
+    /**
+     * Compares two values, at least one of them is a CLOB.
+     */
+    int compareClob(Session session, Object a, Object b) {
+
+        LobManager lobManager = session.database.lobManager;
+
+        if (a instanceof String) {
+            return -lobManager.compare(
+                collation,
+                ((ClobData) b).getId(),
+                (String) a);
+        }
+
+        if (b instanceof String) {
+            return lobManager.compare(
+                collation,
+                ((ClobData) a).getId(),
+                (String) b);
+        }
+
+        return lobManager.compare(collation, (ClobData) a, (ClobData) b);
     }
 
     public static String padString(String s, int length) {

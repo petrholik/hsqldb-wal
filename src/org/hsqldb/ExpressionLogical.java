@@ -40,6 +40,7 @@ import org.hsqldb.lib.OrderedIntHashSet;
 import org.hsqldb.navigator.RowIterator;
 import org.hsqldb.persist.PersistentStore;
 import org.hsqldb.types.ArrayType;
+import org.hsqldb.types.Collation;
 import org.hsqldb.types.DTIType;
 import org.hsqldb.types.DateTimeType;
 import org.hsqldb.types.NumberType;
@@ -1387,6 +1388,13 @@ public class ExpressionLogical extends Expression {
 
             nodes[LEFT].nodeDataTypes[i]  = type;
             nodes[LEFT].nodes[i].dataType = type;
+
+            if (nodes[RIGHT].table != null
+                    && hasOtherComparison(
+                        nodes[RIGHT].nodeDataTypes[i],
+                        type)) {
+                nodes[RIGHT].table.setNotUniqueRows(session);
+            }
         }
     }
 
@@ -1627,10 +1635,11 @@ public class ExpressionLogical extends Expression {
 
     /**
      * Returns the type that compares two values. When one of the binary strings
-     * is BINARY, the shorter one is extended with zeros.
+     * is BINARY, the shorter one is extended with zeros. Strings with different
+     * collations are compared in the same way in any order.
      */
     private static Type getComparisonType(Type left, Type right) {
-        return isPaddedComparison(left, right)
+        return hasOtherComparison(left, right)
                ? right
                : left;
     }
@@ -1649,15 +1658,52 @@ public class ExpressionLogical extends Expression {
     }
 
     /**
-     * Returns true if the values of the first type are padded only because they
-     * are compared with a value of type BINARY. An index on the first type does
-     * not find all values that are equal in this case.
+     * Returns true if the values of the first type are compared in another way
+     * with a value of the other type than with each other. They are extended
+     * with zeros when the other one is BINARY, or the other type has a
+     * collation with precedence. An index on the first type does not find all
+     * values that are equal in this case.
      */
-    private static boolean isPaddedComparison(Type type, Type other) {
-        return other != null
-               && other.typeCode == Types.SQL_BINARY
-               && (type.typeCode == Types.SQL_VARBINARY
-                   || type.typeCode == Types.SQL_BLOB);
+    private static boolean hasOtherComparison(Type type, Type other) {
+
+        if (type == other || type == null || other == null) {
+            return false;
+        }
+
+        switch (type.typeCode) {
+
+            case Types.SQL_CHAR :
+            case Types.SQL_VARCHAR :
+            case Types.SQL_CLOB :
+                if (!other.isCharacterType()) {
+                    return false;
+                }
+
+                Collation collation = type.getCollation();
+
+                return collation != other.getCollation()
+                       && !getComparisonCollation(
+                           type,
+                           other).isSameComparison(
+                               collation);
+
+            case Types.SQL_VARBINARY :
+            case Types.SQL_BLOB :
+                return other.typeCode == Types.SQL_BINARY;
+
+            case Types.SQL_ARRAY :
+                return other.isArrayType()
+                       && hasOtherComparison(
+                           type.collectionBaseType(),
+                           other.collectionBaseType());
+
+            default :
+                return false;
+        }
+    }
+
+    private static Collation getComparisonCollation(Type a, Type b) {
+        return a.getCollation().getComparisonCollation(b.getCollation());
     }
 
     /**
@@ -1669,7 +1715,7 @@ public class ExpressionLogical extends Expression {
         Type left  = nodes[LEFT].nodeDataTypes[index];
         Type right = nodes[RIGHT].nodeDataTypes[index];
 
-        return !isPaddedComparison(left, right)
+        return !hasOtherComparison(left, right)
                && !hasEqualValues(right, left);
     }
 
@@ -1683,6 +1729,15 @@ public class ExpressionLogical extends Expression {
             return true;
         }
 
+        if (type.isCharacterType()
+                && a.isCharacterType()
+                && b.isCharacterType()) {
+            Collation collation = getComparisonCollation(a, type);
+
+            return collation.isSameComparison(getComparisonCollation(b, type))
+                   && collation.isSameComparison(getComparisonCollation(a, b));
+        }
+
         return a.typeCode == type.typeCode
                || b.typeCode == type.typeCode
                || !hasEqualValues(a, type) && !hasEqualValues(b, type);
@@ -1694,7 +1749,7 @@ public class ExpressionLogical extends Expression {
      */
     private static boolean hasEqualValues(Type type, Type other) {
 
-        if (isPaddedComparison(type, other)) {
+        if (hasOtherComparison(type, other)) {
             return true;
         }
 
@@ -2103,7 +2158,7 @@ public class ExpressionLogical extends Expression {
 
         for (int i = 0; i < td.columnCount; i++) {
             hasNulls |= store.hasNull(i);
-            isIndexed &= !isPaddedComparison(
+            isIndexed &= !hasOtherComparison(
                 nodes[RIGHT].nodeDataTypes[i],
                 nodes[LEFT].nodeDataTypes[i]);
         }
@@ -2410,7 +2465,7 @@ public class ExpressionLogical extends Expression {
                 if (nodes[LEFT].opType == OpTypes.COLUMN
                         && nodes[LEFT].isIndexable(rangeVar)) {
                     if (nodes[RIGHT].hasReference(rangeVar)
-                            || isPaddedComparison(
+                            || hasOtherComparison(
                                 nodes[LEFT].dataType,
                                 nodes[RIGHT].dataType)) {
                         return null;
@@ -2425,7 +2480,7 @@ public class ExpressionLogical extends Expression {
 
                 if (nodes[RIGHT].opType == OpTypes.COLUMN
                         && nodes[RIGHT].isIndexable(rangeVar)) {
-                    if (isPaddedComparison(
+                    if (hasOtherComparison(
                             nodes[RIGHT].dataType,
                             nodes[LEFT].dataType)) {
                         return null;

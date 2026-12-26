@@ -496,6 +496,57 @@ public class Collation implements SchemaObject {
                   : 1);
     }
 
+    /**
+     * Returns the collation that compares a string of this collation with a
+     * string of the other one. The result does not depend on the order of the
+     * two: any other collation has precedence over SQL_TEXT, and one that
+     * ignores the case has precedence over one that does not.
+     */
+    public Collation getComparisonCollation(Collation other) {
+
+        if (this == other || other.isDefaultCollation()) {
+            return this;
+        }
+
+        if (isDefaultCollation()) {
+            return other;
+        }
+
+        if (isCaseSensitive() != other.isCaseSensitive()) {
+            return isCaseSensitive()
+                   ? other
+                   : this;
+        }
+
+        if (padSpace != other.padSpace) {
+            return padSpace
+                   ? other
+                   : this;
+        }
+
+        return name.name.compareTo(other.name.name) <= 0
+               ? this
+               : other;
+    }
+
+    /**
+     * Returns true if all strings are compared in the same way.
+     */
+    public boolean isSameComparison(Collation other) {
+
+        if (this == other) {
+            return true;
+        }
+
+        return isUnicodeSimple == other.isUnicodeSimple
+               && isUpperCaseCompare == other.isUpperCaseCompare
+               && padSpace == other.padSpace
+               && (collator == null
+                   ? other.collator == null
+                   : collator.equals(other.collator)
+                     && locale.equals(other.locale));
+    }
+
     public String toUpperCase(String s) {
         return s.toUpperCase(locale);
     }

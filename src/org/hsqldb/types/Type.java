@@ -1151,7 +1151,10 @@ public abstract class Type implements SchemaObject, Cloneable {
         }
 
         if (type.isCharacterType()) {
-            type = new CharacterType(collation, type.typeCode, type.precision);
+            type = CharacterType.getCharacterType(
+                type.typeCode,
+                type.precision,
+                collation);
         }
 
         return type;
