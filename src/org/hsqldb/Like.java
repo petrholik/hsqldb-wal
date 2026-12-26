@@ -72,14 +72,12 @@ package org.hsqldb;
 
 import org.hsqldb.error.Error;
 import org.hsqldb.error.ErrorCode;
-import org.hsqldb.lib.HsqlByteArrayOutputStream;
 import org.hsqldb.lib.StringUtil;
 import org.hsqldb.types.BinaryData;
 import org.hsqldb.types.BlobData;
-import org.hsqldb.types.CharacterType;
 import org.hsqldb.types.ClobData;
+import org.hsqldb.types.Collation;
 import org.hsqldb.types.LobData;
-import org.hsqldb.types.Type;
 
 /**
  * Reusable object for processing LIKE queries.
@@ -98,64 +96,42 @@ import org.hsqldb.types.Type;
 // fredt@users 1.9.0 - CompareAt() changes for performance suggested by Gary Frost
 class Like implements Cloneable {
 
-    private static final BinaryData maxByteValue = new BinaryData(
-        new byte[]{ -128 },
-        false);
     private char[]   cLike;
     private int[]    wildCardType;
     private int      iLen;
-    private boolean  isIgnoreCase;
     private int      iFirstWildCard;
     private boolean  isNull;
     int              escapeChar;
-    String           prefix          = "";
     static final int NORMAL_CHAR     = 0;
     static final int UNDERSCORE_CHAR = 1;
     static final int PERCENT_CHAR    = 2;
     boolean          isVariable      = true;
     boolean          isBinary        = false;
-    Type             dataType;
+
+    // for character strings
+    Collation collation;
+
+    // the values are padded with spaces to the length of CHAR(n)
+    boolean isPadded;
 
     Like() {}
 
-    void setIgnoreCase(boolean flag) {
-        isIgnoreCase = flag;
-    }
+    /**
+     * Returns the characters of a pattern without wild cards
+     */
+    Object getPattern() {
 
-    private Object getStartsWith() {
-
-        if (iLen == 0) {
-            return isBinary
-                   ? BinaryData.zeroLengthBinary
-                   : "";
+        if (!isBinary) {
+            return String.valueOf(cLike, 0, iLen);
         }
 
-        StringBuilder             sb = null;
-        HsqlByteArrayOutputStream os = null;
+        byte[] bytes = new byte[iLen];
 
-        if (isBinary) {
-            os = new HsqlByteArrayOutputStream();
-        } else {
-            sb = new StringBuilder();
+        for (int i = 0; i < iLen; i++) {
+            bytes[i] = (byte) cLike[i];
         }
 
-        int i = 0;
-
-        for (; i < iLen && wildCardType[i] == 0; i++) {
-            if (isBinary) {
-                os.writeByte(cLike[i]);
-            } else {
-                sb.append(cLike[i]);
-            }
-        }
-
-        if (i == 0) {
-            return null;
-        }
-
-        return isBinary
-               ? new BinaryData(os.toByteArray(), false)
-               : sb.toString();
+        return new BinaryData(bytes, false);
     }
 
     Boolean compare(Session session, Object o) {
@@ -168,33 +144,14 @@ class Like implements Cloneable {
             return null;
         }
 
-        if (isIgnoreCase) {
-            o = ((CharacterType) dataType).upper(session, o);
-        }
-
-        Source  source   = new Source(session, o);
-        long    length   = source.length;
-        boolean isString = o instanceof String;
-
-        if (isString && prefix.length() > 0) {
-            if (length < prefix.length()) {
-                return false;
-            }
-
-            o = ((String) o).substring(0, prefix.length());
-
-            int compare = dataType.compare(session, prefix, o);
-
-            return compare == 0;
-        }
-
-        return matches(source);
+        return matches(new Source(session, o, collation));
     }
 
     /**
      * The characters of a string or the bytes of a binary string. A LOB is
      * read in blocks. The last two are kept, as the characters after a % are
-     * compared again from the next position.
+     * compared again from the next position. The case of the characters is
+     * folded if there is a collation that ignores it.
      */
     private static final class Source {
 
@@ -203,6 +160,7 @@ class Like implements Cloneable {
         //
         private final SessionInterface session;
         private final Object           data;
+        private final Collation        collation;
         private final long             length;
         private String                 chars;
         private String                 otherChars;
@@ -213,10 +171,11 @@ class Like implements Cloneable {
         private long                   end;
         private long                   otherEnd;
 
-        Source(SessionInterface session, Object data) {
+        Source(SessionInterface session, Object data, Collation collation) {
 
-            this.session = session;
-            this.data    = data;
+            this.session   = session;
+            this.data      = data;
+            this.collation = collation;
 
             if (data instanceof LobData) {
                 length = ((LobData) data).length(session);
@@ -226,7 +185,7 @@ class Like implements Cloneable {
                     end   = length;
                 }
             } else {
-                chars  = (String) data;
+                chars  = foldCase((String) data);
                 length = chars.length();
                 end    = length;
             }
@@ -247,6 +206,12 @@ class Like implements Cloneable {
             return bytes == null
                    ? chars.charAt(index)
                    : (char) bytes[index];
+        }
+
+        private String foldCase(String s) {
+            return collation == null
+                   ? s
+                   : collation.foldCase(s);
         }
 
         private void swapBlocks() {
@@ -271,7 +236,8 @@ class Like implements Cloneable {
             int size = (int) Math.min(blockSize, length - position);
 
             if (data instanceof ClobData) {
-                chars = ((ClobData) data).getSubString(session, position, size);
+                chars = foldCase(
+                    ((ClobData) data).getSubString(session, position, size));
             } else {
                 bytes = ((BlobData) data).getBytes(session, position, size);
             }
@@ -289,10 +255,22 @@ class Like implements Cloneable {
     private boolean matches(Source source) {
 
         long length          = source.length;
+        int  iLen            = this.iLen;
         int  i               = 0;
         long j               = 0;
         int  percentIndex    = -1;
         long percentPosition = 0;
+
+        // CHAR(n) and a pattern without wild cards are compared as with =
+        if (isPadded && iFirstWildCard == -1) {
+            while (length > 0 && source.getChar(length - 1) == ' ') {
+                length--;
+            }
+
+            while (iLen > 0 && cLike[iLen - 1] == ' ') {
+                iLen--;
+            }
+        }
 
         while (j < length) {
             if (i < iLen && wildCardType[i] == PERCENT_CHAR) {
@@ -306,7 +284,7 @@ class Like implements Cloneable {
                 i++;
             } else if (i < iLen
                        && (wildCardType[i] == UNDERSCORE_CHAR
-                           || cLike[i] == source.getChar(j))) {
+                           || isEqual(cLike[i], source.getChar(j)))) {
                 i++;
                 j++;
             } else if (percentIndex >= 0) {
@@ -327,6 +305,11 @@ class Like implements Cloneable {
         return i == iLen;
     }
 
+    private boolean isEqual(char a, char b) {
+        return a == b
+               || (collation != null && collation.isEqualCharacter(a, b));
+    }
+
     void setPattern(
             Session session,
             Object pattern,
@@ -343,7 +326,7 @@ class Like implements Cloneable {
 
                 return;
             } else {
-                Source source = new Source(session, escape);
+                Source source = new Source(session, escape, null);
 
                 if (source.length != 1) {
                     if (isBinary) {
@@ -361,14 +344,12 @@ class Like implements Cloneable {
             return;
         }
 
-        if (isIgnoreCase) {
-            pattern = ((CharacterType) dataType).upper(null, pattern);
-        }
-
         iLen           = 0;
         iFirstWildCard = -1;
 
-        Source source = new Source(session, pattern);
+        // the case of the escape character and of the character after it is kept
+        Source source = new Source(session, pattern, null);
+        Source folded = new Source(session, pattern, collation);
         int    l      = (int) source.length;
 
         cLike        = new char[l];
@@ -413,7 +394,7 @@ class Like implements Cloneable {
                 }
             }
 
-            cLike[iLen++] = c;
+            cLike[iLen++] = folded.getChar(i);
         }
 
         if (bEscaping) {
@@ -428,48 +409,6 @@ class Like implements Cloneable {
             }
         }
 
-        if (isBinary) {
-            return;
-        }
-
-        prefix = "";
-
-        int     prefixLength = 0;
-        boolean found        = false;
-
-        outerloop:
-        for (int i = 0; i < iLen; i++) {
-            switch (wildCardType[i]) {
-
-                case NORMAL_CHAR : {
-                    if (found) {
-                        found = false;
-                        break outerloop;
-                    }
-
-                    break;
-                }
-
-                case UNDERSCORE_CHAR : {
-                    found = false;
-                    break outerloop;
-                }
-
-                case PERCENT_CHAR : {
-                    if (found) {
-                        found = false;
-                        break outerloop;
-                    }
-
-                    prefixLength = i;
-                    found        = true;
-                }
-            }
-        }
-
-        if (found) {
-            prefix = String.valueOf(cLike, 0, prefixLength);
-        }
     }
 
     boolean isEquivalentToUnknownPredicate() {
@@ -495,14 +434,6 @@ class Like implements Cloneable {
         return true;
     }
 
-    int getFirstWildCardIndex() {
-        return iFirstWildCard;
-    }
-
-    Object getRangeLow() {
-        return getStartsWith();
-    }
-
     public String describe(Session session) {
 
         StringBuilder sb = new StringBuilder();
@@ -516,7 +447,7 @@ class Like implements Cloneable {
           .append(isNull)
           .append('\n')
           .append("isIgnoreCase=")
-          .append(isIgnoreCase)
+          .append(collation != null && !collation.isCaseSensitive())
           .append('\n')
           .append("iLen=")
           .append(iLen)

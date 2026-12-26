@@ -505,6 +505,73 @@ public class Collation implements SchemaObject {
     }
 
     /**
+     * Compares single characters, as in LIKE. Strings with a different case
+     * are converted with foldCase before.
+     */
+    public boolean isEqualCharacter(char a, char b) {
+        return a == b
+               || (!isEqualStringOnly()
+                   && collator.compare(String.valueOf(a), String.valueOf(b))
+                      == 0);
+    }
+
+    /**
+     * Returns true if only the same characters are equal. A language collation
+     * with the strength 0 or 1 ignores some differences.
+     */
+    public boolean isEqualStringOnly() {
+        return collator == null || collator.getStrength() >= Collator.TERTIARY;
+    }
+
+    /**
+     * Returns true if the strings are ordered by one character after another,
+     * so that all strings with the same start follow each other. The language
+     * collations have other rules, for example ch is a letter after h in Czech.
+     */
+    public boolean isOrderedByCharacter() {
+        return collator == null;
+    }
+
+    /**
+     * Returns a string with the same number of characters. If the collation
+     * ignores the case, the strings that are equal for this collation are
+     * converted to the same string.
+     */
+    public String foldCase(String s) {
+
+        if (isCaseSensitive()) {
+            return s;
+        }
+
+        if (collator != null) {
+            String upper = toUpperCase(s);
+
+            if (upper.length() == s.length()) {
+                return upper;
+            }
+        }
+
+        char[] chars = s.toCharArray();
+
+        for (int i = 0; i < chars.length; i++) {
+            if (collator == null) {
+
+                // same as String.compareToIgnoreCase
+                chars[i] = Character.toLowerCase(
+                    Character.toUpperCase(chars[i]));
+            } else {
+                String upper = toUpperCase(String.valueOf(chars[i]));
+
+                if (upper.length() == 1) {
+                    chars[i] = upper.charAt(0);
+                }
+            }
+        }
+
+        return String.valueOf(chars);
+    }
+
+    /**
      * the SQL_TEXT collation
      */
     public boolean isDefaultCollation() {

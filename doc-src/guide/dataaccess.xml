@@ -1847,6 +1847,17 @@
       in the pattern not immediately before an underscore or a percent
       character, an exception is raised.</simpara>
 
+      <simpara>The strings are compared character by character with the
+      collation of the &lt;row value predicand&gt;, or with the collation of
+      the pattern if only this one is case-insensitive. The <literal>=</literal>
+      operator ignores the spaces at the end of a string, LIKE does not: a
+      <literal>VARCHAR</literal> column with the value <literal>'a '</literal>
+      is not LIKE <literal>'a'</literal>. A value of the type
+      <literal>CHAR(n)</literal> has spaces up to its length. These are
+      ignored if the pattern has no underscore and no percent character. Other
+      patterns must match them as well, for example with a percent character at
+      the end.</simpara>
+
       <indexterm significance="preferred" type="sql">
         <primary>IS NULL predicate</primary>
       </indexterm>

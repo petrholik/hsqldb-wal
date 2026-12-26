@@ -35,6 +35,7 @@ import org.hsqldb.error.Error;
 import org.hsqldb.error.ErrorCode;
 import org.hsqldb.lib.List;
 import org.hsqldb.types.BinaryData;
+import org.hsqldb.types.Collation;
 import org.hsqldb.types.Type;
 import org.hsqldb.types.Types;
 
@@ -186,14 +187,19 @@ public final class ExpressionLike extends ExpressionLogical {
         }
 
         if (group == Types.SQL_VARCHAR) {
-            boolean ignoreCase =
-                !nodes[LEFT].dataType.getCollation().isCaseSensitive()
-                || !nodes[RIGHT].dataType.getCollation().isCaseSensitive();
+            Collation collation = nodes[LEFT].dataType.getCollation();
 
-            likeObject.setIgnoreCase(ignoreCase);
+            if (collation.isCaseSensitive()
+                    && !nodes[RIGHT].dataType.getCollation()
+                                             .isCaseSensitive()) {
+                collation = nodes[RIGHT].dataType.getCollation();
+            }
+
+            likeObject.collation = collation;
+            likeObject.isPadded =
+                nodes[LEFT].dataType.typeCode == Types.SQL_CHAR
+                && nodes[LEFT].dataType.getCollation().isPadSpace();
         }
-
-        likeObject.dataType = nodes[LEFT].dataType;
 
         boolean isEscapeFixedConstant = true;
 
@@ -286,53 +292,74 @@ public final class ExpressionLike extends ExpressionLogical {
             return;
         }
 
-        if (likeObject.isEquivalentToEqualsPredicate()) {
-            opType     = OpTypes.EQUAL;
-            nodes[RIGHT] = new ExpressionValue(
-                likeObject.getRangeLow(),
-                likeObject.isBinary
-                ? Type.SQL_VARBINARY
-                : Type.SQL_VARCHAR);
-            likeObject = null;
-
-            setEqualityMode();
-
-            return;
-        }
-
         // IS NOT NULL is not the same, it is FALSE and not UNKNOWN for a NULL
         if (likeObject.isEquivalentToNotNullPredicate()) {
             return;
         }
 
         // a LOB has no index and its prefix would be stored as a new LOB
-        if (nodes[LEFT].opType == OpTypes.COLUMN
-                && !nodes[LEFT].dataType.isLobType()) {
-            ExpressionLike newLike = new ExpressionLike(this);
-            Expression prefix = new ExpressionOp(
-                OpTypes.LIKE_ARG,
-                nodes[RIGHT],
-                nodes[ESCAPE]);
+        if (nodes[LEFT].opType != OpTypes.COLUMN
+                || nodes[LEFT].dataType.isLobType()) {
+            return;
+        }
 
-            prefix.resolveTypes(session, null);
+        // the index has the order of the collation of the column
+        if (!likeObject.isBinary
+                && likeObject.collation
+                   != nodes[LEFT].dataType.getCollation()) {
+            return;
+        }
 
-            Expression cast = new ExpressionOp(
-                OpTypes.PREFIX,
-                nodes[LEFT],
-                prefix);
-            Expression equ = new ExpressionLogical(OpTypes.EQUAL, cast, prefix);
+        // Adds a condition for an index. It is also true for other rows, for
+        // example strings with more spaces are equal, but not for LIKE.
+        if (likeObject.isEquivalentToEqualsPredicate()) {
+            if (likeObject.isBinary
+                    || likeObject.collation.isEqualStringOnly()) {
+                Expression value = new ExpressionValue(
+                    likeObject.getPattern(),
+                    likeObject.isBinary
+                    ? Type.SQL_VARBINARY
+                    : Type.SQL_VARCHAR);
 
-            equ = new ExpressionLogical(
+                addCondition(new ExpressionLogical(nodes[LEFT], value));
+            }
+
+            return;
+        }
+
+        Expression prefix = new ExpressionOp(
+            OpTypes.LIKE_ARG,
+            nodes[RIGHT],
+            nodes[ESCAPE]);
+
+        prefix.resolveTypes(session, null);
+
+        Expression cast = new ExpressionOp(
+            OpTypes.PREFIX,
+            nodes[LEFT],
+            prefix);
+        Expression equ = new ExpressionLogical(OpTypes.EQUAL, cast, prefix);
+
+        addCondition(
+            new ExpressionLogical(
                 OpTypes.GREATER_EQUAL_PRE,
                 nodes[LEFT],
                 prefix,
-                equ);
-            nodes        = new Expression[BINARY];
-            likeObject   = null;
-            nodes[LEFT]  = equ;
-            nodes[RIGHT] = newLike;
-            opType       = OpTypes.AND;
-        }
+                equ));
+    }
+
+    /**
+     * Changes this to: condition AND LIKE
+     */
+    private void addCondition(Expression condition) {
+
+        ExpressionLike like = new ExpressionLike(this);
+
+        opType       = OpTypes.AND;
+        nodes        = new Expression[BINARY];
+        nodes[LEFT]  = condition;
+        nodes[RIGHT] = like;
+        likeObject   = null;
     }
 
     public String getSQL() {

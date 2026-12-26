@@ -425,7 +425,7 @@ public class LikeTest extends TestCase {
             { "X'FF25'", "2 6", "2 6" }, { "X'8025'", "3 4", "3 4" },
             { "X'255F'", "1 2 3 4 5 6", "1 2 3 4 5 6" },
             { "X'25FF'", "5", "5" }, { "X'5F'", "1 3", "" },
-            { "X'5F5F'", "2 4 5 6", "1 2 3 4 5 6" }, { "X'80'", "3", null },
+            { "X'5F5F'", "2 4 5 6", "1 2 3 4 5 6" }, { "X'80'", "3", "" },
             { "X'8000'", "4", "3 4" }, { "X'2580'", "2 3", "2" },
             { "X'FF25' ESCAPE X'FF'", "", "" },
             { "X'FFFF25' ESCAPE X'80'", "", "" },
@@ -440,12 +440,9 @@ public class LikeTest extends TestCase {
             assertEquals("b " + item[0], item[1],
                          list("SELECT id FROM t WHERE b LIKE " + item[0]
                               + " ORDER BY id"));
-
-            if (item[2] != null) {
-                assertEquals("f " + item[0], item[2],
-                             list("SELECT id FROM t WHERE f LIKE " + item[0]
-                                  + " ORDER BY id"));
-            }
+            assertEquals("f " + item[0], item[2],
+                         list("SELECT id FROM t WHERE f LIKE " + item[0]
+                              + " ORDER BY id"));
         }
 
         assertEquals("2 6", list("SELECT id FROM t WHERE b LIKE "
@@ -467,6 +464,166 @@ public class LikeTest extends TestCase {
                 }
             }
         }
+    }
+
+    /** the same result for a constant, a parameter, a column and a LOB */
+    public void testCollations() throws Exception {
+
+        // the collation of the value and of the pattern
+        String[][] cases = {
+
+            // value, pattern, escape, column types, result
+            { "a ", "a", "SQL_TEXT", "SQL_TEXT", "false" },
+            { "a", "a ", "SQL_TEXT", "SQL_TEXT", "false" },
+            { "a ", "a_", "SQL_TEXT", "SQL_TEXT", "true" },
+            { "", " ", "SQL_TEXT", "SQL_TEXT", "false" },
+            { " ", "", "SQL_TEXT", "SQL_TEXT", "false" },
+            { "a", "A", "SQL_TEXT", "SQL_TEXT", "false" },
+            { "a", "A", "SQL_TEXT_UCC", "SQL_TEXT", "true" },
+            { "a", "A", "SQL_TEXT", "SQL_TEXT_UCC", "true" },
+            { "ab", "A%", "SQL_TEXT_UCC", "SQL_TEXT", "true" },
+            { "ab", "A%", "SQL_TEXT", "SQL_TEXT_UCC", "true" },
+            { "ab", "_B", "SQL_TEXT", "SQL_TEXT_UCC", "true" },
+            { "a ", "A", "SQL_TEXT_UCC", "SQL_TEXT", "false" },
+
+            // one character is one character
+            { "\u00DF", "_", "SQL_TEXT_UCC", "SQL_TEXT", "true" },
+            { "\u00DF", "__", "SQL_TEXT_UCC", "SQL_TEXT", "false" },
+            { "\u00DF", "ss", "SQL_TEXT_UCC", "SQL_TEXT", "false" },
+            { "x\u00DFy", "X_Y", "SQL_TEXT_UCC", "SQL_TEXT", "true" },
+            { "x\u00DFy", "X_Y", "German UCC", "SQL_TEXT", "true" },
+            { "x\u00DFy", "X\u00DFY", "German UCC", "SQL_TEXT", "true" },
+            { "x\u00DFy", "X\u00DF%", "German UCC", "SQL_TEXT", "true" },
+            { "\u017Eena", "\u017DENA", "Czech UCC", "SQL_TEXT", "true" },
+            { "\u017Eena", "ZENA", "Czech UCC", "SQL_TEXT", "false" },
+            { "\u017Eena", "\u017DENA", "Czech", "SQL_TEXT", "false" },
+            { "chata", "c%", "Czech", "SQL_TEXT", "true" },
+            { "chata", "ch%", "Czech", "SQL_TEXT", "true" },
+            { "i", "I", "Turkish UCC", "SQL_TEXT", "false" },
+            { "i", "\u0130", "Turkish UCC", "SQL_TEXT", "true" },
+            { "\u0131", "I", "Turkish UCC", "SQL_TEXT", "true" },
+
+            // the strengths of a language collation ignore some differences
+            { "a", "\u00E1", "Czech 0", "SQL_TEXT", "true" },
+            { "A", "\u00E1", "Czech 0", "SQL_TEXT", "true" },
+            { "A", "a", "Czech 1", "SQL_TEXT", "true" },
+            { "a", "\u00E1", "Czech 1", "SQL_TEXT", "false" },
+            { "a", "A", "Czech 2", "SQL_TEXT", "false" },
+            { "Karel \u010Capek", "karel cap%", "English 0", "SQL_TEXT",
+              "true" },
+            { "Karel \u010Capek", "%cap_k", "English 0", "SQL_TEXT",
+              "true" },
+            { "Karel \u010Capek", "%cap_k", "English 1", "SQL_TEXT",
+              "false" },
+        };
+
+        for (int i = 0; i < cases.length; i++) {
+            String[] item  = cases[i];
+            String   table = "t" + i;
+
+            for (String type : new String[] { "VARCHAR(20)", "CLOB" }) {
+                st.execute("DROP TABLE " + table + " IF EXISTS");
+                st.execute("CREATE TABLE " + table + " (s " + type
+                           + " COLLATE \"" + item[2] + "\", p " + type
+                           + " COLLATE \"" + item[3] + "\")");
+                st.execute("INSERT INTO " + table + " VALUES ('" + item[0]
+                           + "', '" + item[1] + "')");
+
+                if (type != "CLOB") {
+                    st.execute("CREATE INDEX i" + i + " ON " + table
+                               + "(s)");
+                }
+
+                String message = type + " " + String.join(", ", item);
+                String count   = item[4].equals("true") ? "1" : "0";
+                String select  = "SELECT COUNT(*) FROM " + table + " WHERE ";
+
+                assertEquals(message, count, list(select + "s LIKE p"));
+                assertEquals(message, count,
+                             list(select + "NOT (s NOT LIKE p)"));
+                assertEquals(message, count,
+                             list(select + "CASE WHEN s LIKE p "
+                                  + "THEN 1 ELSE 0 END = 1"));
+
+                // the pattern has the collation of the database
+                if (!item[3].equals("SQL_TEXT")) {
+                    continue;
+                }
+
+                String constant = "s LIKE '" + item[1] + "'";
+
+                assertEquals(message, count, list(select + constant));
+                assertEquals(message, count,
+                             list(select + "NOT (NOT (" + constant + "))"));
+                assertEquals(message, count,
+                             list(select + "s LIKE '" + item[1]
+                                  + "' ESCAPE '!'"));
+
+                PreparedStatement ps =
+                    connection.prepareStatement(select + "s LIKE ?");
+
+                ps.setString(1, item[1]);
+                assertEquals(message, count, list(ps));
+            }
+        }
+    }
+
+    /** an index is used, but the result does not change */
+    public void testPlan() throws Exception {
+
+        st.execute("CREATE TABLE t (id INT PRIMARY KEY, s VARCHAR(5))");
+        st.execute("CREATE INDEX i ON t(s)");
+        assertPlan("s LIKE 'a'", true);
+        assertPlan("s LIKE 'a%'", true);
+        assertPlan("s LIKE ?", true);
+        assertPlan("s LIKE 'a!%' ESCAPE '!'", true);
+        assertPlan("s || '' LIKE 'a'", false);
+    }
+
+    private void assertPlan(String condition,
+                            boolean index) throws SQLException {
+
+        String plan = list("EXPLAIN PLAN FOR SELECT id FROM t WHERE "
+                           + condition);
+
+        assertEquals(condition + plan, index, plan.contains("[index=I "));
+    }
+
+    /** a condition with OR, and on two columns */
+    public void testCombinedConditions() throws Exception {
+
+        st.execute("CREATE TABLE t (id INT PRIMARY KEY, a VARCHAR(5), "
+                   + "b VARCHAR(5), UNIQUE(a, b))");
+        st.execute("INSERT INTO t VALUES (1, 'a', 'x'), (2, 'a ', 'y'), "
+                   + "(3, 'ab', 'x'), (4, 'b', 'xy'), (5, 'b', 'x '), "
+                   + "(6, 'b', 'xa')");
+
+        String select = "SELECT id FROM t WHERE ";
+
+        assertEquals("1 4 5 6",
+                     list(select + "a LIKE 'a' OR a LIKE 'b' ORDER BY id"));
+        assertEquals("1 2 3",
+                     list(select + "a LIKE 'a' OR a LIKE 'a_' ORDER BY id"));
+        assertEquals("", list(select + "a LIKE 'a' AND a LIKE 'a_'"));
+        assertEquals("1", list(select + "a LIKE 'a' AND b LIKE 'x'"));
+        assertEquals("", list(select + "a LIKE 'a' AND b LIKE 'y'"));
+        assertEquals("4 5 6",
+                     list(select + "a = 'b' AND b LIKE 'x_' ORDER BY id"));
+        assertEquals("1 2",
+                     list(select + "a = 'a' AND b LIKE '_' ORDER BY id"));
+        assertEquals("1 3", list(select + "b LIKE 'x' ORDER BY id"));
+        assertEquals("1 2",
+                     list("SELECT t.id FROM t JOIN (VALUES ('a')) v (c) "
+                          + "ON t.a = v.c ORDER BY t.id"));
+        assertEquals("1",
+                     list("SELECT t.id FROM t JOIN (VALUES ('a')) v (c) "
+                          + "ON t.a LIKE v.c ORDER BY t.id"));
+        assertEquals("1 0 0 0 0 0",
+                     list("SELECT SUM(CASE WHEN a LIKE 'a' THEN 1 ELSE 0 END)"
+                          + " FROM t GROUP BY id ORDER BY id"));
+        assertEquals("5 1",
+                     list("SELECT COUNT(*) FROM t GROUP BY (a LIKE 'a')"
+                          + " ORDER BY 1 DESC"));
     }
 
     /** the time grew about nine times with each % */
@@ -540,14 +697,121 @@ public class LikeTest extends TestCase {
 
     /** many patterns and values, compared with regular expressions */
     public void testPatterns() throws Exception {
-        checkPatterns("VARCHAR(8)", "ab%_!\\.");
+        checkPatterns("VARCHAR(8)", "ab%_!\\.", '!', false);
     }
 
-    private void checkPatterns(String type,
-                               String characters) throws Exception {
+    /**
+     * The spaces at the end of a value must be matched by the pattern if it
+     * has wild cards.
+     */
+    public void testPatternsWithChar() throws Exception {
+        checkPatterns("CHAR(6)", "ab ", '!', false);
+    }
 
-        Random       random = new Random(1);
-        List<String> values = new ArrayList<String>();
+    public void testPatternsWithCharIgnoreCase() throws Exception {
+        st.execute("SET DATABASE COLLATION SQL_TEXT_UCC");
+        checkPatterns("CHAR(6)", "aA ", '!', true);
+    }
+
+    /** a value of the type CHAR(n) can also be an expression */
+    public void testChar() throws Exception {
+
+        st.execute("CREATE TABLE t (id INT PRIMARY KEY, c CHAR(5), "
+                   + "v VARCHAR(5), p VARCHAR(5), q CHAR(5))");
+        st.execute("INSERT INTO t VALUES (1, 'abc', 'abc', 'abc', 'abc'), "
+                   + "(2, 'abc', 'abc  ', 'abc ', 'ab_'), "
+                   + "(3, '', '', '', ''), (4, NULL, NULL, 'a', 'a'), "
+                   + "(5, 'abcde', 'abcde', 'abcde', 'abcde')");
+
+        String[][] cases = {
+            { "c LIKE 'abc'", "1 2" },
+            { "c LIKE 'abc '", "1 2" },
+            { "c LIKE 'ABC'", "" },
+            { "c LIKE 'ab'", "" },
+            { "c LIKE ' abc'", "" },
+            { "c LIKE ''", "3" },
+            { "c LIKE ' '", "3" },
+            { "c LIKE 'abcde'", "5" },
+            { "c LIKE 'ab_'", "" },
+            { "c LIKE 'ab_  '", "1 2" },
+            { "c LIKE '%c'", "" },
+            { "c LIKE '%c%'", "1 2 5" },
+            { "c LIKE 'abc%'", "1 2 5" },
+            { "c LIKE '_____'", "1 2 3 5" },
+            { "c LIKE 'ab!_' ESCAPE '!'", "" },
+            { "c LIKE 'abc' ESCAPE '!'", "1 2" },
+            { "c LIKE p", "1 2 3 5" },
+            { "c LIKE q", "1 2 3 5" },
+            { "TRIM(c) LIKE p", "1 3 5" },
+            { "CAST(c AS VARCHAR(5)) LIKE 'abc'", "" },
+            { "CAST(v AS CHAR(9)) LIKE 'abc'", "1 2" },
+            { "c || '' LIKE 'abc'", "1 2" },
+            { "c || CAST('' AS VARCHAR(1)) LIKE 'abc'", "" },
+            { "c || CAST(' ' AS CHAR(1)) LIKE 'abc'", "1 2" },
+            { "v LIKE 'abc'", "1" },
+            { "v LIKE p", "1 3 5" },
+            { "v LIKE q", "2 5" },
+        };
+
+        for (int i = 0; i < 2; i++) {
+            for (String[] item : cases) {
+                String select = "SELECT id FROM t WHERE ";
+
+                assertEquals(item[0], item[1],
+                             list(select + item[0] + " ORDER BY id"));
+                assertEquals(item[0], item[1],
+                             list(select + "NOT (NOT (" + item[0]
+                                  + ")) ORDER BY id"));
+
+                String like = " LIKE '";
+                int    start = item[0].indexOf(like);
+
+                if (start < 0) {
+                    continue;
+                }
+
+                int end = item[0].indexOf('\'', start + like.length());
+                PreparedStatement ps = connection.prepareStatement(select
+                    + item[0].substring(0, start) + " LIKE ?"
+                    + item[0].substring(end + 1) + " ORDER BY id");
+
+                ps.setString(1, item[0].substring(start + like.length(), end));
+                assertEquals(item[0], item[1], list(ps));
+            }
+
+            if (i == 0) {
+                st.execute("CREATE INDEX i ON t(c)");
+                st.execute("CREATE INDEX j ON t(v)");
+            }
+        }
+    }
+
+    public void testPatternsWithCharNoPad() throws Exception {
+        st.execute("SET DATABASE COLLATION SQL_TEXT NO PAD");
+        checkPatterns("CHAR(6)", "ab ", '!', false);
+    }
+
+    public void testPatternsNoPad() throws Exception {
+        st.execute("SET DATABASE COLLATION SQL_TEXT NO PAD");
+        checkPatterns("VARCHAR(8)", "ab ", '!', false);
+    }
+
+    /** the escape character has a case */
+    public void testPatternsWithIgnoreCase() throws Exception {
+        checkPatterns("VARCHAR_IGNORECASE(8)", "aAbB\u00DF\u00E9\u00C9", 'b',
+                      true);
+    }
+
+    public void testPatternsWithLetterAsEscape() throws Exception {
+        checkPatterns("VARCHAR(8)", "abB", 'b', false);
+    }
+
+    private void checkPatterns(String type, String characters, char escapeChar,
+                               boolean ignoreCase) throws Exception {
+
+        Random       random   = new Random(1);
+        List<String> values   = new ArrayList<String>();
+        boolean      padSpace = !getName().endsWith("NoPad");
 
         st.execute("CREATE TABLE plain (id INT PRIMARY KEY, s " + type + ")");
         st.execute("CREATE TABLE indexed (id INT PRIMARY KEY, s " + type
@@ -572,34 +836,60 @@ public class LikeTest extends TestCase {
 
         for (int i = 0; i < 400; i++) {
             String pattern = random(random, characters + "%%%_", 6);
-            String escape  = i % 2 == 0 ? null : "!";
+            String escape  = i % 2 == 0 ? null : String.valueOf(escapeChar);
 
             if (escape != null
-                    && !pattern.matches("([^!]|![!%_])*")) {
+                    && !pattern.matches("([^!]|![!%_])*".replace('!',
+                        escapeChar))) {
                 continue;
             }
 
             StringBuilder regex  = new StringBuilder();
             List<String>  rows   = new ArrayList<String>();
             List<String>  others = new ArrayList<String>();
+            boolean       isWild = false;
 
             for (int j = 0; j < pattern.length(); j++) {
                 char c = pattern.charAt(j);
 
-                if (escape != null && c == '!') {
-                    regex.append(
-                        Pattern.quote(pattern.substring(++j, j + 1)));
+                if (escape != null && c == escapeChar) {
+                    c = fold(pattern.charAt(++j), ignoreCase);
+
+                    regex.append(Pattern.quote(String.valueOf(c)));
                 } else if (c == '%') {
                     regex.append(".*");
+
+                    isWild = true;
                 } else if (c == '_') {
                     regex.append('.');
+
+                    isWild = true;
                 } else {
+                    c = fold(c, ignoreCase);
+
                     regex.append(Pattern.quote(String.valueOf(c)));
                 }
             }
 
+            // CHAR(n) is compared as with = if there are no wild cards
+            if (!isWild && type.startsWith("CHAR") && padSpace) {
+                regex = new StringBuilder(regex.toString()
+                    .replaceAll("(\\\\Q \\\\E)+$", "") + " *");
+            }
+
             for (int j = 1; j < values.size(); j++) {
-                if (values.get(j).matches("(?s)" + regex)) {
+                StringBuilder value = new StringBuilder();
+
+                for (char c : values.get(j).toCharArray()) {
+                    value.append(fold(c, ignoreCase));
+                }
+
+                while (type.equals("CHAR(6)") && value.length() < 6) {
+                    value.append(' ');
+                }
+
+                if (Pattern.compile(regex.toString(), Pattern.DOTALL)
+                        .matcher(value).matches()) {
                     rows.add(String.valueOf(j));
                 } else {
                     others.add(String.valueOf(j));
@@ -607,7 +897,8 @@ public class LikeTest extends TestCase {
             }
 
             String constant = "'" + pattern + "'"
-                              + (escape == null ? "" : " ESCAPE '!'");
+                              + (escape == null ? ""
+                                                : " ESCAPE '" + escape + "'");
             String parameter = "?" + (escape == null ? "" : " ESCAPE ?");
 
             for (String table : new String[] { "plain", "indexed" }) {
@@ -635,6 +926,11 @@ public class LikeTest extends TestCase {
                 }
             }
         }
+    }
+
+    private static char fold(char c, boolean ignoreCase) {
+        return ignoreCase ? Character.toLowerCase(Character.toUpperCase(c))
+                          : c;
     }
 
     private static String random(Random random, String characters,
