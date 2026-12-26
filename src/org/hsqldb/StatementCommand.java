@@ -892,101 +892,18 @@ public class StatementCommand extends Statement {
                 session.checkAdmin();
                 session.checkDDLWrite();
 
-                if (HsqlDatabaseProperties.sql_live_object.equals(property)) {
-                    session.database.setLiveObject(mode);
-                } else if (HsqlDatabaseProperties.sql_restrict_exec.equals(
-                        property)) {
-                    session.database.setRestrictExec(mode);
-                } else if (HsqlDatabaseProperties.sql_enforce_names.equals(
-                        property)) {
-                    session.database.setStrictNames(mode);
-                } else if (HsqlDatabaseProperties.sql_regular_names.equals(
-                        property)) {
-                    session.database.setRegularNames(mode);
-                } else if (HsqlDatabaseProperties.sql_enforce_size.equals(
-                        property)) {
-                    session.database.setStrictColumnSize(mode);
-                } else if (HsqlDatabaseProperties.sql_enforce_types.equals(
-                        property)) {
-                    session.database.setStrictTypes(mode);
-                } else if (HsqlDatabaseProperties.sql_enforce_refs.equals(
-                        property)) {
-                    session.database.setStrictReferences(mode);
-                } else if (HsqlDatabaseProperties.sql_enforce_tdcd.equals(
-                        property)) {
-                    session.database.setStrictTDCD(mode);
-                } else if (HsqlDatabaseProperties.sql_enforce_tdcu.equals(
-                        property)) {
-                    session.database.setStrictTDCU(mode);
-                } else if (HsqlDatabaseProperties.jdbc_translate_tti_types.equals(
-                        property)) {
-                    session.database.setTranslateTTI(mode);
-                } else if (HsqlDatabaseProperties.sql_char_literal.equals(
-                        property)) {
-                    session.database.setCharacterLiteral(mode);
-                } else if (HsqlDatabaseProperties.sql_concat_nulls.equals(
-                        property)) {
-                    session.database.setConcatNulls(mode);
-                } else if (HsqlDatabaseProperties.sql_nulls_first.equals(
-                        property)) {
-                    session.database.setNullsFirst(mode);
-                } else if (HsqlDatabaseProperties.sql_nulls_order.equals(
-                        property)) {
-                    session.database.setNullsOrder(mode);
-                } else if (HsqlDatabaseProperties.sql_unique_nulls.equals(
-                        property)) {
-                    session.database.setUniqueNulls(mode);
-                } else if (HsqlDatabaseProperties.sql_convert_trunc.equals(
-                        property)) {
-                    session.database.setConvertTrunc(mode);
-                } else if (HsqlDatabaseProperties.sql_trunc_trailing.equals(
-                        property)) {
-                    session.database.setTruncateTrailing(mode);
-                } else if (HsqlDatabaseProperties.sql_avg_scale.equals(
-                        property)) {
-                    value = HsqlDatabaseProperties.getPropertyWithinRange(
-                        HsqlDatabaseProperties.sql_avg_scale,
+                try {
+                    session.database.setSQLProperty(
+                        session,
+                        property,
+                        mode,
                         value);
+                } catch (HsqlException e) {
+                    return Result.newErrorResult(e, sql);
+                }
 
-                    session.database.setAvgScale(value);
-                } else if (HsqlDatabaseProperties.sql_max_recursive.equals(
-                        property)) {
-                    value = HsqlDatabaseProperties.getPropertyWithinRange(
-                        HsqlDatabaseProperties.sql_max_recursive,
-                        value);
-
-                    session.database.setMaxRecursive(value);
-                } else if (HsqlDatabaseProperties.sql_double_nan.equals(
-                        property)) {
-                    session.database.setDoubleNaN(mode);
-                } else if (HsqlDatabaseProperties.sql_longvar_is_lob.equals(
-                        property)) {
-                    session.database.setLongVarIsLob(mode);
-                } else if (HsqlDatabaseProperties.sql_ignore_case.equals(
-                        property)) {
-                    session.database.setIgnoreCase(mode);
+                if (HsqlDatabaseProperties.sql_ignore_case.equals(property)) {
                     session.setIgnoreCase(mode);
-                } else if (HsqlDatabaseProperties.sql_syntax_db2.equals(
-                        property)) {
-                    session.database.setSyntaxDb2(mode);
-                } else if (HsqlDatabaseProperties.sql_syntax_mss.equals(
-                        property)) {
-                    session.database.setSyntaxMss(mode);
-                } else if (HsqlDatabaseProperties.sql_syntax_mys.equals(
-                        property)) {
-                    session.database.setSyntaxMys(mode);
-                } else if (HsqlDatabaseProperties.sql_syntax_ora.equals(
-                        property)) {
-                    session.database.setSyntaxOra(mode);
-                } else if (HsqlDatabaseProperties.sql_syntax_pgs.equals(
-                        property)) {
-                    session.database.setSyntaxPgs(mode);
-                } else if (HsqlDatabaseProperties.sql_sys_index_names.equals(
-                        property)) {
-                    session.database.setSysIndexNames(mode);
-                } else if (HsqlDatabaseProperties.sql_lowercase_ident.equals(
-                        property)) {
-                    session.database.setLowerCaseIndentifer(mode);
                 }
 
                 return Result.updateZeroResult;

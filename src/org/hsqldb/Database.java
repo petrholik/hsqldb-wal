@@ -551,6 +551,271 @@ public class Database {
         sqlConcatNulls = mode;
     }
 
+    /**
+     * Changes a setting of the SQL that is accepted. The change is refused if
+     * the database could not be opened again with the new value, because its
+     * objects or rows are not valid with it.
+     */
+    void setSQLProperty(
+            Session session,
+            String property,
+            boolean mode,
+            int value) {
+
+        String oldValue = logger.getPropertyValueMap().get(property);
+
+        setSQLProperty(property, mode, value);
+
+        if (getState() != DATABASE_ONLINE
+                || session.isProcessingLog()
+                || session.isProcessingScript()
+                || logger.getPropertyValueMap()
+                         .get(property)
+                         .equals(oldValue)) {
+            return;
+        }
+
+        HsqlException error = getDefinitionError();
+
+        if (error == null
+                && !mode
+                && HsqlDatabaseProperties.sql_unique_nulls.equals(property)) {
+            error = schemaManager.getUniqueNullsError(session);
+        }
+
+        if (error == null) {
+
+            // statements that were compiled before are compiled again
+            schemaManager.setSchemaChangeTimestamp();
+
+            return;
+        }
+
+        boolean isNumber = HsqlDatabaseProperties.sql_avg_scale.equals(property)
+                           || HsqlDatabaseProperties.sql_max_recursive.equals(
+                               property);
+
+        setSQLProperty(
+            property,
+            Boolean.parseBoolean(oldValue),
+            isNumber
+            ? Integer.parseInt(oldValue)
+            : 0);
+
+        if (getDefinitionError() == null) {
+            throw error;
+        }
+
+        // there is an object that is not valid with the old value either
+        setSQLProperty(property, mode, value);
+        schemaManager.setSchemaChangeTimestamp();
+    }
+
+    private void setSQLProperty(String property, boolean mode, int value) {
+
+        if (HsqlDatabaseProperties.sql_live_object.equals(property)) {
+            setLiveObject(mode);
+        } else if (HsqlDatabaseProperties.sql_restrict_exec.equals(
+                property)) {
+            setRestrictExec(mode);
+        } else if (HsqlDatabaseProperties.sql_enforce_names.equals(
+                property)) {
+            setStrictNames(mode);
+        } else if (HsqlDatabaseProperties.sql_regular_names.equals(
+                property)) {
+            setRegularNames(mode);
+        } else if (HsqlDatabaseProperties.sql_enforce_size.equals(
+                property)) {
+            setStrictColumnSize(mode);
+        } else if (HsqlDatabaseProperties.sql_enforce_types.equals(
+                property)) {
+            setStrictTypes(mode);
+        } else if (HsqlDatabaseProperties.sql_enforce_refs.equals(
+                property)) {
+            setStrictReferences(mode);
+        } else if (HsqlDatabaseProperties.sql_enforce_tdcd.equals(
+                property)) {
+            setStrictTDCD(mode);
+        } else if (HsqlDatabaseProperties.sql_enforce_tdcu.equals(
+                property)) {
+            setStrictTDCU(mode);
+        } else if (HsqlDatabaseProperties.jdbc_translate_tti_types.equals(
+                property)) {
+            setTranslateTTI(mode);
+        } else if (HsqlDatabaseProperties.sql_char_literal.equals(
+                property)) {
+            setCharacterLiteral(mode);
+        } else if (HsqlDatabaseProperties.sql_concat_nulls.equals(
+                property)) {
+            setConcatNulls(mode);
+        } else if (HsqlDatabaseProperties.sql_nulls_first.equals(
+                property)) {
+            setNullsFirst(mode);
+        } else if (HsqlDatabaseProperties.sql_nulls_order.equals(
+                property)) {
+            setNullsOrder(mode);
+        } else if (HsqlDatabaseProperties.sql_unique_nulls.equals(
+                property)) {
+            setUniqueNulls(mode);
+        } else if (HsqlDatabaseProperties.sql_convert_trunc.equals(
+                property)) {
+            setConvertTrunc(mode);
+        } else if (HsqlDatabaseProperties.sql_trunc_trailing.equals(
+                property)) {
+            setTruncateTrailing(mode);
+        } else if (HsqlDatabaseProperties.sql_avg_scale.equals(
+                property)) {
+            value = HsqlDatabaseProperties.getPropertyWithinRange(
+                HsqlDatabaseProperties.sql_avg_scale,
+                value);
+
+            setAvgScale(value);
+        } else if (HsqlDatabaseProperties.sql_max_recursive.equals(
+                property)) {
+            value = HsqlDatabaseProperties.getPropertyWithinRange(
+                HsqlDatabaseProperties.sql_max_recursive,
+                value);
+
+            setMaxRecursive(value);
+        } else if (HsqlDatabaseProperties.sql_double_nan.equals(
+                property)) {
+            setDoubleNaN(mode);
+        } else if (HsqlDatabaseProperties.sql_longvar_is_lob.equals(
+                property)) {
+            setLongVarIsLob(mode);
+        } else if (HsqlDatabaseProperties.sql_ignore_case.equals(
+                property)) {
+            setIgnoreCase(mode);
+        } else if (HsqlDatabaseProperties.sql_syntax_db2.equals(
+                property)) {
+            setSyntaxDb2(mode);
+        } else if (HsqlDatabaseProperties.sql_syntax_mss.equals(
+                property)) {
+            setSyntaxMss(mode);
+        } else if (HsqlDatabaseProperties.sql_syntax_mys.equals(
+                property)) {
+            setSyntaxMys(mode);
+        } else if (HsqlDatabaseProperties.sql_syntax_ora.equals(
+                property)) {
+            setSyntaxOra(mode);
+        } else if (HsqlDatabaseProperties.sql_syntax_pgs.equals(
+                property)) {
+            setSyntaxPgs(mode);
+        } else if (HsqlDatabaseProperties.sql_sys_index_names.equals(
+                property)) {
+            setSysIndexNames(mode);
+        } else if (HsqlDatabaseProperties.sql_lowercase_ident.equals(
+                property)) {
+            setLowerCaseIndentifer(mode);
+        }
+    }
+
+    /**
+     * Creates the objects of this database in an empty temporary database, as
+     * it is done when it is opened. Returns the error or null.
+     */
+    private HsqlException getDefinitionError() {
+
+        if (!schemaManager.hasUserObjects()) {
+            return null;
+        }
+
+        HsqlArrayList<String> list     = new HsqlArrayList<>();
+        List<String>          rights   = granteeManager.getRightsSQLArray();
+        List<String>          triggers = schemaManager.getJavaTriggerSQLArray();
+        List<String>          settings = logger.getPropertiesSQLArray(false);
+
+        for (int i = 0; i < settings.size(); i++) {
+            if (settings.get(i).startsWith("SET DATABASE SQL ")) {
+                list.add(settings.get(i));
+            }
+        }
+
+        settings = getSettingsSQLArray();
+
+        for (int i = 0; i < settings.size(); i++) {
+            if (!settings.get(i).startsWith("SET TABLE ")) {
+                list.add(settings.get(i));
+            }
+        }
+
+        list.addAll(granteeManager.getSQLArray());
+        list.addAll(schemaManager.getSQLArray());
+
+        // an object of the Java class of a trigger is not created
+        for (int i = 0; i < triggers.size(); i++) {
+            list.remove(list.indexOf(triggers.get(i)));
+        }
+
+        Database db = new Database(
+            DatabaseType.DB_MEM,
+            path,
+            canonicalPath,
+            new HsqlProperties());
+
+        db.setState(DATABASE_OPENING);
+
+        String sql = null;
+
+        try {
+            db.createObjectStructures();
+            db.logger.open();
+
+            Session session = db.sessionManager.getSysSessionForScript(db);
+
+            for (int i = 0; i < list.size() + rights.size(); i++) {
+                if (i < list.size()) {
+                    sql = list.get(i);
+                } else {
+                    sql = rights.get(i - list.size());
+
+                    // the FILTER of a right is compiled when it is used
+                    session.isProcessingScript = false;
+                }
+
+                // a database in memory has no text tables
+                if (sql.startsWith("CREATE TEXT TABLE ")) {
+                    sql = "CREATE MEMORY TABLE " + sql.substring(18);
+                }
+
+                Result result = session.executeCompiledStatement(
+                    session.compileStatement(sql),
+                    ValuePool.emptyObjectArray,
+                    0);
+
+                if (result.isError()) {
+                    throw result.getException();
+                }
+            }
+
+            // some names are found only while the script is read
+            sql = null;
+
+            db.schemaManager.recompileObjects();
+
+            return null;
+        } catch (HsqlException e) {
+            if (sql == null) {
+                return e;
+            }
+
+            int end = sql.startsWith("CREATE ")
+                      ? sql.indexOf('(')
+                      : -1;
+
+            return Error.error(
+                e,
+                ErrorCode.X_42502,
+                (end == -1
+                 ? sql
+                 : sql.substring(0, end).trim()) + " (" + e.getMessage()
+                         + ')');
+        } finally {
+            db.setState(DATABASE_SHUTDOWN);
+            db.clearStructures();
+        }
+    }
+
     public void setUniqueNulls(boolean mode) {
         sqlUniqueNulls = mode;
     }

@@ -2306,6 +2306,14 @@
       TRUE in order to improve the quality of the database
       application.</simpara>
 
+      <simpara>The settings can be changed when there are already schema
+      objects in the database. A change is refused if one of the views,
+      routines, triggers or other definitions is not valid with the new
+      setting. For example, a view with ROWNUM needs the setting SQL SYNTAX
+      ORA. The error message contains the definition. Changing SQL UNIQUE
+      NULLS to FALSE is refused if there are rows that violate a UNIQUE
+      constraint with the new setting.</simpara>
+
       <indexterm significance="preferred" type="sql">
         <primary>SET DATABASE SQL RESTRICT EXEC</primary>
       </indexterm>

@@ -39,6 +39,8 @@ import org.hsqldb.HsqlNameManager.HsqlName;
 import org.hsqldb.error.Error;
 import org.hsqldb.error.ErrorCode;
 import org.hsqldb.error.HsqlException;
+import org.hsqldb.index.Index;
+import org.hsqldb.lib.ArrayUtil;
 import org.hsqldb.lib.FilteredIterator;
 import org.hsqldb.lib.HsqlArrayList;
 import org.hsqldb.lib.Iterator;
@@ -48,6 +50,7 @@ import org.hsqldb.lib.OrderedHashMap;
 import org.hsqldb.lib.OrderedHashSet;
 import org.hsqldb.lib.WrapperIterator;
 import org.hsqldb.navigator.RowIterator;
+import org.hsqldb.persist.PersistentStore;
 import org.hsqldb.rights.Grantee;
 import org.hsqldb.types.Charset;
 import org.hsqldb.types.Collation;
@@ -1028,6 +1031,47 @@ public class SchemaManager {
 
             getCascadingReferencesTo(table.getName(), set);
             addTriggerNames(table, set);
+            recompile(set);
+        } finally {
+            writeLock.unlock();
+        }
+    }
+
+    /**
+     * Compiles all views, routines and triggers of the users.
+     */
+    void recompileObjects() {
+
+        writeLock.lock();
+
+        try {
+            OrderedHashSet<HsqlName> set    = new OrderedHashSet<>();
+            HsqlArrayList<Table>     tables = getAllTables(false);
+
+            for (int i = 0; i < tables.size(); i++) {
+                Table table = tables.get(i);
+
+                addTriggerNames(table, set);
+
+                if (table.isView()) {
+                    set.add(table.getName());
+                }
+            }
+
+            Iterator<SchemaObject> it = databaseObjectIterator(
+                SchemaObject.SPECIFIC_ROUTINE);
+
+            while (it.hasNext()) {
+                Routine  routine = (Routine) it.next();
+                HsqlName name    = routine.getSpecificName();
+
+                if (routine.isPSM()
+                        && name.schema
+                           != SqlInvariants.INFORMATION_SCHEMA_HSQLNAME) {
+                    set.add(name);
+                }
+            }
+
             recompile(set);
         } finally {
             writeLock.unlock();
@@ -2705,6 +2749,128 @@ public class SchemaManager {
             return list;
         } finally {
             readLock.unlock();
+        }
+    }
+
+    /**
+     * Returns true if there are objects in the schemas of the users.
+     */
+    boolean hasUserObjects() {
+
+        readLock.lock();
+
+        try {
+            Iterator<Schema> schemas = getUserSchemaIterator();
+
+            while (schemas.hasNext()) {
+                if (!schemas.next().isEmpty()) {
+                    return true;
+                }
+            }
+
+            return false;
+        } finally {
+            readLock.unlock();
+        }
+    }
+
+    /**
+     * Returns the definitions of the triggers that call a Java class.
+     */
+    List<String> getJavaTriggerSQLArray() {
+
+        readLock.lock();
+
+        try {
+            HsqlArrayList<String> list   = new HsqlArrayList<>();
+            HsqlArrayList<Table>  tables = getAllTables(false);
+
+            for (int i = 0; i < tables.size(); i++) {
+                TriggerDef[] triggers = tables.get(i).getTriggers();
+
+                for (int j = 0; j < triggers.length; j++) {
+                    if (!(triggers[j] instanceof TriggerDefSQL)) {
+                        list.add(triggers[j].getSQL());
+                    }
+                }
+            }
+
+            return list;
+        } finally {
+            readLock.unlock();
+        }
+    }
+
+    /**
+     * Returns the error of the first two rows that are different only because
+     * of their null values, or null. They are the same when the setting SQL
+     * UNIQUE NULLS is changed to false.
+     */
+    HsqlException getUniqueNullsError(Session session) {
+
+        readLock.lock();
+
+        try {
+            HsqlArrayList<Table> tables = getAllTables(false);
+
+            for (int i = 0; i < tables.size(); i++) {
+                Table table = tables.get(i);
+
+                if (table.isTemp() || table.isView()) {
+                    continue;
+                }
+
+                Index[] indexes = table.getIndexList();
+
+                for (int j = 0; j < indexes.length; j++) {
+                    if (indexes[j].isUnique()
+                            && indexes[j].getColumnCount() > 1) {
+                        checkUniqueNulls(session, table, indexes[j]);
+                    }
+                }
+            }
+
+            return null;
+        } catch (HsqlException e) {
+            return e;
+        } finally {
+            readLock.unlock();
+        }
+    }
+
+    private static void checkUniqueNulls(
+            Session session,
+            Table table,
+            Index index) {
+
+        PersistentStore store = table.getRowStore(session);
+        RowIterator it = index.firstRow(session, store, null, 0, null);
+        Object[]        last  = null;
+
+        try {
+            while (it.next()) {
+                Object[] data = it.getCurrent();
+
+                if (last != null
+                        && !ArrayUtil.hasAllNull(data, index.getColumns())
+                        && index.compareRowNonUnique(
+                            session,
+                            last,
+                            data,
+                            index.getColumnCount()) == 0) {
+                    Constraint c = table.getUniqueConstraintForIndex(index);
+
+                    throw c == null
+                          ? Error.error(
+                              ErrorCode.X_23505,
+                              index.getName().statementName)
+                          : c.getException(data);
+                }
+
+                last = data;
+            }
+        } finally {
+            it.release();
         }
     }
 
