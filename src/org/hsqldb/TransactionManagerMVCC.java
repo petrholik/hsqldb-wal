@@ -351,9 +351,6 @@ public class TransactionManagerMVCC extends TransactionManagerCommon
             }
         }
 
-        Session actionSession = null;
-        boolean redoAction    = true;
-
         if (action == null) {
             writeLock.lock();
 
@@ -383,19 +380,16 @@ public class TransactionManagerMVCC extends TransactionManagerCommon
                     throw Error.error(ErrorCode.X_40501);
                 }
 
-                redoAction = !session.actionSet.isEmpty();
+                session.actionSet.clear();
 
-                if (redoAction) {
-                    actionSession = session.actionSet.get(0).session;
+                // the other transaction may have ended before the lock
+                Session actionSession = row.rowAction == null
+                                        ? null
+                                        : row.rowAction.getChangingSession(
+                                            session);
 
-                    session.actionSet.clear();
-
-                    if (actionSession != null) {
-                        redoAction = checkDeadlock(session, actionSession);
-                    }
-                }
-
-                if (redoAction) {
+                if (actionSession == null
+                        || checkDeadlock(session, actionSession)) {
                     session.redoAction = true;
 
                     if (actionSession != null) {
@@ -476,7 +470,8 @@ public class TransactionManagerMVCC extends TransactionManagerCommon
 
             session.actionSet.clear();
 
-            if (otherAction.commitSCN != 0) {
+            // the other transaction may have ended before the lock
+            if (otherAction.commitSCN != 0 || actionSession == null) {
                 redoWait = false;
             }
 
@@ -488,7 +483,8 @@ public class TransactionManagerMVCC extends TransactionManagerCommon
                     break;
 
                 default :
-                    redoAction = checkDeadlock(session, actionSession);
+                    redoAction = !redoWait
+                                 || checkDeadlock(session, actionSession);
             }
 
             if (redoAction) {
