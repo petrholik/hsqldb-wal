@@ -970,37 +970,35 @@ public class StringConverter {
         return b.toString();
     }
 
+    /**
+     * Appends the string in quotes. Quotes, backslashes, control characters and
+     * surrogates without the other half are escaped according to RFC 8259.
+     *
+     * @param s String
+     * @param sb StringBuilder
+     */
     public static void toJSONString(String s, StringBuilder sb) {
 
-        int firstQuote;
         int length = s.length();
 
         sb.append('"');
 
-        firstQuote = s.indexOf('"');
-
-        if (firstQuote == -1) {
-            if (s.indexOf('\\') == -1) {
-                sb.append(s);
-                sb.append('"');
-
-                return;
-            }
-        }
-
-        sb.append(s, 0, firstQuote);
-
-        for (int i = firstQuote; i < length; i++) {
+        for (int i = 0; i < length; i++) {
             char c = s.charAt(i);
 
-            if (c < 32) {
-                sb.append('\\');
+            if (c == '"' || c == '\\') {
+                sb.append('\\').append(c);
+            } else if (c < 32) {
+                sb.append("\\u");
+                appendHex(sb, c);
+            } else if (Character.isHighSurrogate(c)
+                       && i + 1 < length
+                       && Character.isLowSurrogate(s.charAt(i + 1))) {
+                sb.append(c).append(s.charAt(++i));
+            } else if (Character.isSurrogate(c)) {
+                sb.append("\\u");
                 appendHex(sb, c);
             } else {
-                if (c == '"' || c == '\\') {
-                    sb.append('\\');
-                }
-
                 sb.append(c);
             }
         }
