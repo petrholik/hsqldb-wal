@@ -1700,7 +1700,7 @@ public class ParserRoutine extends ParserTable {
 
         Expression e = XreadBooleanValueExpression();
 
-        resolveOuterReferencesAndTypes(routine, context, e);
+        resolveCondition(routine, context, e);
 
         StatementExpression condition = new StatementExpression(
             session,
@@ -1755,7 +1755,7 @@ public class ParserRoutine extends ParserTable {
 
         Expression e = XreadBooleanValueExpression();
 
-        resolveOuterReferencesAndTypes(routine, context, e);
+        resolveCondition(routine, context, e);
 
         StatementExpression condition = new StatementExpression(
             session,
@@ -1879,6 +1879,31 @@ public class ParserRoutine extends ParserTable {
         return forStatement;
     }
 
+    /**
+     * Resolves a condition, which must be boolean. In a database of an older
+     * version there may be another one, which is never true.
+     */
+    private void resolveCondition(
+            Routine routine,
+            StatementCompound context,
+            Expression e) {
+
+        resolveOuterReferencesAndTypes(routine, context, e);
+
+        if (compileContext.isStoredStatement()) {
+            return;
+        }
+
+        if (e.getDegree() > 1) {
+            throw Error.error(ErrorCode.X_42564);
+        }
+
+        // the type of NULL is not known
+        if (e.getDataType() != null && e.getDataType() != Type.SQL_BOOLEAN) {
+            throw Error.error(ErrorCode.X_42568);
+        }
+    }
+
     Statement compileIf(Routine routine, StatementCompound context) {
 
         HsqlArrayList<Statement> list = new HsqlArrayList<>();
@@ -1887,7 +1912,7 @@ public class ParserRoutine extends ParserTable {
 
         Expression e = XreadBooleanValueExpression();
 
-        resolveOuterReferencesAndTypes(routine, context, e);
+        resolveCondition(routine, context, e);
 
         Statement statement = new StatementExpression(
             session,
@@ -1911,7 +1936,7 @@ public class ParserRoutine extends ParserTable {
 
             e = XreadBooleanValueExpression();
 
-            resolveOuterReferencesAndTypes(routine, context, e);
+            resolveCondition(routine, context, e);
 
             statement = new StatementExpression(
                 session,
@@ -2093,7 +2118,7 @@ public class ParserRoutine extends ParserTable {
 
             condition = XreadBooleanValueExpression();
 
-            resolveOuterReferencesAndTypes(routine, context, condition);
+            resolveCondition(routine, context, condition);
 
             statement = new StatementExpression(
                 session,

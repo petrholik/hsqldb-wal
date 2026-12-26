@@ -839,6 +839,23 @@ public class ExpressionOp extends Expression {
      * For CASE WHEN and its special cases section 9.3 of the SQL standard
      * on type aggregation is implemented.
      */
+    /**
+     * A definition in a database of an older version may have a condition that
+     * is not boolean, it fails when it is evaluated.
+     */
+    private static void checkCondition(Session session, Expression condition) {
+
+        Type type = condition.getDataType();
+
+        // the type of NULL is not known
+        if (type != null
+                && type != Type.SQL_BOOLEAN
+                && !session.isProcessingScript()
+                && !session.isProcessingLog()) {
+            throw Error.error(ErrorCode.X_42568);
+        }
+    }
+
     void resolveTypesForCaseWhen(Session session, Expression parent) {
 
         nodes[RIGHT].resolveTypes(session, this);
@@ -891,6 +908,8 @@ public class ExpressionOp extends Expression {
             if (expr.nodes[LEFT].isUnresolvedParam()) {
                 expr.nodes[LEFT].dataType = Type.SQL_BOOLEAN;
             }
+
+            checkCondition(session, expr.nodes[LEFT]);
 
             expr.nodes[RIGHT].nodes[LEFT].resolveTypes(
                 session,
