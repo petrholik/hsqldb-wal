@@ -67,6 +67,9 @@ public class GroupingSetsTest extends TestCase {
         { "GROUPING SETS(ROLLUP(a, b), c)", "ab", "a", "", "c" },
         { "DISTINCT GROUPING SETS(a, a, (), ())", "a", "" },
         { "a, b", "ab" }, { "(a, b), c", "abc" }, { "a, ()", "a" },
+        { "ROLLUP((a, b))", "ab", "" }, { "CUBE((a, b, c))", "abc", "" },
+        { "a, ROLLUP((b, c))", "abc", "a" }, { "ROLLUP((a))", "a", "" },
+        { "GROUPING SETS(CUBE((a, b)), ROLLUP(c))", "ab", "", "c", "" },
         { "()", "" }, { "GROUPING SETS((), ())", "", "" },
         { "GROUPING SETS((), a, (), b)", "", "a", "", "b" }
     };
@@ -427,6 +430,56 @@ public class GroupingSetsTest extends TestCase {
                     + "b, a + 1) FROM t GROUP BY GROUPING SETS(a + 1, b)"
                     + " ORDER BY 1, 2, 3", "0,1,2", "0,1,2", "0,1,2",
                         "1,2,1", "1,2,1");
+    }
+
+    /** ROLLUP and CUBE of one alias was a simple GROUP BY */
+    public void testAliases() throws Exception {
+
+        st.execute("INSERT INTO t(a, b) VALUES (1, 1), (2, 1), (NULL, 2)");
+
+        String[][] queries = {
+            { "SELECT a + 1 AS x, COUNT(*), GROUPING(a + 1) FROM t GROUP BY",
+              "a + 1" },
+            { "SELECT a AS x, COUNT(*), GROUPING(a) FROM t GROUP BY", "a" },
+            { "SELECT a + 1 AS x FROM t GROUP BY", "a + 1" },
+            { "SELECT a AS x, MAX(b) FROM t GROUP BY", "a" }
+        };
+
+        for (String[] query : queries) {
+            String[] sets = {
+                "", "ROLLUP(#)", "CUBE(#)", "ROLLUP((#))", "ROLLUP(#, b)",
+                "CUBE(b, #)", "CUBE((#, b))", "GROUPING SETS(#, ())",
+                "GROUPING SETS((#, b), #)", "GROUPING SETS(ROLLUP(#), b)",
+                "b, ROLLUP(#)", "#, ROLLUP(b)"
+            };
+
+            for (String set : sets) {
+                if (set.isEmpty()) {
+                    set = "#";
+                }
+
+                String select = query[0].contains("GROUPING")
+                                || set.equals("#")
+                                ? query[0]
+                                : query[0].replace(" FROM",
+                                                   ", COUNT(b) + 1 FROM");
+                List<String> expected = query(select + " "
+                                              + set.replace("#", query[1]));
+                List<String> actual   = query(select + " "
+                                              + set.replace("#", "x"));
+
+                Collections.sort(expected);
+                Collections.sort(actual);
+                assertEquals(select + set, expected.toString(),
+                             actual.toString());
+            }
+        }
+
+        assertQuery("SELECT a + 1 AS x, COUNT(*) FROM t GROUP BY ROLLUP(x)"
+                    + " ORDER BY 1, 2", "null,1", "null,3", "2,1", "3,1");
+        assertQuery("SELECT a AS x, b AS y, COUNT(*) FROM t GROUP BY"
+                    + " CUBE((x, y)) ORDER BY 1, 2", "null,null,3",
+                        "null,2,1", "1,1,1", "2,1,1");
     }
 
     /** GROUPING had the value of the last set or of another query */

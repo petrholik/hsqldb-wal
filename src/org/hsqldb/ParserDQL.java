@@ -4128,7 +4128,8 @@ public class ParserDQL extends ParserBase {
                 read();
                 readThis(Tokens.OPENBRACKET);
 
-                e = XreadRowElementList(true);
+                // ROLLUP((a, b)) has one element
+                e = XreadRowElementList(false);
 
                 readThis(Tokens.CLOSEBRACKET);
                 checkIfGroupingOrAggregate(e);
