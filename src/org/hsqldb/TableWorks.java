@@ -465,7 +465,7 @@ public class TableWorks {
         }
 
         checkTriggers(tn);
-        moveData(table, tn, colIndex, 1);
+        moveDataWithDependents(tn, colIndex, 1);
 
         for (int i = 0; i < mainConstraints.size(); i++) {
             Constraint mainConstraint = mainConstraints.get(i);
@@ -488,6 +488,48 @@ public class TableWorks {
         tn.compile(session, null);
 
         table = tn;
+    }
+
+    /**
+     * Moves the rows to the new table. The objects that depend on the table are
+     * compiled with the new one before. When this is not possible, or when the
+     * rows can't be moved, nothing is changed.
+     */
+    private void moveDataWithDependents(Table tn, int[] colIndex, int adjust) {
+
+        boolean done = false;
+
+        // the rows of the new table may be accessed by the compilation
+        setNewTableSpace(table, tn);
+        setNewTableInSchema(tn);
+
+        try {
+            database.schemaManager.recompileDependentObjects(tn);
+            moveData(table, tn, colIndex, adjust);
+
+            done = true;
+        } finally {
+            setNewTableInSchema(table);
+
+            if (!done) {
+                removeStore(tn);
+                database.schemaManager.recompileDependentObjects(table);
+            }
+        }
+    }
+
+    private void removeStore(Table t) {
+
+        if (t.isTemp) {
+            Session[] sessions = database.sessionManager.getAllSessions();
+
+            for (int i = 0; i < sessions.length; i++) {
+                sessions[i].sessionData.persistentStoreCollection.removeStore(
+                    t);
+            }
+        } else {
+            database.persistentStoreCollection.removeStore(t);
+        }
     }
 
     /**
@@ -1425,7 +1467,8 @@ public class TableWorks {
                     constraintNameSet,
                     indexNameSet);
 
-                moveData(table, tn, new int[]{}, 0);
+                // the query of a view may need the constraint
+                moveDataWithDependents(tn, new int[]{}, 0);
 
                 tableSet = dropConstraintsAndIndexes(
                     tableSet,
@@ -1711,7 +1754,7 @@ public class TableWorks {
             emptySet);
 
         checkTriggers(tn);
-        moveData(table, tn, new int[]{ colIndex }, 0);
+        moveDataWithDependents(tn, new int[]{ colIndex }, 0);
         setNewTableInSchema(tn);
         updateConstraints(tn, emptySet);
         database.schemaManager.recompileDependentObjects(table);
@@ -1725,6 +1768,30 @@ public class TableWorks {
      * @param column Column
      * @param nullable boolean
      */
+    /**
+     * Compiles the objects that depend on the table with the nullable column.
+     * The query of a view may need a unique constraint without null values.
+     */
+    private void checkColumnNullable(ColumnSchema column, int colIndex) {
+
+        boolean done = false;
+
+        column.setNullable(true);
+        table.setColumnTypeVars(colIndex);
+
+        try {
+            database.schemaManager.recompileDependentObjects(table);
+
+            done = true;
+        } finally {
+            if (!done) {
+                column.setNullable(false);
+                table.setColumnTypeVars(colIndex);
+                database.schemaManager.recompileDependentObjects(table);
+            }
+        }
+    }
+
     void setColNullability(ColumnSchema column, boolean nullable) {
 
         Constraint c        = null;
@@ -1746,6 +1813,7 @@ public class TableWorks {
             table.checkColumnInFKConstraint(
                 colIndex,
                 SchemaObject.ReferentialAction.SET_NULL);
+            checkColumnNullable(column, colIndex);
             removeColumnNotNullConstraints(colIndex);
         } else {
             HsqlName constName = database.nameManager.newAutoName(
@@ -1876,7 +1944,7 @@ public class TableWorks {
         checkTriggers(tn);
 
         // move data
-        moveData(table, tn, colIndex, 2);
+        moveDataWithDependents(tn, colIndex, 2);
         replaceTable(tn);
     }
 
@@ -2028,6 +2096,21 @@ public class TableWorks {
         }
     }
 
+    /**
+     * The new table has the space of the old one until this method is called.
+     */
+    private void setNewTableSpace(Table oldTable, Table newTable) {
+
+        if (newTable.isCached()
+                && oldTable.getSpaceID() != DataSpaceManager.tableIdDefault
+                && oldTable.getSpaceID() == newTable.getSpaceID()) {
+            int tableSpaceID = database.logger.getCache().spaceManager
+                                              .getNewTableSpaceID();
+
+            newTable.setSpaceID(tableSpaceID);
+        }
+    }
+
     void moveData(Table oldTable, Table newTable, int[] colIndex, int adjust) {
 
         if (oldTable.isTemp) {
@@ -2044,19 +2127,8 @@ public class TableWorks {
             PersistentStore oldStore =
                 database.persistentStoreCollection.getStore(
                     oldTable);
-            boolean newSpaceID = false;
 
-            if (newTable.isCached()) {
-                newSpaceID = oldTable.getSpaceID()
-                             != DataSpaceManager.tableIdDefault;
-
-                if (newSpaceID) {
-                    int tableSpaceID = database.logger.getCache().spaceManager
-                                                      .getNewTableSpaceID();
-
-                    newTable.setSpaceID(tableSpaceID);
-                }
-            }
+            setNewTableSpace(oldTable, newTable);
 
             PersistentStore newStore =
                 database.persistentStoreCollection.getStore(

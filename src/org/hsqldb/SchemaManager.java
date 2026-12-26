@@ -1088,6 +1088,12 @@ public class SchemaManager {
 
         try {
             object.compile(session, null);
+        } catch (HsqlException e) {
+            throw Error.error(
+                e,
+                ErrorCode.X_42502,
+                name.getSchemaQualifiedStatementName() + " ("
+                + e.getMessage() + ')');
         } finally {
             addReferencesFrom(object);
         }
