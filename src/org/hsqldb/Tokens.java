@@ -592,7 +592,7 @@ public final class Tokens {
     static final String        T_NUMBER                      = "NUMBER";
     public static final String T_OBJECT                      = "OBJECT";
     static final String        T_OCTETS                      = "OCTETS";
-    static final String        T_OPTION                      = "OPTION";
+    public static final String T_OPTION                      = "OPTION";
     static final String        T_OPTIONS                     = "OPTIONS";
     static final String        T_ORDERING                    = "ORDERING";
     static final String        T_ORDINALITY                  = "ORDINALITY";

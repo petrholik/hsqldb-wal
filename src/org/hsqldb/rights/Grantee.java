@@ -1268,164 +1268,198 @@ public class Grantee implements SchemaObject {
         }
 
         MultiValueHashMap<HsqlName, Right> rightsMap = getRights();
-        Iterator<HsqlName> dbObjects = rightsMap.keySet().iterator();
 
-        while (dbObjects.hasNext()) {
-            HsqlName        nameObject = dbObjects.next();
+        // the map has a key for each value
+        OrderedHashSet<HsqlName> dbObjects = new OrderedHashSet<>();
+
+        dbObjects.addAll(rightsMap.keySet());
+
+        for (int j = 0; j < dbObjects.size(); j++) {
+            HsqlName        nameObject = dbObjects.get(j);
             Iterator<Right> rights     = rightsMap.getValuesIterator(
                 nameObject);
 
             while (rights.hasNext()) {
-                Right         right = rights.next();
-                StringBuilder sb    = new StringBuilder(128);
+                Right                 right = rights.next();
+                HsqlArrayList<String> statements;
+                HsqlArrayList<String> grantable;
 
-                switch (nameObject.type) {
+                statements = getRightSQL(nameObject, right);
+                grantable = getRightSQL(nameObject, right.getGrantableRights());
 
-                    case SchemaObject.TABLE :
-                    case SchemaObject.VIEW :
-                        Table table =
-                            granteeManager.database.schemaManager.findUserTable(
-                                nameObject.name,
-                                nameObject.schema.name);
-
-                        if (table != null) {
-                            String[] array = right.getTableRightsSQL(table);
-
-                            for (int i = 0; i < array.length; i++) {
-                                sb.setLength(0);
-                                sb.append(Tokens.T_GRANT)
-                                  .append(' ')
-                                  .append(array[i])
-                                  .append(' ')
-                                  .append(Tokens.T_ON)
-                                  .append(' ')
-                                  .append(Tokens.T_TABLE)
-                                  .append(' ')
-                                  .append(
-                                      nameObject.getSchemaQualifiedStatementName())
-                                  .append(' ')
-                                  .append(Tokens.T_TO)
-                                  .append(' ')
-                                  .append(getName().getStatementName());
-                                list.add(sb.toString());
-                            }
-
-                            sb.setLength(0);
-                        }
-
-                        break;
-
-                    case SchemaObject.SEQUENCE :
-                        NumberSequence sequence =
-                            (NumberSequence) granteeManager.database.schemaManager.findSchemaObject(
-                                nameObject.name,
-                                nameObject.schema.name,
-                                SchemaObject.SEQUENCE);
-
-                        if (sequence != null) {
-                            sb.append(Tokens.T_GRANT)
-                              .append(' ')
-                              .append(Tokens.T_USAGE)
-                              .append(' ')
-                              .append(Tokens.T_ON)
-                              .append(' ')
-                              .append(Tokens.T_SEQUENCE)
-                              .append(' ')
-                              .append(
-                                  nameObject.getSchemaQualifiedStatementName());
-                        }
-
-                        break;
-
-                    case SchemaObject.DOMAIN :
-                        Type domain =
-                            (Type) granteeManager.database.schemaManager.findSchemaObject(
-                                nameObject.name,
-                                nameObject.schema.name,
-                                SchemaObject.DOMAIN);
-
-                        if (domain != null) {
-                            sb.append(Tokens.T_GRANT)
-                              .append(' ')
-                              .append(Tokens.T_USAGE)
-                              .append(' ')
-                              .append(Tokens.T_ON)
-                              .append(' ')
-                              .append(Tokens.T_DOMAIN)
-                              .append(' ')
-                              .append(
-                                  nameObject.getSchemaQualifiedStatementName());
-                        }
-
-                        break;
-
-                    case SchemaObject.TYPE :
-                        Type type =
-                            (Type) granteeManager.database.schemaManager.findSchemaObject(
-                                nameObject.name,
-                                nameObject.schema.name,
-                                SchemaObject.DOMAIN);
-
-                        if (type != null) {
-                            sb.append(Tokens.T_GRANT)
-                              .append(' ')
-                              .append(Tokens.T_USAGE)
-                              .append(' ')
-                              .append(Tokens.T_ON)
-                              .append(' ')
-                              .append(Tokens.T_TYPE)
-                              .append(' ')
-                              .append(
-                                  nameObject.getSchemaQualifiedStatementName());
-                        }
-
-                        break;
-
-                    case SchemaObject.PROCEDURE :
-                    case SchemaObject.FUNCTION :
-                    case SchemaObject.SPECIFIC_ROUTINE :
-                        SchemaObject routine =
-                            granteeManager.database.schemaManager.findSchemaObject(
-                                nameObject.name,
-                                nameObject.schema.name,
-                                nameObject.type);
-
-                        if (routine != null) {
-                            sb.append(Tokens.T_GRANT)
-                              .append(' ')
-                              .append(Tokens.T_EXECUTE)
-                              .append(' ')
-                              .append(Tokens.T_ON)
-                              .append(' ')
-                              .append(Tokens.T_SPECIFIC)
-                              .append(' ');
-
-                            if (routine.getType() == SchemaObject.PROCEDURE) {
-                                sb.append(Tokens.T_PROCEDURE);
-                            } else {
-                                sb.append(Tokens.T_FUNCTION);
-                            }
-
-                            sb.append(' ')
-                              .append(
-                                  nameObject.getSchemaQualifiedStatementName());
-                        }
-
-                        break;
-
-                    default :
+                for (int i = 0; i < statements.size(); i++) {
+                    if (!grantable.contains(statements.get(i))) {
+                        list.add(statements.get(i));
+                    }
                 }
 
-                if (sb.length() == 0) {
-                    continue;
+                for (int i = 0; i < grantable.size(); i++) {
+                    list.add(
+                        grantable.get(i) + ' ' + Tokens.T_WITH + ' '
+                        + Tokens.T_GRANT + ' ' + Tokens.T_OPTION);
                 }
-
-                sb.append(' ')
-                  .append(Tokens.T_TO)
-                  .append(' ')
-                  .append(getName().getStatementName());
-                list.add(sb.toString());
             }
+        }
+
+        return list;
+    }
+
+    /**
+     * Returns the GRANT statements for a right on a database object.
+     */
+    private HsqlArrayList<String> getRightSQL(
+            HsqlName nameObject,
+            Right right) {
+
+        HsqlArrayList<String> list = new HsqlArrayList<>();
+        StringBuilder         sb   = new StringBuilder(128);
+
+        if (right.isEmpty()) {
+            return list;
+        }
+
+        switch (nameObject.type) {
+
+            case SchemaObject.TABLE :
+            case SchemaObject.VIEW :
+                Table table =
+                    granteeManager.database.schemaManager.findUserTable(
+                        nameObject.name,
+                        nameObject.schema.name);
+
+                if (table != null) {
+                    String[] array = right.getTableRightsSQL(table);
+
+                    for (int i = 0; i < array.length; i++) {
+                        sb.setLength(0);
+                        sb.append(Tokens.T_GRANT)
+                          .append(' ')
+                          .append(array[i])
+                          .append(' ')
+                          .append(Tokens.T_ON)
+                          .append(' ')
+                          .append(Tokens.T_TABLE)
+                          .append(' ')
+                          .append(nameObject.getSchemaQualifiedStatementName())
+                          .append(' ')
+                          .append(Tokens.T_TO)
+                          .append(' ')
+                          .append(getName().getStatementName());
+                        list.add(sb.toString());
+                    }
+
+                    sb.setLength(0);
+                }
+
+                break;
+
+            case SchemaObject.SEQUENCE :
+                NumberSequence sequence =
+                    (NumberSequence) granteeManager.database.schemaManager.findSchemaObject(
+                        nameObject.name,
+                        nameObject.schema.name,
+                        SchemaObject.SEQUENCE);
+
+                if (sequence != null) {
+                    sb.append(Tokens.T_GRANT)
+                      .append(' ')
+                      .append(Tokens.T_USAGE)
+                      .append(' ')
+                      .append(Tokens.T_ON)
+                      .append(' ')
+                      .append(Tokens.T_SEQUENCE)
+                      .append(' ')
+                      .append(
+                          nameObject.getSchemaQualifiedStatementName());
+                }
+
+                break;
+
+            case SchemaObject.DOMAIN :
+                Type domain =
+                    (Type) granteeManager.database.schemaManager.findSchemaObject(
+                        nameObject.name,
+                        nameObject.schema.name,
+                        SchemaObject.DOMAIN);
+
+                if (domain != null) {
+                    sb.append(Tokens.T_GRANT)
+                      .append(' ')
+                      .append(Tokens.T_USAGE)
+                      .append(' ')
+                      .append(Tokens.T_ON)
+                      .append(' ')
+                      .append(Tokens.T_DOMAIN)
+                      .append(' ')
+                      .append(
+                          nameObject.getSchemaQualifiedStatementName());
+                }
+
+                break;
+
+            case SchemaObject.TYPE :
+                Type type =
+                    (Type) granteeManager.database.schemaManager.findSchemaObject(
+                        nameObject.name,
+                        nameObject.schema.name,
+                        SchemaObject.DOMAIN);
+
+                if (type != null) {
+                    sb.append(Tokens.T_GRANT)
+                      .append(' ')
+                      .append(Tokens.T_USAGE)
+                      .append(' ')
+                      .append(Tokens.T_ON)
+                      .append(' ')
+                      .append(Tokens.T_TYPE)
+                      .append(' ')
+                      .append(
+                          nameObject.getSchemaQualifiedStatementName());
+                }
+
+                break;
+
+            case SchemaObject.PROCEDURE :
+            case SchemaObject.FUNCTION :
+            case SchemaObject.SPECIFIC_ROUTINE :
+                SchemaObject routine =
+                    granteeManager.database.schemaManager.findSchemaObject(
+                        nameObject.name,
+                        nameObject.schema.name,
+                        nameObject.type);
+
+                if (routine != null) {
+                    sb.append(Tokens.T_GRANT)
+                      .append(' ')
+                      .append(Tokens.T_EXECUTE)
+                      .append(' ')
+                      .append(Tokens.T_ON)
+                      .append(' ')
+                      .append(Tokens.T_SPECIFIC)
+                      .append(' ');
+
+                    if (routine.getType() == SchemaObject.PROCEDURE) {
+                        sb.append(Tokens.T_PROCEDURE);
+                    } else {
+                        sb.append(Tokens.T_FUNCTION);
+                    }
+
+                    sb.append(' ')
+                      .append(
+                          nameObject.getSchemaQualifiedStatementName());
+                }
+
+                break;
+
+            default :
+        }
+
+        if (sb.length() > 0) {
+            sb.append(' ')
+              .append(Tokens.T_TO)
+              .append(' ')
+              .append(getName().getStatementName());
+            list.add(sb.toString());
         }
 
         return list;

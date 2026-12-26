@@ -343,7 +343,40 @@ public class GrantTest extends TestCase {
         "GRANT EXECUTE ON ALL ROUTINES IN SCHEMA public TO r",
         "GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO r",
         "GRANT SELECT ON ALL TABLES IN SCHEMA public TO r",
-        "GRANT ALL ON ALL TABLES IN SCHEMA public TO r"
+        "GRANT ALL ON ALL TABLES IN SCHEMA public TO r",
+
+        // with the grant option, for all or for some of the rights
+        "GRANT SELECT ON t0 TO r WITH GRANT OPTION",
+        "GRANT SELECT(id, b) ON t0 TO r WITH GRANT OPTION",
+        "GRANT ALL ON t0 TO r WITH GRANT OPTION",
+        "GRANT ALL ON v TO r WITH GRANT OPTION",
+        "GRANT SELECT ON t0 TO r; GRANT DELETE ON t0 TO r WITH GRANT OPTION",
+        "GRANT SELECT ON t0 TO r WITH GRANT OPTION; GRANT DELETE ON t0 TO r",
+        "GRANT SELECT ON t0 TO r; GRANT SELECT ON t0 TO r WITH GRANT OPTION",
+        "GRANT SELECT ON t0 TO r WITH GRANT OPTION; GRANT SELECT ON t0 TO r",
+        "GRANT SELECT ON t0 TO r; GRANT SELECT(b) ON t0 TO r WITH GRANT OPTION",
+        "GRANT ALL ON t0 TO r; GRANT SELECT, TRIGGER ON t0 TO r"
+        + " WITH GRANT OPTION",
+        "GRANT ALL ON t0 TO r WITH GRANT OPTION;"
+        + " REVOKE GRANT OPTION FOR UPDATE ON t0 FROM r RESTRICT",
+        "GRANT ALL ON t0 TO r WITH GRANT OPTION;"
+        + " REVOKE GRANT OPTION FOR ALL ON t0 FROM r RESTRICT",
+        "GRANT ALL ON t0 TO r WITH GRANT OPTION;"
+        + " REVOKE UPDATE(id) ON t0 FROM r RESTRICT",
+        "GRANT SELECT, UPDATE ON t0 TO r WITH GRANT OPTION;"
+        + " REVOKE ALL ON t0 FROM r RESTRICT",
+        "GRANT SELECT(\"a\"\"b\") ON \"q\"\"T\" TO r WITH GRANT OPTION",
+        "GRANT REFERENCES(id), TRIGGER ON t0 TO r WITH GRANT OPTION",
+        "GRANT USAGE ON SEQUENCE sq TO r WITH GRANT OPTION",
+        "GRANT USAGE ON DOMAIN dm TO r WITH GRANT OPTION",
+        "GRANT USAGE ON TYPE ty TO r WITH GRANT OPTION",
+        "GRANT EXECUTE ON FUNCTION fu TO r WITH GRANT OPTION",
+        "GRANT EXECUTE ON PROCEDURE pr TO r WITH GRANT OPTION",
+        "GRANT ALL ON ALL TABLES IN SCHEMA public TO r WITH GRANT OPTION",
+        "GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO r"
+        + " WITH GRANT OPTION",
+        "GRANT EXECUTE ON ALL ROUTINES IN SCHEMA public TO r"
+        + " WITH GRANT OPTION"
     };
 
     /** the rights to all the tables, sequences or routines of a schema */
@@ -990,6 +1023,89 @@ public class GrantTest extends TestCase {
         }
 
         return String.join("\n", set);
+    }
+
+    /** a user can pass on the rights after the database is opened again */
+    public void testGrantOption() throws Exception {
+
+        path = dir + "/db";
+
+        // granted to the role of the user, passed on by the user
+        String[][] rights = {
+            { "SELECT", "SELECT", "SELECT(id)", "-SELECT, DELETE", "-DELETE",
+              "-ALL" },
+            { "SELECT(id, b), DELETE", "SELECT(b)", "DELETE, SELECT(id)",
+              "-SELECT", "-SELECT(c)", "-UPDATE(id)" },
+            { "ALL", "ALL", "INSERT", "REFERENCES(b), TRIGGER" },
+            { "SELECT FILTER(WHERE id > 1), UPDATE(b) FILTER(WHERE id > 2)",
+              "SELECT FILTER(WHERE id > 1)", "SELECT(c) FILTER(WHERE id > 1)",
+              "UPDATE(b) FILTER(WHERE id > 2)", "-SELECT",
+              "-SELECT FILTER(WHERE id > 0)", "-UPDATE(b)",
+              "-UPDATE FILTER(WHERE id > 2)" }
+        };
+
+        try (Connection c = connect("SA"); Statement s = c.createStatement()) {
+            create(s, rights.length);
+
+            for (int i = 0; i < rights.length; i++) {
+                s.execute("GRANT INSERT(c), UPDATE(c), DELETE ON t" + i
+                          + " TO r");
+                s.execute("GRANT " + rights[i][0] + " ON t" + i
+                          + " TO r WITH GRANT OPTION");
+            }
+        }
+
+        for (String end : new String[] {
+            "CHECKPOINT", "SHUTDOWN IMMEDIATELY", "SHUTDOWN",
+            "SHUTDOWN SCRIPT", "SHUTDOWN COMPACT", "SHUTDOWN"
+        }) {
+            for (int i = 0; i < rights.length; i++) {
+                for (int j = 1; j < rights[i].length; j++) {
+                    String  sql     = rights[i][j];
+                    boolean allowed = !sql.startsWith("-");
+
+                    if (!allowed) {
+                        sql = sql.substring(1);
+                    }
+
+                    String message = sql + " of " + rights[i][0] + ", before "
+                                     + end;
+
+                    try (Connection c = connect("SA");
+                            Statement s = c.createStatement()) {
+                        s.execute("CREATE ROLE q");
+                    }
+
+                    try (Connection c = connect("U");
+                            Statement s = c.createStatement()) {
+                        s.execute("GRANT " + sql + " ON t" + i + " TO q");
+
+                        // a right that cannot be granted is only a warning
+                        assertEquals(message, allowed,
+                                     s.getWarnings() == null);
+
+                        try (ResultSet rs = s.executeQuery(
+                                "SELECT COUNT(*) FROM"
+                                + " INFORMATION_SCHEMA.TABLE_PRIVILEGES"
+                                + " WHERE grantee = 'Q' AND grantor = 'U'"
+                                + " AND is_grantable = 'NO'")) {
+                            rs.next();
+                            assertEquals(message, allowed, rs.getInt(1) > 0);
+                        }
+                    }
+
+                    try (Connection c = connect("SA");
+                            Statement s = c.createStatement()) {
+                        s.execute("DROP ROLE q");
+                    }
+                }
+            }
+
+            try (Connection c = connect("SA");
+                    Statement s = c.createStatement()) {
+                s.execute(end);
+            }
+        }
     }
 
     private static String allRights(Statement s, int i) throws SQLException {
