@@ -1649,7 +1649,14 @@ public class Table extends TableBase implements SchemaObject {
         }
 
         for (int i = 0; i < tn.columnCount; i++) {
-            tn.getColumn(i).compile(session, tn);
+            ColumnSchema column = tn.getColumn(i);
+
+            if (column.isGenerated()
+                    && ArrayUtil.find(columns, column) == -1) {
+                column.recompile(session, tn);
+            } else {
+                column.compile(session, tn);
+            }
         }
 
         return tn;

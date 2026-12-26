@@ -35,6 +35,7 @@ import org.hsqldb.HsqlNameManager.HsqlName;
 import org.hsqldb.RangeGroup.RangeGroupSimple;
 import org.hsqldb.error.Error;
 import org.hsqldb.error.ErrorCode;
+import org.hsqldb.error.HsqlException;
 import org.hsqldb.lib.Iterator;
 import org.hsqldb.lib.OrderedHashSet;
 import org.hsqldb.rights.Grantee;
@@ -160,6 +161,31 @@ public class ColumnSchema extends ColumnBase implements SchemaObject {
         }
 
         setReferences();
+    }
+
+    /**
+     * Compiles the expression of a generated column of a new table. The
+     * expression is read from its SQL, as the one of the old table has been
+     * resolved with its columns, and the old table can stay in use.
+     */
+    void recompile(Session session, Table table) {
+
+        Scanner   scanner = new Scanner(session, generatingExpression.getSQL());
+        ParserDQL parser  = new ParserDQL(session, scanner, null);
+
+        parser.compileContext.setNextRangeVarIndex(0);
+        parser.read();
+        setGeneratingExpression(parser.XreadValueExpression());
+
+        try {
+            compile(session, table);
+        } catch (HsqlException e) {
+            throw Error.error(
+                e,
+                ErrorCode.X_42502,
+                columnName.getSchemaQualifiedStatementName() + " ("
+                + e.getMessage() + ')');
+        }
     }
 
     public String getSQL() {
