@@ -1814,12 +1814,17 @@ public class TableWorks {
                 throw Error.error(ErrorCode.X_42526);
             }
 
-            table.checkColumnInFKConstraint(
-                colIndex,
-                SchemaObject.ReferentialAction.SET_NULL);
             checkColumnNullable(column, colIndex);
             removeColumnNotNullConstraints(colIndex);
         } else {
+
+            // earlier versions allowed this, the log may contain it
+            if (!session.isProcessingLog()) {
+                table.checkColumnInFKConstraint(
+                    colIndex,
+                    SchemaObject.ReferentialAction.SET_NULL);
+            }
+
             HsqlName constName = database.nameManager.newAutoName(
                 "CT",
                 table.getSchemaName(),

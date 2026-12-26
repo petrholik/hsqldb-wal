@@ -330,6 +330,73 @@ public class NotNullConstraintTest extends TestCase {
         assertEquals("3 null 5|", rows("SELECT * FROM w"));
     }
 
+    /** a column that a FOREIGN KEY sets to null must be nullable */
+    public void testSetNullAction() throws SQLException {
+
+        execute("CREATE TABLE p(k INT PRIMARY KEY, m INT, CONSTRAINT up"
+                + " UNIQUE (k, m))", "INSERT INTO p VALUES (1, 1), (2, 2)");
+
+        for (String action : new String[] {
+            "ON DELETE SET NULL", "ON UPDATE SET NULL",
+            "ON DELETE CASCADE ON UPDATE SET NULL",
+            "ON DELETE SET NULL ON UPDATE SET DEFAULT"
+        }) {
+            for (String columns : new String[] {
+                "a INT DEFAULT 1 REFERENCES p " + action + ", b INT",
+                "a INT DEFAULT 1, b INT DEFAULT 1,"
+                + " FOREIGN KEY (b, a) REFERENCES p(k, m) " + action
+            }) {
+                String message = columns;
+
+                create("MEMORY", columns);
+                execute("INSERT INTO t VALUES (1, 1, 1), (2, 2, 2)");
+                checkState("42533",
+                           "ALTER TABLE t ALTER COLUMN a SET NOT NULL");
+                assertEquals(message, "YES|",
+                             rows("SELECT IS_NULLABLE FROM INFORMATION_SCHEMA"
+                                  + ".COLUMNS WHERE TABLE_NAME = 'T'"
+                                  + " AND COLUMN_NAME = 'A'"));
+
+                // the action works
+                connection.setAutoCommit(false);
+
+                if (action.contains("DELETE SET NULL")) {
+                    execute("DELETE FROM p WHERE k = 2");
+                } else {
+                    execute("UPDATE p SET k = 3 WHERE k = 2");
+                }
+
+                assertEquals(message, "2|",
+                             rows("SELECT id FROM t WHERE a IS NULL"));
+                connection.rollback();
+                connection.setAutoCommit(true);
+                execute("DROP TABLE t");
+            }
+        }
+
+        // constraints with other actions, or added before the column is changed
+        for (String action : new String[] {
+            "", "ON DELETE CASCADE", "ON DELETE SET DEFAULT ON UPDATE CASCADE"
+        }) {
+            create("MEMORY", "a INT DEFAULT 1 REFERENCES p " + action);
+            execute("INSERT INTO t VALUES (1, 1), (2, 2)",
+                    "ALTER TABLE t ALTER COLUMN a SET NOT NULL");
+            checkState("23502", "INSERT INTO t VALUES (3, NULL)");
+            execute("ALTER TABLE t ALTER COLUMN a SET NULL",
+                    "INSERT INTO t VALUES (3, NULL)", "DROP TABLE t");
+        }
+
+        // the column can be made nullable when the action was added first
+        create("MEMORY",
+               "a INT CONSTRAINT f REFERENCES p ON DELETE SET NULL");
+        execute("ALTER TABLE t ADD CONSTRAINT nn CHECK (a IS NOT NULL)",
+                "INSERT INTO t VALUES (1, 1)");
+        checkState("23502", "DELETE FROM p WHERE k = 1");
+        execute("ALTER TABLE t ALTER COLUMN a SET NULL",
+                "DELETE FROM p WHERE k = 1");
+        assertEquals("1 null|", rows("SELECT * FROM t"));
+    }
+
     public void testReopen() throws SQLException {
 
         for (String mode : new String[] {
