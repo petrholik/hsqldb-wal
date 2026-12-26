@@ -250,18 +250,33 @@ public class RangeVariable {
     public void setFilterExpression(Session session, Expression expr) {
 
         if (expr != null) {
-            RangeGroup ranges = new RangeGroupSimple(
-                new RangeVariable[]{ this },
-                false);
-
-            expr.resolveColumnReferences(
-                session,
-                ranges,
-                RangeGroup.emptyArray,
-                null);
-            expr.resolveTypes(session, null);
+            resolveFilterExpression(session, expr);
 
             filterCondition = expr;
+        }
+    }
+
+    /**
+     * The names in the filter of a GRANT are those of the table. They must not
+     * be looked up in the alias and the column list used by the statement.
+     */
+    void resolveFilterExpression(Session session, Expression expr) {
+
+        RangeVariable range = new RangeVariable(rangeTable, rangePosition);
+        RangeVariable[] ranges = new RangeVariable[]{ range };
+
+        expr.resolveColumnReferences(
+            session,
+            new RangeGroupSimple(ranges, false),
+            RangeGroup.emptyArray,
+            null);
+        expr.replaceRangeVariables(ranges, new RangeVariable[]{ this });
+        expr.resolveTypes(session, null);
+
+        for (int i = 0; i < range.usedColumns.length; i++) {
+            if (range.usedColumns[i]) {
+                addColumn(i);
+            }
         }
     }
 

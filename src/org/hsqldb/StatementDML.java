@@ -304,12 +304,7 @@ public class StatementDML extends StatementDMQL {
 
         filter = filter.duplicate();
 
-        filter.resolveColumnReferences(
-            session,
-            new RangeGroupSimple(new RangeVariable[]{ range }, false),
-            RangeGroup.emptyArray,
-            null);
-        filter.resolveTypes(session, null);
+        range.resolveFilterExpression(session, filter);
         addSubqueries(filter);
 
         return filter;
