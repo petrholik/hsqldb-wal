@@ -200,6 +200,41 @@ public class OuterJoinTest extends TestCase {
         testRandomUsing(false);
     }
 
+    /** the names of USING are those of the column lists of the tables */
+    public void testColumnLists() throws Exception {
+
+        st.execute("CREATE TABLE a(id INT PRIMARY KEY, x INT)");
+        st.execute("CREATE TABLE b(id INT PRIMARY KEY, x INT, z INT)");
+        st.execute("INSERT INTO a VALUES (1, 1), (2, 5)");
+        st.execute("INSERT INTO b VALUES (1, 5, 7), (3, 2, 9)");
+        check("[[2, 5, 3, 9]]",
+              "SELECT * FROM a JOIN b b(x, id, n) USING (id)");
+        check("[[5, 2, 1, 7]]",
+              "SELECT * FROM a a(x, id) JOIN b b(u, id, v) USING (id)");
+        check("[[1, 1, 5, 7]]",
+              "SELECT * FROM a a(k, l) JOIN b b(k, m, n) USING (k)");
+        check("[[1, 1, 5, 7]]",
+              "SELECT * FROM a a(k, l) NATURAL JOIN b b(k, m, n)");
+        check("[[1, 1, null, null], [5, 2, 1, 7]]",
+              "SELECT * FROM a a(l, k) LEFT JOIN b b(m, k, n) USING (k)");
+        check("[[2, 3, null, 9], [5, 1, 2, 7]]",
+              "SELECT * FROM a a(l, k) RIGHT JOIN b b(m, k, n) USING (k)"
+              .replace("SELECT *", "SELECT k, m, l, n"));
+        check("[[1]]", "SELECT k FROM a a(k, l) JOIN b b(k, m, n) USING (k)");
+        check("[[1, 5]]",
+              "SELECT a.k, b.m FROM a a(k, l) JOIN b b(k, m, n) USING (k)");
+
+        for (String sql : new String[] {
+            "SELECT * FROM a a(k, l) JOIN b USING (k)",
+            "SELECT * FROM a JOIN b b(k, m, n) USING (id)",
+            "SELECT * FROM a a(k, l) JOIN b b(k, m, n) USING (id)"
+        }) {
+            assertTrue(sql, query(st, sql).toString().contains("not found"));
+        }
+
+        testRandomUsing(true);
+    }
+
     private Integer[][][] usingTables;
 
     private void testRandomUsing(boolean columnLists) throws SQLException {

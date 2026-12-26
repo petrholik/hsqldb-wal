@@ -606,7 +606,7 @@ public class RangeVariable {
 
             for (int i = 0; i < count; i++) {
                 Expression e          = exprList.get(i);
-                String     columnName = e.getColumnName();
+                String     columnName = e.getAlias();
 
                 if (namedJoinColumns.contains(columnName)) {
                     if (position != i) {

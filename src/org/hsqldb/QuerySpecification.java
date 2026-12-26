@@ -918,12 +918,11 @@ public class QuerySpecification extends QueryExpression {
                 range.rangeTable.columnList;
 
             for (int j = 0; j < columnList.size(); j++) {
-                ColumnSchema column       = columnList.get(j);
-                String       name         = range.getColumnAlias(j).name;
-                boolean      columnInList = nameSet.contains(name);
+                String  name         = range.getColumnAlias(j).name;
+                boolean columnInList = nameSet.contains(name);
                 boolean namedJoin = range.namedJoinColumns != null
                                     && range.namedJoinColumns.contains(name);
-                boolean      repeated     = !namedJoin && !set.add(name);
+                boolean repeated     = !namedJoin && !set.add(name);
 
                 if (repeated && (!fullList || columnInList)) {
                     throw Error.error(ErrorCode.X_42578, name);
@@ -935,12 +934,11 @@ public class QuerySpecification extends QueryExpression {
 
                 joinColumnNames.add(name);
 
-                int leftPosition = range.rangeTable.getColumnIndex(
-                    column.getNameString());
-                int rightPosition = rightRange.rangeTable.getColumnIndex(name);
+                // the names may be those of a column list after the table
+                int        rightPosition = rightRange.findColumn(name);
                 Expression e = new ExpressionLogical(
                     range,
-                    leftPosition,
+                    j,
                     rightRange,
                     rightPosition);
                 ExpressionColumn col = range.getColumnExpression(name);
@@ -950,7 +948,7 @@ public class QuerySpecification extends QueryExpression {
                         new Expression[]{ e.getLeftNode(), e.getRightNode() },
                         name);
 
-                    range.addNamedJoinColumnExpression(name, col, leftPosition);
+                    range.addNamedJoinColumnExpression(name, col, j);
 
                     result = ExpressionLogical.andExpressions(result, e);
 

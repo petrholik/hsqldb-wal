@@ -803,10 +803,10 @@ public class ParserDQL extends ParserBase {
             boolean withPrefix) {
 
         while (true) {
-            ColumnSchema col = readSimpleColumnName(rangeVar, withPrefix);
+            String name = readSimpleColumnName(rangeVar, withPrefix);
 
-            if (!columns.add(col.getName().name)) {
-                throw Error.error(ErrorCode.X_42579, col.getName().name);
+            if (!columns.add(name)) {
+                throw Error.error(ErrorCode.X_42579, name);
             }
 
             if (readIfThis(Tokens.COMMA)) {
@@ -7754,11 +7754,7 @@ public class ParserDQL extends ParserBase {
         return new ExpressionPeriodOp(OpTypes.RANGE_OVERLAPS, left, right);
     }
 
-    ColumnSchema readSimpleColumnName(
-            RangeVariable rangeVar,
-            boolean withPrefix) {
-
-        ColumnSchema column = null;
+    String readSimpleColumnName(RangeVariable rangeVar, boolean withPrefix) {
 
         checkIsIdentifier();
 
@@ -7775,11 +7771,9 @@ public class ParserDQL extends ParserBase {
             throw Error.error(ErrorCode.X_42501, token.tokenString);
         }
 
-        column = rangeVar.getTable().getColumn(index);
-
         read();
 
-        return column;
+        return rangeVar.getColumnAlias(index).name;
     }
 
     ColumnSchema readSimpleColumnName(Table table, boolean withPrefix) {
