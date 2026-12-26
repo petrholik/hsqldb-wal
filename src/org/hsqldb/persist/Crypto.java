@@ -284,6 +284,8 @@ public class Crypto {
             throw Error.error(ErrorCode.X_S0531, e);
         } catch (NoSuchProviderException e) {
             throw Error.error(ErrorCode.X_S0531, e);
+        } catch (IllegalArgumentException e) {
+            throw Error.error(ErrorCode.X_S0531, e);
         }
     }
 

@@ -1263,6 +1263,10 @@ public class CharacterType extends Type {
 
     public static CharacterType getCharacterType(int type, long length) {
 
+        if (type != Types.SQL_CLOB) {
+            length = Math.min(length, maxCharPrecision);
+        }
+
         switch (type) {
 
             case Types.SQL_CHAR :
@@ -1296,6 +1300,8 @@ public class CharacterType extends Type {
 
             case Types.SQL_VARCHAR :
             case Types.SQL_CHAR :
+                length = Math.min(length, maxCharPrecision);
+
                 return new CharacterType(collation, type, (int) length);
 
             case Types.SQL_CLOB :

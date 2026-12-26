@@ -345,11 +345,15 @@
 
     <para><literal>HEX( &lt;numeric value expr&gt; )</literal></para>
 
+    <para><literal>HEX( &lt;char value expr&gt; )</literal></para>
+
     <para>Returns a character string of hexadecimal digits and letters
     representing the <literal>&lt;binary value expr&gt;</literal>. Exactly the
     same as the <literal>RAWTOHEX</literal> function. With
     <literal>&lt;numeric value expr&gt;</literal> the hexadecimal digits
-    represent the number in base 16 (HyperSQL)</para>
+    represent the integer part of the number in base 16, which must be in the
+    range of BIGINT. With <literal>&lt;char value expr&gt;</literal> they
+    represent the characters of the string in ISO-8859-1. (HyperSQL)</para>
 
     <indexterm significance="preferred" type="sql">
       <primary>HEXTORAW function</primary>

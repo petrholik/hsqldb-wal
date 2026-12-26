@@ -1473,7 +1473,7 @@ public class FunctionCustom extends FunctionSQL {
             }
 
             case FUNC_FROM_BASE64 : {
-                String val = (String) data[0];
+                String val = getStringArgument(session, data, 0);
 
                 if (val == null) {
                     return null;
@@ -1481,20 +1481,23 @@ public class FunctionCustom extends FunctionSQL {
 
                 val = val.trim();
 
-                byte[] bytes = java.util.Base64.getDecoder().decode(val);
+                try {
+                    byte[] bytes = java.util.Base64.getDecoder().decode(val);
 
-                return new BinaryData(bytes, false);
+                    return new BinaryData(bytes, false);
+                } catch (IllegalArgumentException e) {
+                    throw Error.error(ErrorCode.X_22018, e);
+                }
             }
 
             case FUNC_TO_BASE64 : {
-                BinaryData val = (BinaryData) data[0];
-
-                if (val == null) {
+                if (data[0] == null) {
                     return null;
                 }
 
                 return java.util.Base64.getEncoder()
-                                       .encodeToString(val.getBytes());
+                                       .encodeToString(
+                                           getBytesArgument(session, data, 0));
             }
 
             case FUNC_TO_CHAR : {
@@ -1680,7 +1683,7 @@ public class FunctionCustom extends FunctionSQL {
                     try {
                         if (dataType.isBinaryType()) {
                             byte[] bytes = StringConverter.toBinaryUUID(
-                                (String) data[0]);
+                                getStringArgument(session, data, 0));
 
                             return new BinaryData(bytes, false);
                         } else {
@@ -1977,7 +1980,7 @@ public class FunctionCustom extends FunctionSQL {
                     return null;
                 }
 
-                String s = (String) data[0];
+                String s = getStringArgument(session, data, 0);
 
                 return new String(soundex(s), 0, 4);
             }
@@ -2101,8 +2104,8 @@ public class FunctionCustom extends FunctionSQL {
                     }
                 }
 
-                char[] s1 = soundex((String) data[0]);
-                char[] s2 = soundex((String) data[1]);
+                char[] s1 = soundex(getStringArgument(session, data, 0));
+                char[] s2 = soundex(getStringArgument(session, data, 1));
                 int    e  = 0;
 
                 if (s1[0] == s2[0]) {
@@ -2131,16 +2134,17 @@ public class FunctionCustom extends FunctionSQL {
                 }
 
                 if (nodes[0].dataType.isBinaryType()) {
-                    return dataType.convertToType(
+                    return StringConverter.byteArrayToHexString(
+                        getBytesArgument(session, data, 0));
+                } else if (nodes[0].dataType.isNumberType()) {
+                    Number val = (Number) Type.SQL_BIGINT.convertToType(
                         session,
                         data[0],
                         nodes[0].dataType);
-                } else if (nodes[0].dataType.isNumberType()) {
-                    long val = ((Number) data[0]).longValue();
 
-                    return Long.toHexString(val);
+                    return Long.toHexString(val.longValue());
                 } else {
-                    String val   = ((String) data[0]);
+                    String val   = getStringArgument(session, data, 0);
                     byte[] bytes = val.getBytes(JavaSystem.CS_ISO_8859_1);
 
                     return StringConverter.byteArrayToHexString(bytes);
@@ -2154,7 +2158,7 @@ public class FunctionCustom extends FunctionSQL {
 
                 try {
                     return StringConverter.unicodeEscapedToString(
-                        (String) data[0]);
+                        getStringArgument(session, data, 0));
                 } catch (Throwable e) {
                     throw Error.error(e, ErrorCode.X_42586, null);
                 }
@@ -2175,13 +2179,8 @@ public class FunctionCustom extends FunctionSQL {
                     return null;
                 }
 
-                BlobData binary = (BlobData) data[0];
-                byte[] bytes = binary.getBytes(
-                    session,
-                    0,
-                    (int) binary.length(session));
-
-                return StringConverter.byteArrayToHexString(bytes);
+                return StringConverter.byteArrayToHexString(
+                    getBytesArgument(session, data, 0));
             }
 
             case FUNC_REPEAT : {
@@ -2456,15 +2455,19 @@ public class FunctionCustom extends FunctionSQL {
             }
 
             case FUNC_CRYPT_KEY : {
+                if (data[0] == null) {
+                    return null;
+                }
+
                 byte[] bytes = Crypto.getNewKey(
-                    (String) data[0],
-                    (String) data[1]);
+                    getStringArgument(session, data, 0),
+                    getStringArgument(session, data, 1));
 
                 return StringConverter.byteArrayToHexString(bytes);
             }
 
             case FUNC_LOAD_FILE : {
-                String fileName = (String) data[0];
+                String fileName = getStringArgument(session, data, 0);
 
                 if (fileName == null) {
                     return null;
@@ -2473,9 +2476,13 @@ public class FunctionCustom extends FunctionSQL {
                 switch (dataType.typeCode) {
 
                     case Types.SQL_CLOB :
+                        if (data[1] == null) {
+                            return null;
+                        }
+
                         return session.sessionData.createClobFromFile(
                             fileName,
-                            (String) data[1]);
+                            getStringArgument(session, data, 1));
 
                     case Types.SQL_BLOB :
                     default :
@@ -2902,11 +2909,20 @@ public class FunctionCustom extends FunctionSQL {
 
                 return;
 
+            case FUNC_LOB_ID :
+                if (nodes[0].dataType != null
+                        && !nodes[0].dataType.isLobType()) {
+                    throw Error.error(ErrorCode.X_42561);
+                }
+
+                dataType = Type.SQL_BIGINT;
+
+                return;
+
             case FUNC_SESSION_ID :
             case FUNC_ACTION_ID :
             case FUNC_TRANSACTION_ID :
             case FUNC_TRANSACTION_SIZE :
-            case FUNC_LOB_ID :
             case FUNC_IDENTITY :
                 dataType = Type.SQL_BIGINT;
 
@@ -3827,6 +3843,11 @@ public class FunctionCustom extends FunctionSQL {
                     nodes[1].dataType = Type.SQL_VARCHAR;
                 }
 
+                if (!nodes[0].dataType.isCharacterType()
+                        || !nodes[1].dataType.isCharacterType()) {
+                    throw Error.error(ErrorCode.X_42561);
+                }
+
                 dataType = Type.SQL_INTEGER;
                 break;
             }
@@ -3857,7 +3878,12 @@ public class FunctionCustom extends FunctionSQL {
                     throw Error.error(ErrorCode.X_42561);
                 }
 
-                dataType = getVaryingType(nodes[0].dataType);
+                dataType = nodes[0].dataType.isLobType()
+                           ? CharacterType.getCharacterType(
+                               Types.SQL_VARCHAR,
+                               nodes[0].dataType.precision,
+                               nodes[0].dataType.getCollation())
+                           : getVaryingType(nodes[0].dataType);
                 break;
             }
 
@@ -3910,6 +3936,11 @@ public class FunctionCustom extends FunctionSQL {
                 if (nodes[0].dataType.isNumberType()) {
                     dataType = Type.SQL_VARCHAR_DEFAULT;
                     break;
+                }
+
+                if (!nodes[0].dataType.isBinaryType()
+                        && !nodes[0].dataType.isCharacterType()) {
+                    throw Error.error(ErrorCode.X_42561);
                 }
 
                 dataType = nodes[0].dataType.precision == 0
@@ -4116,8 +4147,11 @@ public class FunctionCustom extends FunctionSQL {
                 } else {
                     dataType = Type.SQL_CLOB;
 
-                    if (nodes[1].dataType == null
-                            || !nodes[1].dataType.isCharacterType()) {
+                    if (nodes[1].dataType == null) {
+                        nodes[1].dataType = Type.SQL_VARCHAR_DEFAULT;
+                    }
+
+                    if (!nodes[1].dataType.isCharacterType()) {
                         throw Error.error(ErrorCode.X_42561);
                     }
                 }
@@ -5073,6 +5107,21 @@ public class FunctionCustom extends FunctionSQL {
         }
 
         return (int) length * count;
+    }
+
+    private static byte[] getBytesArgument(
+            Session session,
+            Object[] data,
+            int index) {
+
+        BlobData value  = (BlobData) data[index];
+        long     length = value.length(session);
+
+        if (length > Integer.MAX_VALUE) {
+            throw Error.error(ErrorCode.X_22001);
+        }
+
+        return value.getBytes(session, 0, (int) length);
     }
 
     private static String getStringArgument(
