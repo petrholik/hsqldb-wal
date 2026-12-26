@@ -502,6 +502,41 @@ public class Grantee implements SchemaObject {
     }
 
     /**
+     * Updates the rights to the columns of a changed table or view.
+     */
+    void updateColumns(Table table) {
+
+        HsqlName             name   = table.getName();
+        HsqlArrayList<Right> rights = new HsqlArrayList<>();
+        Iterator<Right>      it     = directRightsMap.getValuesIterator(name);
+
+        while (it.hasNext()) {
+            rights.add(it.next());
+        }
+
+        for (int i = 0; i < rights.size(); i++) {
+            Right right = rights.get(i);
+
+            right.updateColumns(table);
+
+            if (right.isEmpty()) {
+                directRightsMap.remove(name, right);
+                right.grantor.grantedRightsMap.remove(name, right);
+            }
+        }
+
+        Right right = fullRightsMap.get(name);
+
+        if (right != null) {
+            right.updateColumns(table);
+
+            if (right.isEmpty()) {
+                fullRightsMap.remove(name);
+            }
+        }
+    }
+
+    /**
      * Revokes all rights from this Grantee object.  The map is cleared and
      * the database administrator role attribute is set false.
      */

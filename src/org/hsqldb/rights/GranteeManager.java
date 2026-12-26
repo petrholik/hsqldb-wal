@@ -42,6 +42,7 @@ import org.hsqldb.RoutineSchema;
 import org.hsqldb.SchemaObject;
 import org.hsqldb.Session;
 import org.hsqldb.SqlInvariants;
+import org.hsqldb.Table;
 import org.hsqldb.Tokens;
 import org.hsqldb.error.Error;
 import org.hsqldb.error.ErrorCode;
@@ -593,6 +594,19 @@ public class GranteeManager {
 
                 g.revokeDbObject(name);
             }
+        }
+    }
+
+    /**
+     * Updates the rights to the columns of a changed table or view in all
+     * Grantee objects.
+     */
+    public void updateColumns(Table table) {
+
+        for (int i = 0; i < map.size(); i++) {
+            Grantee g = map.get(i);
+
+            g.updateColumns(table);
         }
     }
 

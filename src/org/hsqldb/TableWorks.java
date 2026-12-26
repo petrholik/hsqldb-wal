@@ -1295,6 +1295,7 @@ public class TableWorks {
             database.schemaManager.removeSchemaObject(columnNames.get(i));
         }
 
+        database.getGranteeManager().updateColumns(tn);
         setNewTableInSchema(tn);
         setNewTablesInSchema(tableSet);
         updateConstraints(tn, emptySet);

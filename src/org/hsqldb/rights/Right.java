@@ -498,17 +498,44 @@ public final class Right {
         return isFullDelete || !right.isFullDelete;
     }
 
-    void removeDroppedColumns(OrderedHashSet<HsqlName> columnSet, Table table) {
+    /**
+     * Removes the columns that the changed table or view no longer has. The
+     * columns of a changed view have new HsqlName objects.
+     */
+    void updateColumns(Table table) {
 
-        for (int i = 0; i < columnSet.size(); i++) {
-            HsqlName name = columnSet.get(i);
+        selectColumnSet     = getCurrentColumns(table, selectColumnSet);
+        insertColumnSet     = getCurrentColumns(table, insertColumnSet);
+        updateColumnSet     = getCurrentColumns(table, updateColumnSet);
+        referencesColumnSet = getCurrentColumns(table, referencesColumnSet);
+        triggerColumnSet    = getCurrentColumns(table, triggerColumnSet);
 
-            if (table.findColumn(name.name) >= 0) {
-                columnSet.remove(i);
+        if (grantableRights != null) {
+            grantableRights.updateColumns(table);
+        }
+    }
 
-                i--;
+    private static OrderedHashSet<HsqlName> getCurrentColumns(
+            Table table,
+            OrderedHashSet<HsqlName> set) {
+
+        if (set == null) {
+            return null;
+        }
+
+        OrderedHashSet<HsqlName> newSet = new OrderedHashSet<>();
+
+        for (int i = 0; i < set.size(); i++) {
+            int index = table.findColumn(set.get(i).name);
+
+            if (index >= 0) {
+                newSet.add(table.getColumn(index).getName());
             }
         }
+
+        return newSet.isEmpty()
+               ? null
+               : newSet;
     }
 
     public OrderedHashSet<HsqlName> getColumnsForPrivilege(

@@ -1087,6 +1087,8 @@ public class StatementSchema extends Statement {
                     try {
                         schemaManager.recompileDependentObjects(set);
                         schemaManager.replaceReferences(oldView, view);
+                        session.database.getGranteeManager()
+                                        .updateColumns(view);
                     } catch (HsqlException e) {
                         schemaManager.setTable(i, oldView);
                         schemaManager.recompileDependentObjects(set);

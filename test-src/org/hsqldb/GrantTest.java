@@ -1,0 +1,291 @@
+/* Copyright (c) 2026, Holik Labs s.r.o.
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions are met:
+ *
+ * Redistributions of source code must retain the above copyright notice, this
+ * list of conditions and the following disclaimer.
+ *
+ * Redistributions in binary form must reproduce the above copyright notice,
+ * this list of conditions and the following disclaimer in the documentation
+ * and/or other materials provided with the distribution.
+ *
+ * Neither the name of Holik Labs s.r.o. nor the names of its contributors
+ * may be used to endorse or promote products derived from this software
+ * without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ * ARE DISCLAIMED. IN NO EVENT SHALL HOLIK LABS S.R.O. OR CONTRIBUTORS BE
+ * LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+ * POSSIBILITY OF SUCH DAMAGE.
+ */
+
+
+package org.hsqldb;
+
+import java.io.File;
+
+import java.nio.file.Files;
+
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+
+import java.util.Arrays;
+import java.util.TreeSet;
+
+import junit.framework.TestCase;
+
+/**
+ * The rights to tables, views and other objects after a change of the objects
+ * and after the database is opened again.
+ */
+public class GrantTest extends TestCase {
+
+    private File   dir;
+    private int    count;
+    private String path;
+
+    protected void setUp() throws Exception {
+        dir = Files.createTempDirectory("grant").toFile();
+    }
+
+    protected void tearDown() {
+        delete(dir);
+    }
+
+    /** the rights to a dropped column are removed */
+    public void testDropColumn() throws Exception {
+
+        String[] grants = {
+            "SELECT(b)", "SELECT(id, b)", "SELECT(b, c)", "SELECT",
+            "INSERT(b), UPDATE(b)", "INSERT(id, b), UPDATE(b, c)",
+            "SELECT(b), DELETE", "UPDATE(b), SELECT", "SELECT(b), UPDATE(c)",
+            "ALL"
+        };
+
+        // the changes, then the columns: added, or with the previous name
+        String[][] changes = {
+            { "ALTER TABLE t DROP COLUMN b", "ID", "C" },
+            { "ALTER TABLE t DROP COLUMN c", "ID", "B" },
+            { "ALTER TABLE t DROP COLUMN b, DROP COLUMN c", "ID" },
+            { "ALTER TABLE t DROP COLUMN b; ALTER TABLE t ADD COLUMN b INT",
+              "ID", "+B", "C" },
+            { "ALTER TABLE t ALTER COLUMN b RENAME TO d", "ID", "B D", "C" },
+            { "ALTER TABLE t ALTER COLUMN b RENAME TO d;"
+              + " ALTER TABLE t ALTER COLUMN c RENAME TO b;"
+              + " ALTER TABLE t DROP COLUMN d", "ID", "C B" },
+            { "ALTER TABLE t ADD COLUMN d INT BEFORE b", "ID", "+D", "B", "C" },
+            { "ALTER TABLE t ALTER COLUMN b SET DATA TYPE BIGINT", "ID", "B",
+              "C" }
+        };
+
+        for (String[] change : changes) {
+            path = dir + "/" + count++ + "/db";
+
+            try (Connection c = connect("SA");
+                    Statement s = c.createStatement()) {
+                create(s, grants.length);
+
+                String[] expected = new String[grants.length];
+
+                for (int i = 0; i < grants.length; i++) {
+                    String table = "t" + i;
+
+                    s.execute("GRANT " + grants[i] + " ON " + table + " TO r");
+
+                    expected[i] = change(rights(s, table), grants[i], change);
+
+                    for (String sql : change[0].split("; ")) {
+                        s.execute(sql.replace(" t ", " " + table + " "));
+                    }
+                }
+
+                check(grants, change[0], "t", expected);
+            }
+        }
+    }
+
+    /** the rights to the columns after the change */
+    private static String change(String rights, String grant,
+                                 String[] columns) {
+
+        TreeSet<String> set = new TreeSet<>();
+
+        for (String type : new String[] {
+            "SELECT", "INSERT", "UPDATE", "REFERENCES", "TRIGGER"
+        }) {
+            boolean full = grant.equals("ALL")
+                           || Arrays.asList(grant.split(", ")).contains(type);
+
+            for (int i = 1; i < columns.length; i++) {
+                String[] names = columns[i].split(" ");
+
+                if (names[0].startsWith("+")
+                        ? full
+                        : rights.contains(type + " " + names[0])) {
+                    set.add(type + " "
+                            + names[names.length - 1].replace("+", ""));
+                }
+            }
+        }
+
+        return set.toString();
+    }
+
+    /** the rights to the columns of a changed view */
+    public void testAlterView() throws Exception {
+
+        String[][] views = {
+            { "SELECT id, b, c FROM t0", "[SELECT B, SELECT ID]" },
+            { "SELECT b, id FROM t0", "[SELECT B, SELECT ID]" },
+            { "SELECT id, c AS b FROM t0", "[SELECT B, SELECT ID]" },
+            { "SELECT id, c FROM t0", "[SELECT ID]" },
+            { "SELECT c FROM t0", "[]" },
+            { "SELECT b, c AS d FROM t0", "[SELECT B]" }
+        };
+
+        path = dir + "/db";
+
+        try (Connection c = connect("SA"); Statement s = c.createStatement()) {
+            String[] messages = new String[views.length];
+            String[] expected = new String[views.length];
+
+            create(s, 1);
+
+            for (int i = 0; i < views.length; i++) {
+                String view = "v" + i;
+
+                messages[i] = views[i][0];
+                expected[i] = views[i][1];
+
+                s.execute("CREATE VIEW " + view + " AS SELECT * FROM t0");
+                s.execute("GRANT SELECT(id, b) ON " + view + " TO r");
+                s.execute("ALTER VIEW " + view + " AS " + views[i][0]);
+            }
+
+            check(messages, "", "v", expected);
+        }
+    }
+
+    /** the rights now and after the database is opened again */
+    private void check(String[] messages, String change, String table,
+                       String[] expected) throws SQLException {
+
+        for (String end : new String[] {
+            "CHECKPOINT", "SHUTDOWN IMMEDIATELY", "SHUTDOWN",
+            "SHUTDOWN SCRIPT", "SHUTDOWN IMMEDIATELY"
+        }) {
+            try (Connection c = connect("SA");
+                    Statement s = c.createStatement()) {
+                for (int i = 0; i < expected.length; i++) {
+                    String message = messages[i] + ", " + change + ", before "
+                                     + end;
+
+                    assertEquals(message, expected[i], rights(s, table + i));
+                    checkAccess(message, table + i, expected[i]);
+                }
+
+                s.execute(end);
+            }
+
+            // an error is only logged
+            assertFalse(change + ", " + end,
+                        new File(path + ".script.new").exists());
+        }
+    }
+
+    /** the statements of the user with the role */
+    private void checkAccess(String message, String table,
+                             String expected) throws SQLException {
+
+        try (Connection c = connect("U"); Statement s = c.createStatement()) {
+            c.setAutoCommit(false);
+
+            for (String name : new String[]{ "ID", "B", "C", "D" }) {
+                assertEquals(message + ", select " + name,
+                             expected.contains("SELECT " + name),
+                             can(s, "SELECT " + name + " FROM " + table));
+                assertEquals(message + ", update " + name,
+                             expected.contains("UPDATE " + name),
+                             can(s, "UPDATE " + table + " SET " + name
+                                 + " = 7"));
+                c.rollback();
+            }
+
+        }
+    }
+
+    private static boolean can(Statement s, String sql) {
+
+        try {
+            s.execute(sql);
+
+            return true;
+        } catch (SQLException e) {
+            assertEquals(sql + ": " + e, "42501", e.getSQLState());
+
+            return false;
+        }
+    }
+
+    private static void create(Statement s, int tables) throws SQLException {
+
+        for (int i = 0; i < tables; i++) {
+            s.execute("CREATE TABLE t" + i
+                      + "(id INT PRIMARY KEY, b INT, c INT)");
+            s.execute("INSERT INTO t" + i + " VALUES (1, 1, 1)");
+        }
+
+        s.execute("CREATE ROLE r");
+        s.execute("CREATE USER u PASSWORD ''");
+        s.execute("GRANT r TO u");
+    }
+
+    /** the rights of the role to each column, DELETE has no columns */
+    private static String rights(Statement s,
+                                 String table) throws SQLException {
+
+        TreeSet<String> set = new TreeSet<>();
+
+        try (ResultSet rs = s.executeQuery(
+                "SELECT privilege_type || ' ' || column_name"
+                + " FROM INFORMATION_SCHEMA.COLUMN_PRIVILEGES"
+                + " WHERE grantee = 'R' AND privilege_type <> 'DELETE'"
+                + " AND table_name = '" + table.toUpperCase() + "'")) {
+            while (rs.next()) {
+                set.add(rs.getString(1));
+            }
+        }
+
+        return set.toString();
+    }
+
+    private Connection connect(String user) throws SQLException {
+        return DriverManager.getConnection("jdbc:hsqldb:file:" + path, user,
+                                           "");
+    }
+
+    private static void delete(File file) {
+
+        File[] files = file.listFiles();
+
+        if (files != null) {
+            for (File f : files) {
+                delete(f);
+            }
+        }
+
+        file.delete();
+    }
+}
