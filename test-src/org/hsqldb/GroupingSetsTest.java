@@ -373,6 +373,62 @@ public class GroupingSetsTest extends TestCase {
         }
     }
 
+    /** an expression beside ROLLUP or in parentheses was always NULL */
+    public void testExpressions() throws Exception {
+
+        fill(20);
+
+        // the table with the values of the expressions as columns
+        String[][] expressions = {
+            { "a + 1", "b" }, { "b", "a * 2 + b" }, { "ABS(a)", "b" },
+            { "COALESCE(a, 7)", "UPPER(c)" }, { "a + b", "b + a" },
+            { "CASE WHEN a = 1 THEN b ELSE 5 END", "CAST(b AS BIGINT)" },
+            { "a || c", "SUBSTRING(c FROM 2)" }, { "-a", "(a + 1) * 2" },
+            { "GREATEST(a, b)", "EXTRACT(YEAR FROM dt)" }
+        };
+        String[] sets = {
+            "x, ROLLUP(y)", "ROLLUP(x), y", "ROLLUP((x, y))",
+            "ROLLUP((x, y), i)", "CUBE(x, y)", "CUBE((x, i), y)",
+            "GROUPING SETS((x, y), y)", "GROUPING SETS((x, y), x, ())",
+            "GROUPING SETS(x, y)", "GROUPING SETS(x, ROLLUP(y))",
+            "(x, y), ()", "x, y", "ROLLUP(x), CUBE(y)", "ROLLUP(x, y)"
+        };
+
+        for (String[] expression : expressions) {
+            for (String set : sets) {
+                String sql = "SELECT x, y, COUNT(*), SUM(i), GROUPING(x),"
+                             + " GROUPING(y, x) + COUNT(i) FROM ";
+                String actualSql = (sql + "t GROUP BY " + set).replaceAll(
+                    "\\bx\\b", "\u0001").replaceAll(
+                    "\\by\\b", "\u0002").replace(
+                    "\u0001", expression[0]).replace("\u0002", expression[1]);
+                List<String> actual   = query(actualSql);
+                List<String> expected = query(sql + "(SELECT t.*, "
+                                              + expression[0] + " AS x, "
+                                              + expression[1]
+                                              + " AS y FROM t) z GROUP BY "
+                                              + set);
+
+                Collections.sort(actual);
+                Collections.sort(expected);
+                assertEquals(actualSql, expected.toString(),
+                             actual.toString());
+            }
+        }
+
+        st.execute("DELETE FROM t");
+        st.execute("INSERT INTO t(a, b) VALUES (1, 1), (2, 1), (NULL, 2)");
+        assertQuery("SELECT a + 1, b, COUNT(*) FROM t GROUP BY a + 1,"
+                    + " ROLLUP(b) ORDER BY 1, 2", "null,null,1", "null,2,1",
+                        "2,null,1", "2,1,1", "3,null,1", "3,1,1");
+        assertQuery("SELECT 5, a, COUNT(*) FROM t GROUP BY 5, ROLLUP(a) ORDER"
+                    + " BY 2, 3", "5,null,1", "5,null,3", "5,1,1", "5,2,1");
+        assertQuery("SELECT GROUPING(a + 1), GROUPING((a + 1, b)), GROUPING("
+                    + "b, a + 1) FROM t GROUP BY GROUPING SETS(a + 1, b)"
+                    + " ORDER BY 1, 2, 3", "0,1,2", "0,1,2", "0,1,2",
+                        "1,2,1", "1,2,1");
+    }
+
     /** GROUPING had the value of the last set or of another query */
     public void testGrouping() throws Exception {
 

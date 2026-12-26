@@ -221,7 +221,8 @@ public class ExpressionColumn extends Expression {
 
         Expression[] exprs = groups.nodes;
 
-        if (groups.nodes.length == 0) {
+        // an expression such as a + 1 is a single element
+        if (groups.opType != OpTypes.ROW) {
             exprs    = new Expression[1];
             exprs[0] = groups;
         }
@@ -698,6 +699,13 @@ public class ExpressionColumn extends Expression {
             case OpTypes.DEFAULT :
                 if (parent != null && parent.opType != OpTypes.ROW) {
                     throw Error.error(ErrorCode.X_42544);
+                }
+
+                break;
+
+            case OpTypes.GROUPING :
+                for (int i = 0; i < nodes.length; i++) {
+                    nodes[i].resolveTypes(session, this);
                 }
 
                 break;

@@ -161,7 +161,11 @@ public class GroupSet {
                 return grouping(exprs);
 
             default :
-                if (e.nodes.length == 0) {
+
+                // a column or an expression such as a + 1
+                if (e.nodes.length == 0
+                        || (e.opType != OpTypes.VALUELIST
+                            && e.opType != OpTypes.ROW)) {
                     HsqlArrayList sets  = new HsqlArrayList();
                     HsqlArrayList inner = new HsqlArrayList();
 
