@@ -1944,6 +1944,11 @@ public class SchemaManager {
                 }
             }
 
+            // the name of a routine is that of all its overloaded versions
+            if (type == SchemaObject.SPECIFIC_ROUTINE) {
+                return ((Routine) object).getSpecificName();
+            }
+
             return object.getName();
         } finally {
             readLock.unlock();

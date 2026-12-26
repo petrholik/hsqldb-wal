@@ -479,6 +479,109 @@ public class GrantTest extends TestCase {
         }
     }
 
+    /** the rights to one of the functions with the same name */
+    public void testSpecificRoutine() throws Exception {
+
+        path = dir + "/db";
+
+        // the statements, then the allowed calls
+        String[][] tests = {
+            { "GRANT EXECUTE ON SPECIFIC FUNCTION fu_1 TO r", "fu(1)" },
+            { "GRANT EXECUTE ON SPECIFIC ROUTINE fu_2 TO r", "fu(1, 2)" },
+            { "GRANT ALL ON SPECIFIC FUNCTION fu_2 TO r", "fu(1, 2)" },
+            { "GRANT EXECUTE ON SPECIFIC FUNCTION fu_1 TO r;"
+              + " GRANT EXECUTE ON SPECIFIC FUNCTION fu_3 TO r", "fu(1)",
+              "fu(1, 2, 3)" },
+            { "GRANT EXECUTE ON FUNCTION fu TO r", "fu(1)", "fu(1, 2)",
+              "fu(1, 2, 3)" },
+            { "GRANT EXECUTE ON FUNCTION fu TO r;"
+              + " REVOKE EXECUTE ON SPECIFIC FUNCTION fu_2 FROM r RESTRICT",
+              "fu(1)", "fu(1, 2, 3)" },
+            { "GRANT EXECUTE ON FUNCTION fu TO r;"
+              + " REVOKE ALL ON SPECIFIC FUNCTION fu_1 FROM r RESTRICT;"
+              + " REVOKE EXECUTE ON SPECIFIC FUNCTION fu_3 FROM r RESTRICT",
+              "fu(1, 2)" },
+            { "GRANT EXECUTE ON SPECIFIC FUNCTION fu_1 TO r;"
+              + " REVOKE EXECUTE ON SPECIFIC FUNCTION fu_2 FROM r RESTRICT",
+              "fu(1)" },
+            { "GRANT EXECUTE ON SPECIFIC FUNCTION fu_1 TO r;"
+              + " REVOKE EXECUTE ON FUNCTION fu FROM r RESTRICT" },
+            { "GRANT EXECUTE ON SPECIFIC PROCEDURE pr_1 TO r", "pr(1)" },
+            { "GRANT EXECUTE ON SPECIFIC PROCEDURE pr_2 TO r", "pr(1, 2)" },
+            { "GRANT EXECUTE ON PROCEDURE pr TO r;"
+              + " REVOKE EXECUTE ON SPECIFIC PROCEDURE pr_2 FROM r RESTRICT",
+              "pr(1)" },
+            { "GRANT EXECUTE ON ALL ROUTINES IN SCHEMA public TO r;"
+              + " REVOKE EXECUTE ON SPECIFIC ROUTINE pr_2 FROM r RESTRICT;"
+              + " REVOKE EXECUTE ON SPECIFIC FUNCTION fu_1 FROM r RESTRICT",
+              "fu(1, 2)", "fu(1, 2, 3)", "pr(1)" },
+
+            // a function created later
+            { "DROP SPECIFIC FUNCTION fu_2;"
+              + " GRANT EXECUTE ON FUNCTION fu TO r;"
+              + " CREATE FUNCTION fu(i INT, j INT) RETURNS INT SPECIFIC fu_2"
+              + " RETURN i + j", "fu(1)", "fu(1, 2, 3)" },
+            { "GRANT EXECUTE ON FUNCTION fu TO r;"
+              + " DROP SPECIFIC FUNCTION fu_2;"
+              + " CREATE FUNCTION fu(i INT, j INT) RETURNS INT SPECIFIC fu_2"
+              + " RETURN i + j", "fu(1)", "fu(1, 2, 3)" }
+        };
+        String[] calls = {
+            "fu(1)", "fu(1, 2)", "fu(1, 2, 3)", "pr(1)", "pr(1, 2)"
+        };
+
+        try (Connection c = connect("SA"); Statement s = c.createStatement()) {
+            create(s, 0);
+            s.execute("CREATE TABLE t(i INT)");
+            s.execute("CREATE FUNCTION fu(i INT) RETURNS INT SPECIFIC fu_1"
+                      + " RETURN i");
+            s.execute("CREATE FUNCTION fu(i INT, j INT) RETURNS INT"
+                      + " SPECIFIC fu_2 RETURN i + j");
+            s.execute("CREATE FUNCTION fu(i INT, j INT, k INT) RETURNS INT"
+                      + " SPECIFIC fu_3 RETURN i + j + k");
+            s.execute("CREATE PROCEDURE pr(i INT) SPECIFIC pr_1"
+                      + " MODIFIES SQL DATA INSERT INTO t VALUES (i)");
+            s.execute("CREATE PROCEDURE pr(i INT, j INT) SPECIFIC pr_2"
+                      + " MODIFIES SQL DATA INSERT INTO t VALUES (i + j)");
+        }
+
+        for (String grantee : new String[]{ "r", "u", "PUBLIC" }) {
+            for (String[] test : tests) {
+                try (Connection c = connect("SA");
+                        Statement s = c.createStatement()) {
+                    for (String sql : test[0].split("; ")) {
+                        s.execute(sql.replaceAll(" r\\b", ' ' + grantee));
+                    }
+                }
+
+                for (String end : new String[] {
+                    "CHECKPOINT", "SHUTDOWN", "SHUTDOWN IMMEDIATELY"
+                }) {
+                    try (Connection cu = connect("U");
+                            Statement su = cu.createStatement()) {
+                        for (String call : calls) {
+                            assertEquals(test[0] + ", " + grantee + ", "
+                                         + call + ", before " + end,
+                                         Arrays.asList(test).indexOf(call) > 0,
+                                         can(su, "CALL " + call));
+                        }
+                    }
+
+                    try (Connection c = connect("SA");
+                            Statement s = c.createStatement()) {
+                        s.execute(end);
+                    }
+                }
+
+                try (Connection c = connect("SA");
+                        Statement s = c.createStatement()) {
+                    s.execute("REVOKE EXECUTE ON ALL ROUTINES IN SCHEMA public"
+                              + " FROM " + grantee + " RESTRICT");
+                }
+            }
+        }
+    }
+
     private static String allRights(Statement s, int i) throws SQLException {
 
         StringBuilder sb = new StringBuilder();
