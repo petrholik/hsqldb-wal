@@ -706,7 +706,7 @@ public class QuerySpecification extends QueryExpression {
                 session,
                 e,
                 rangeVariables.length,
-                RangeGroup.emptyArray,
+                rangeGroups,
                 false);
         }
 
@@ -827,28 +827,28 @@ public class QuerySpecification extends QueryExpression {
                 boolean    resolved = true;
 
                 if (e.isSelfAggregate()) {
-                    for (int j = 0; j < e.nodes.length; j++) {
-                        List<Expression> colList =
-                            e.nodes[j].resolveColumnReferences(
-                                session,
-                                this,
-                                rangeCount,
-                                RangeGroup.emptyArray,
-                                null,
-                                false);
+                    List<Expression> colList = null;
 
-                        for (int k = 0; k < rangeGroups.length; k++) {
-                            if (rangeGroups[k].isVariable()) {
-                                colList = Expression.resolveColumnSet(
-                                    session,
-                                    rangeGroups[k].getRangeVariables(),
-                                    RangeGroup.emptyArray,
-                                    colList);
-                            }
+                    for (int j = 0; j < e.nodes.length; j++) {
+                        colList = e.nodes[j].resolveColumnReferences(
+                            session,
+                            this,
+                            rangeCount,
+                            rangeGroups,
+                            colList,
+                            false);
+                    }
+
+                    if (colList != null) {
+                        if (unresolvedExpressions == null) {
+                            unresolvedExpressions = new ArrayListIdentity<>();
                         }
 
-                        resolved &= colList == null;
+                        unresolvedExpressions.addAll(colList);
+                        continue;
                     }
+
+                    resolved = !isAggregateOfOuterQuery(e, rangeGroups);
                 } else {
                     resolved = resolveColumnReferences(
                         session,
@@ -877,6 +877,31 @@ public class QuerySpecification extends QueryExpression {
                 }
             }
         }
+    }
+
+    /**
+     * An aggregate belongs to the innermost query with a table that has a
+     * column in the arguments. The other columns can be those of outer queries.
+     * Without any columns, it belongs to the query where it is used.
+     */
+    private boolean isAggregateOfOuterQuery(
+            Expression e,
+            RangeGroup[] rangeGroups) {
+
+        if (e.collectRangeVariables(rangeVariables, null) != null) {
+            return false;
+        }
+
+        for (int i = 0; i < rangeGroups.length; i++) {
+            if (!rangeGroups[i].isVariable()
+                    && e.collectRangeVariables(
+                        rangeGroups[i].getRangeVariables(),
+                        null) != null) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private void addAggregateToList(Expression parent, Expression e) {
@@ -3315,7 +3340,8 @@ public class QuerySpecification extends QueryExpression {
             OrderedHashSet<Expression> expressions,
             int resultRangePosition) {
 
-        for (int i = 0; i < indexStartAggregates; i++) {
+        // including the aggregates
+        for (int i = 0; i < indexLimitExpressions; i++) {
             exprColumns[i] = exprColumns[i].replaceExpressions(
                 expressions,
                 resultRangePosition);
