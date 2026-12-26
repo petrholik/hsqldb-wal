@@ -91,6 +91,8 @@ public class InsertDuplicateKeyTest extends TestCase {
         try {
             return String.valueOf(s.executeUpdate(sql));
         } catch (SQLException e) {
+            assertFalse(sql + ' ' + e, "S1000".equals(e.getSQLState()));
+
             return e.getSQLState();
         }
     }
@@ -172,7 +174,19 @@ public class InsertDuplicateKeyTest extends TestCase {
               "(1,4,1,4)(2,null,null,0)(3,null,null,0)(4,1,3,5)" },
             { "INSERT INTO %s(id, u, w) VALUES (1, 1, 3)"
               + " ON DUPLICATE KEY UPDATE x = 8", "2",
-              "(1,4,1,8)(2,null,null,0)(3,null,null,0)(4,1,3,8)" }
+              "(1,4,1,8)(2,null,null,0)(3,null,null,0)(4,1,3,8)" },
+
+            // a subquery is evaluated for both rows
+            { "INSERT INTO %s(id, x) VALUES (4, 10), (1, 20), (3, 30)"
+              + " ON DUPLICATE KEY UPDATE x = VALUES(x)"
+              + " + (SELECT COUNT(*) FROM %s z WHERE z.id < %s.id)"
+              + " * (SELECT MAX(y.id) FROM %s y) + %s.id", "3",
+              "(1,4,1,21)(2,null,null,0)(3,null,null,41)(4,1,3,26)" },
+            { "INSERT INTO %s(id, x) SELECT z.id, z.x FROM %s z, %s y"
+              + " WHERE z.id = 4 AND y.id = 1 ON DUPLICATE KEY UPDATE"
+              + " x = (SELECT SUM(z.x) FROM %s z WHERE z.id < %s.id"
+              + " AND z.x < VALUES(x)) - VALUES(x)", "1",
+              "(1,4,1,21)(2,null,null,0)(3,null,null,41)(4,1,3,-5)" }
         };
 
         for (String model : models) {
@@ -217,7 +231,7 @@ public class InsertDuplicateKeyTest extends TestCase {
 
         String rows = "INTO %s(id, u, w, x) VALUES " + values;
 
-        switch (random.nextInt(8)) {
+        switch (random.nextInt(11)) {
 
             case 0 :
                 return "INSERT " + rows;
@@ -241,6 +255,22 @@ public class InsertDuplicateKeyTest extends TestCase {
             case 6 :
                 return "UPDATE %s SET u = " + value(random) + ", w = "
                        + value(random) + " WHERE id = " + random.nextInt(8);
+
+            case 7 :
+                return "INSERT " + rows + " ON DUPLICATE KEY UPDATE x ="
+                       + " CASE WHEN VALUES(u) > u THEN w ELSE VALUES(id) END,"
+                       + " u = COALESCE(VALUES(w), id)";
+
+            case 8 :
+                return "INSERT " + rows + " ON DUPLICATE KEY UPDATE x ="
+                       + " (SELECT COUNT(*) FROM %s z WHERE z.id < %s.id"
+                       + " AND z.u <> %s.w) + VALUES(x)";
+
+            case 9 :
+                return "INSERT INTO %s(u, id, x, w)"
+                       + " SELECT w, id + 1, u, x FROM %s WHERE id < "
+                       + random.nextInt(4)
+                       + " ON DUPLICATE KEY UPDATE w = VALUES(u) + id";
 
             default :
                 return "DELETE FROM %s WHERE id = " + random.nextInt(8);

@@ -334,6 +334,10 @@ public class ParserDML extends ParserDQL {
 
                     specialAction = StatementInsert.isUpdate;
 
+                    // the ranges of the subqueries follow those of the two rows
+                    compileContext.setNextRangeVarIndex(
+                        Math.max(3, compileContext.getRangeVarCount()));
+
                     readOnDuplicateClauseList(
                         rangeVariables,
                         targetSet,
@@ -460,6 +464,10 @@ public class ParserDML extends ParserDQL {
                 2);
 
             specialAction = StatementInsert.isUpdate;
+
+            // the ranges of the subqueries follow those of the two rows
+            compileContext.setNextRangeVarIndex(
+                Math.max(3, compileContext.getRangeVarCount()));
 
             readOnDuplicateClauseList(
                 rangeVariables,
