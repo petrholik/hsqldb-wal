@@ -95,13 +95,17 @@ public class ResultProperties {
         int scrollable = type == ResultConstants.TYPE_FORWARD_ONLY
                          ? 0
                          : 1;
+        int sensitive  = type == ResultConstants.TYPE_SCROLL_SENSITIVE
+                         ? 1
+                         : 0;
         int updatable  = concurrency == ResultConstants.CONCUR_UPDATABLE
                          ? 1
                          : 0;
         int holdable = holdability == ResultConstants.HOLD_CURSORS_OVER_COMMIT
                        ? 1
                        : 0;
-        int prop = (updatable << idx_updatable)
+        int prop = (sensitive << idx_sensitive)
+                   | (updatable << idx_updatable)
                    | (scrollable << idx_scrollable)
                    | (holdable << idx_holdable);
 

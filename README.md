@@ -192,6 +192,8 @@ with `hsqldb.nio_data_file=false`.
   `OVERLAY` and `SUBSTRING` on a `BLOB`. In an encrypted database, `||` failed on both.
 - `Blob.setBinaryStream` did not work on a `BLOB` read from the database, and its length
   was wrong after `truncate`.
+- A statement with `TYPE_SCROLL_SENSITIVE` got insensitive results without the warning
+  that the documentation promises.
 
 ## Changes from the original HSQLDB
 
@@ -207,7 +209,7 @@ file. The price is a warning about `sun.misc.Unsafe` on recent Java versions.
 
 ## How it is tested
 
-I added a lot of tests: 147 JUnit tests of the log, crash recovery, checkpoints,
+I added a lot of tests: 150 JUnit tests of the log, crash recovery, checkpoints,
 defragmentation, backups and `ALTER TABLE`, and a round trip that runs all of
 HSQLDB's own SQL scripts, stops the database without a checkpoint, opens it again
 from the log and compares the content.

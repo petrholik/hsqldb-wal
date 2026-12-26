@@ -1,33 +1,3 @@
-org.hsqldb.jdbc.JDBCConnectionCreateStatementTest#testCreateStatement_java.sql.ResultSet.TYPE_SCROLL_SENSITIVE <1005>_java.sql.ResultSet.CONCUR_READ_ONLY <1007>
-org.hsqldb.jdbc.JDBCConnectionCreateStatementTest#testCreateStatement_java.sql.ResultSet.TYPE_SCROLL_SENSITIVE <1005>_java.sql.ResultSet.CONCUR_READ_ONLY <1007>
-org.hsqldb.jdbc.JDBCConnectionCreateStatementTest#testCreateStatement_java.sql.ResultSet.TYPE_SCROLL_SENSITIVE <1005>_java.sql.ResultSet.CONCUR_READ_ONLY <1007>
-org.hsqldb.jdbc.JDBCConnectionCreateStatementTest#testCreateStatement_java.sql.ResultSet.TYPE_SCROLL_SENSITIVE <1005>_java.sql.ResultSet.CONCUR_UPDATABLE <1008>
-org.hsqldb.jdbc.JDBCConnectionCreateStatementTest#testCreateStatement_java.sql.ResultSet.TYPE_SCROLL_SENSITIVE <1005>_java.sql.ResultSet.CONCUR_UPDATABLE <1008>
-org.hsqldb.jdbc.JDBCConnectionCreateStatementTest#testCreateStatement_java.sql.ResultSet.TYPE_SCROLL_SENSITIVE <1005>_java.sql.ResultSet.CONCUR_UPDATABLE <1008>
-org.hsqldb.jdbc.JDBCConnectionPrepareCallTest#prepareCall_java.sql.ResultSet.TYPE_FORWARD_ONLY <1003>_java.sql.ResultSet.CONCUR_UPDATABLE <1008>
-org.hsqldb.jdbc.JDBCConnectionPrepareCallTest#prepareCall_java.sql.ResultSet.TYPE_FORWARD_ONLY <1003>_java.sql.ResultSet.CONCUR_UPDATABLE <1008>
-org.hsqldb.jdbc.JDBCConnectionPrepareCallTest#prepareCall_java.sql.ResultSet.TYPE_FORWARD_ONLY <1003>_java.sql.ResultSet.CONCUR_UPDATABLE <1008>
-org.hsqldb.jdbc.JDBCConnectionPrepareCallTest#prepareCall_java.sql.ResultSet.TYPE_SCROLL_INSENSITIVE <1004>_java.sql.ResultSet.CONCUR_UPDATABLE <1008>
-org.hsqldb.jdbc.JDBCConnectionPrepareCallTest#prepareCall_java.sql.ResultSet.TYPE_SCROLL_INSENSITIVE <1004>_java.sql.ResultSet.CONCUR_UPDATABLE <1008>
-org.hsqldb.jdbc.JDBCConnectionPrepareCallTest#prepareCall_java.sql.ResultSet.TYPE_SCROLL_INSENSITIVE <1004>_java.sql.ResultSet.CONCUR_UPDATABLE <1008>
-org.hsqldb.jdbc.JDBCConnectionPrepareCallTest#prepareCall_java.sql.ResultSet.TYPE_SCROLL_SENSITIVE <1005>_java.sql.ResultSet.CONCUR_READ_ONLY <1007>
-org.hsqldb.jdbc.JDBCConnectionPrepareCallTest#prepareCall_java.sql.ResultSet.TYPE_SCROLL_SENSITIVE <1005>_java.sql.ResultSet.CONCUR_READ_ONLY <1007>
-org.hsqldb.jdbc.JDBCConnectionPrepareCallTest#prepareCall_java.sql.ResultSet.TYPE_SCROLL_SENSITIVE <1005>_java.sql.ResultSet.CONCUR_READ_ONLY <1007>
-org.hsqldb.jdbc.JDBCConnectionPrepareCallTest#prepareCall_java.sql.ResultSet.TYPE_SCROLL_SENSITIVE <1005>_java.sql.ResultSet.CONCUR_UPDATABLE <1008>
-org.hsqldb.jdbc.JDBCConnectionPrepareCallTest#prepareCall_java.sql.ResultSet.TYPE_SCROLL_SENSITIVE <1005>_java.sql.ResultSet.CONCUR_UPDATABLE <1008>
-org.hsqldb.jdbc.JDBCConnectionPrepareCallTest#prepareCall_java.sql.ResultSet.TYPE_SCROLL_SENSITIVE <1005>_java.sql.ResultSet.CONCUR_UPDATABLE <1008>
-org.hsqldb.jdbc.JDBCConnectionPrepareStatementTest#testPrepareStatement_java.sql.ResultSet.TYPE_FORWARD_ONLY <1003>_java.sql.ResultSet.CONCUR_UPDATABLE <1008>
-org.hsqldb.jdbc.JDBCConnectionPrepareStatementTest#testPrepareStatement_java.sql.ResultSet.TYPE_FORWARD_ONLY <1003>_java.sql.ResultSet.CONCUR_UPDATABLE <1008>
-org.hsqldb.jdbc.JDBCConnectionPrepareStatementTest#testPrepareStatement_java.sql.ResultSet.TYPE_FORWARD_ONLY <1003>_java.sql.ResultSet.CONCUR_UPDATABLE <1008>
-org.hsqldb.jdbc.JDBCConnectionPrepareStatementTest#testPrepareStatement_java.sql.ResultSet.TYPE_SCROLL_INSENSITIVE <1004>_java.sql.ResultSet.CONCUR_UPDATABLE <1008>
-org.hsqldb.jdbc.JDBCConnectionPrepareStatementTest#testPrepareStatement_java.sql.ResultSet.TYPE_SCROLL_INSENSITIVE <1004>_java.sql.ResultSet.CONCUR_UPDATABLE <1008>
-org.hsqldb.jdbc.JDBCConnectionPrepareStatementTest#testPrepareStatement_java.sql.ResultSet.TYPE_SCROLL_INSENSITIVE <1004>_java.sql.ResultSet.CONCUR_UPDATABLE <1008>
-org.hsqldb.jdbc.JDBCConnectionPrepareStatementTest#testPrepareStatement_java.sql.ResultSet.TYPE_SCROLL_SENSITIVE <1005>_java.sql.ResultSet.CONCUR_READ_ONLY <1007>
-org.hsqldb.jdbc.JDBCConnectionPrepareStatementTest#testPrepareStatement_java.sql.ResultSet.TYPE_SCROLL_SENSITIVE <1005>_java.sql.ResultSet.CONCUR_READ_ONLY <1007>
-org.hsqldb.jdbc.JDBCConnectionPrepareStatementTest#testPrepareStatement_java.sql.ResultSet.TYPE_SCROLL_SENSITIVE <1005>_java.sql.ResultSet.CONCUR_READ_ONLY <1007>
-org.hsqldb.jdbc.JDBCConnectionPrepareStatementTest#testPrepareStatement_java.sql.ResultSet.TYPE_SCROLL_SENSITIVE <1005>_java.sql.ResultSet.CONCUR_UPDATABLE <1008>
-org.hsqldb.jdbc.JDBCConnectionPrepareStatementTest#testPrepareStatement_java.sql.ResultSet.TYPE_SCROLL_SENSITIVE <1005>_java.sql.ResultSet.CONCUR_UPDATABLE <1008>
-org.hsqldb.jdbc.JDBCConnectionPrepareStatementTest#testPrepareStatement_java.sql.ResultSet.TYPE_SCROLL_SENSITIVE <1005>_java.sql.ResultSet.CONCUR_UPDATABLE <1008>
 org.hsqldb.jdbc.JDBCPoolTest#testGetDataSourceName
 org.hsqldb.jdbc.JDBCPoolTest#testGetDatabase
 org.hsqldb.jdbc.JDBCPoolTest#testGetDatabaseName
@@ -37,7 +7,6 @@ org.hsqldb.jdbc.JDBCPoolTest#testGetURL
 org.hsqldb.jdbc.JDBCPoolTest#testGetUrl
 org.hsqldb.jdbc.JDBCPoolTest#testGetUser
 org.hsqldb.jdbc.JDBCPoolTest#testUnwrap
-org.hsqldb.jdbc.JDBCResultSetTest#testGetType_SCROLL_SENSITIVE
 org.hsqldb.jdbc.JDBCSQLXMLTest#testGetBinaryStream
 org.hsqldb.jdbc.JDBCSQLXMLTest#testGetCharacterStream
 org.hsqldb.jdbc.JDBCSQLXMLTest#testGetString

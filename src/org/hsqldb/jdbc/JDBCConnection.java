@@ -39,6 +39,7 @@ import java.sql.Connection;
 import java.sql.DatabaseMetaData;
 import java.sql.NClob;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLClientInfoException;
 import java.sql.SQLFeatureNotSupportedException;
 
@@ -1473,7 +1474,7 @@ public class JDBCConnection implements Connection {
         checkClosed();
 
         int props = ResultProperties.getValueForJDBC(
-            resultSetType,
+            getSupportedType(resultSetType),
             resultSetConcurrency,
             rsHoldability);
 
@@ -2088,7 +2089,7 @@ public class JDBCConnection implements Connection {
         checkClosed();
 
         int props = ResultProperties.getValueForJDBC(
-            resultSetType,
+            getSupportedType(resultSetType),
             resultSetConcurrency,
             resultSetHoldability);
 
@@ -3652,6 +3653,22 @@ public class JDBCConnection implements Connection {
                 rootWarning.setNextWarning(w);
             }
         }
+    }
+
+    /**
+     * Returns the closest type of results that statements support, with a
+     * warning on this connection when it is not the requested one. The server
+     * issues the warning for prepared statements.
+     */
+    private int getSupportedType(int resultSetType) {
+
+        if (resultSetType == ResultSet.TYPE_SCROLL_SENSITIVE) {
+            setWarnings(JDBCUtil.sqlWarning(ErrorCode.W_36501));
+
+            return ResultSet.TYPE_SCROLL_INSENSITIVE;
+        }
+
+        return resultSetType;
     }
 
     /**

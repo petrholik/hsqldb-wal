@@ -159,6 +159,16 @@ public final class JDBCUtil {
             r.getErrorCode());
     }
 
+    static SQLWarning sqlWarning(int id) {
+
+        HsqlException e = Error.error(id);
+
+        return new SQLWarning(
+            e.getMessage(),
+            e.getSQLState(),
+            e.getErrorCode());
+    }
+
     public static SQLException sqlException(Throwable t) {
         return new SQLException(t);
     }

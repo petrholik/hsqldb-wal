@@ -204,7 +204,7 @@ public abstract class BaseCreateOrPrepareStatementCoreTestCase
 
     private boolean hasUpdatabilityWarning(SQLWarning warnings) {
         while (warnings != null) {
-            if (isSensitivityWarning(warnings)) {
+            if (isUpdatabilityWarning(warnings)) {
                 return true;
             }
             warnings = warnings.getNextWarning();
@@ -220,7 +220,7 @@ public abstract class BaseCreateOrPrepareStatementCoreTestCase
      * @return true if so, else false.
      */
     protected boolean isHoldabilityWarning(final SQLWarning warning) {
-        return warning.getErrorCode() == ErrorCode.W_36503;
+        return warning.getErrorCode() == -ErrorCode.W_36503;
     }
 
     /**
@@ -231,7 +231,7 @@ public abstract class BaseCreateOrPrepareStatementCoreTestCase
      * @return true if so, else false.
      */
     protected boolean isSensitivityWarning(final SQLWarning warning) {
-        return warning.getErrorCode() == ErrorCode.W_36501;
+        return warning.getErrorCode() == -ErrorCode.W_36501;
     }
 
     /**
@@ -242,7 +242,7 @@ public abstract class BaseCreateOrPrepareStatementCoreTestCase
      * @return true if so, else false.
      */
     protected boolean isUpdatabilityWarning(final SQLWarning warning) {
-        return warning.getErrorCode() == ErrorCode.W_36502;
+        return warning.getErrorCode() == -ErrorCode.W_36502;
     }
 
     /**

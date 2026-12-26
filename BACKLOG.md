@@ -141,6 +141,11 @@ Candidates to report to HSQLDB, each with its test:
   `Blob.length` keeps the old value after `truncate`; nobody saw it because
   `JDBCBlobClientTest` ran the tests of `JDBCBlobTest`. Same in r6863
   (`LobFunctionsTest`, `JDBCBlobClientTest`).
+- `ResultProperties.getValueForJDBC` drops `TYPE_SCROLL_SENSITIVE`, so the
+  promised warning about the replaced type is never issued: 19 of HSQLDB's
+  own tests failed for this. 12 more failed because they looked for a wrong
+  code of the warning about `CONCUR_UPDATABLE`, which is issued
+  (`ResultSetTypeWarningTest`).
 
 ## Known upstream behaviour
 
