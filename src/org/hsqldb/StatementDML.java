@@ -120,6 +120,7 @@ public class StatementDML extends StatementDMQL {
         this.baseTable            = targetTable.isTriggerDeletable()
                                     ? targetTable
                                     : targetTable.getBaseTable();
+        this.targetRange          = targetRange;
         this.targetRangeVariables = rangeVars;
         this.restartIdentity      = restartIdentity;
         this.sortAndSlice         = sortAndSlice;
@@ -162,6 +163,7 @@ public class StatementDML extends StatementDMQL {
         this.updateColumnMap      = updateColumnMap;
         this.updateExpressions    = colExpressions;
         this.updateCheckColumns   = checkColumns;
+        this.targetRange          = targetRange;
         this.targetRangeVariables = rangeVars;
         this.sortAndSlice         = sortAndSlice;
 
@@ -210,6 +212,7 @@ public class StatementDML extends StatementDMQL {
         this.updateCheckColumns   = updateCheckColumns;
         this.insertExpression     = insertExpr;
         this.updateExpressions    = updateExpr;
+        this.targetRange          = targetRange;
         this.targetRangeVariables = rangeVars;
         this.condition            = mergeCondition;
         this.mergeInsertCondition = insertCondition;

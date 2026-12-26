@@ -902,7 +902,9 @@ public final class Right {
             return true;
         }
 
-        return containsAllColumns(selectColumnSet, table, columnCheckList);
+        // the rows can be counted with the right to any column
+        return canAccess(GrantConstants.SELECT)
+               && containsAllColumns(selectColumnSet, table, columnCheckList);
     }
 
     /**

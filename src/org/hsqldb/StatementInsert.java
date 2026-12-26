@@ -80,6 +80,7 @@ public class StatementInsert extends StatementDML {
         super(StatementTypes.INSERT, session.getCurrentSchemaHsqlName());
 
         this.targetTable          = targetTable;
+        this.targetRange          = rangeVars[0];
         this.targetRangeVariables = rangeVars;
         this.baseTable            = targetTable.isTriggerInsertable()
                                     ? targetTable
@@ -124,6 +125,7 @@ public class StatementInsert extends StatementDML {
         super(StatementTypes.INSERT, session.getCurrentSchemaHsqlName());
 
         this.targetTable          = targetTable;
+        this.targetRange          = rangeVars[0];
         this.targetRangeVariables = rangeVars;
         this.baseTable            = targetTable.isTriggerInsertable()
                                     ? targetTable

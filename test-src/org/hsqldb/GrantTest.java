@@ -220,6 +220,102 @@ public class GrantTest extends TestCase {
         }
     }
 
+    /**
+     * A statement that reads the rows and none of the columns needs the right
+     * to SELECT at least one of the columns.
+     */
+    public void testNoColumns() throws Exception {
+
+        path = dir + "/db";
+
+        // the needed rights, S is for any column, C for the column c
+        String[][] statements = {
+            { "S", "SELECT COUNT(*) FROM #" },
+            { "S", "SELECT 1 FROM #" },
+            { "S", "SELECT 1 FROM #, f" },
+            { "S", "SELECT COUNT(*) FROM f LEFT JOIN # ON TRUE" },
+            { "S", "SELECT i FROM f WHERE EXISTS (SELECT 1 FROM #)" },
+            { "S", "SELECT i, (SELECT COUNT(*) FROM #) FROM f" },
+            { "S", "SELECT * FROM (SELECT COUNT(*) FROM #) q" },
+            { "S", "WITH q(a) AS (SELECT 1 FROM #) SELECT * FROM q" },
+            { "S", "SELECT i FROM f UNION SELECT 5 FROM #" },
+            { "SC", "SELECT c FROM #" },
+            { "SC", "SELECT COUNT(c) FROM #" },
+            { "SC", "SELECT 1 FROM # ORDER BY c" },
+            { "SC", "SELECT 1 FROM # WHERE c = 1" },
+            { "D", "DELETE FROM #" },
+            { "DSC", "DELETE FROM # WHERE c = 1" },
+            { "DS", "DELETE FROM # WHERE EXISTS (SELECT 1 FROM #)" },
+            { "D", "DELETE FROM # WHERE EXISTS (SELECT 1 FROM f)" },
+            { "U", "UPDATE # SET c = 5" },
+            { "USC", "UPDATE # SET c = c + 1" },
+            { "US", "UPDATE # SET c = (SELECT COUNT(*) FROM #)" },
+            { "U", "UPDATE # SET c = (SELECT MAX(i) FROM f)" },
+            { "I", "INSERT INTO # VALUES (5, 5, 5)" },
+            { "IS", "INSERT INTO # SELECT 6, 6, 6 FROM # LIMIT 1" },
+            { "I", "INSERT INTO # SELECT i, 6, 6 FROM f" },
+            { "U", "MERGE INTO # USING (VALUES (1)) s(a) ON TRUE"
+                   + " WHEN MATCHED THEN UPDATE SET c = 6" },
+            { "I", "MERGE INTO # USING (VALUES (7)) s(a) ON FALSE"
+                   + " WHEN NOT MATCHED THEN INSERT VALUES (s.a, 1, 1)" },
+            { "US", "MERGE INTO # USING (SELECT COUNT(*) FROM #) s(a) ON TRUE"
+                    + " WHEN MATCHED THEN UPDATE SET c = s.a" }
+        };
+        String[][] rights = {
+            { "SELECT", "SC" }, { "SELECT(b)", "S" }, { "SELECT(c)", "SC" },
+            { "DELETE", "D" }, { "INSERT", "I" }, { "UPDATE", "U" }
+        };
+
+        try (Connection c = connect("SA"); Statement s = c.createStatement()) {
+            create(s, 1);
+            s.execute("CREATE TABLE f(i INT)");
+            s.execute("INSERT INTO f VALUES (10), (11)");
+            s.execute("GRANT SELECT ON f TO r");
+            s.execute("CREATE VIEW v AS SELECT * FROM t0");
+
+            for (String table : new String[]{ "t0", "v" }) {
+                for (int set = 0; set < 1 << rights.length; set++) {
+                    StringBuilder granted = new StringBuilder();
+                    StringBuilder sql     = new StringBuilder();
+
+                    for (int i = 0; i < rights.length; i++) {
+                        if ((set & 1 << i) != 0) {
+                            granted.append(rights[i][1]);
+                            sql.append(sql.length() == 0 ? "GRANT " : ", ")
+                               .append(rights[i][0]);
+                        }
+                    }
+
+                    if (set != 0) {
+                        s.execute(sql + " ON " + table + " TO r");
+                    }
+
+                    try (Connection u = connect("U");
+                            Statement su = u.createStatement()) {
+                        u.setAutoCommit(false);
+
+                        for (String[] statement : statements) {
+                            boolean expected = true;
+
+                            for (char right : statement[0].toCharArray()) {
+                                expected &= granted.indexOf("" + right) >= 0;
+                            }
+
+                            assertEquals(sql + ": " + statement[1], expected,
+                                         can(su, statement[1].replace("#",
+                                             table)));
+                            u.rollback();
+                        }
+                    }
+
+                    s.execute("REVOKE ALL ON " + table + " FROM r RESTRICT");
+                }
+            }
+
+            s.execute("SHUTDOWN IMMEDIATELY");
+        }
+    }
+
     /** the rights to all kinds of objects, r is the role */
     private static final String[] grants = {
         "GRANT SELECT ON t0 TO r", "GRANT DELETE, INSERT ON t0 TO r",

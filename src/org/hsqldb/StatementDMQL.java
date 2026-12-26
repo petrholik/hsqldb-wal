@@ -70,6 +70,9 @@ public abstract class StatementDMQL extends Statement {
     int[]           baseColumnMap;
     RangeVariable[] targetRangeVariables = RangeVariable.emptyArray;
 
+    /** the table or view that is changed, as it is named in the statement */
+    RangeVariable targetRange;
+
     /** source table for MERGE */
     Table sourceTable;
 
@@ -427,6 +430,17 @@ public abstract class StatementDMQL extends Statement {
 
             if (range.rangeTable.getSchemaName()
                     == SqlInvariants.SYSTEM_SCHEMA_HSQLNAME) {
+                continue;
+            }
+
+            // DELETE FROM t or UPDATE t SET a = 1 read no column
+            if (range == targetRange
+                    && ArrayUtil.countTrueElements(range.usedColumns) == 0
+                    && !session.getGrantee()
+                               .isAccessible(
+                                   range.rangeTable.getName(),
+                                   GrantConstants.SELECT)) {
+                range.filterCondition = null;
                 continue;
             }
 
