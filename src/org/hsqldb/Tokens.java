@@ -2825,6 +2825,7 @@ public final class Tokens {
         commandSet.put(T_SQL_TSI_DAY, SQL_TSI_DAY);
         commandSet.put(T_SQL_TSI_FRAC_SECOND, SQL_TSI_FRAC_SECOND);
         commandSet.put(T_SQL_TSI_MILLI_SECOND, SQL_TSI_MILLI_SECOND);
+        commandSet.put(T_SQL_TSI_MICRO_SECOND, SQL_TSI_MICRO_SECOND);
         commandSet.put(T_SQL_TSI_HOUR, SQL_TSI_HOUR);
         commandSet.put(T_SQL_TSI_MINUTE, SQL_TSI_MINUTE);
         commandSet.put(T_SQL_TSI_MONTH, SQL_TSI_MONTH);

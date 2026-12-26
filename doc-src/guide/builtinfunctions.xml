@@ -2306,9 +2306,11 @@ C1
       value expr 1&gt;, &lt;datetime value expr 2&gt;)</literal></para>
 
       <para><literal>&lt;tsi datetime field&gt; ::= SQL_TSI_FRAC_SECOND |
-      SQL_TSI_MILLI_SECOND | SQL_TSI_SECOND | SQL_TSI_MINUTE | SQL_TSI_HOUR |
-      SQL_TSI_DAY | SQL_TSI_WEEK | SQL_TSI_MONTH | SQL_TSI_QUARTER |
-      SQL_TSI_YEAR</literal></para>
+      SQL_TSI_MICRO_SECOND | SQL_TSI_MILLI_SECOND | SQL_TSI_SECOND |
+      SQL_TSI_MINUTE | SQL_TSI_HOUR | SQL_TSI_DAY | SQL_TSI_WEEK |
+      SQL_TSI_MONTH | SQL_TSI_QUARTER | SQL_TSI_YEAR | NANOSECOND |
+      MICROSECOND | MILLISECOND | SECOND | MINUTE | HOUR | DAY | WEEK | MONTH |
+      QUARTER | YEAR</literal></para>
 
       <para>HyperSQL supports full SQL Standard datetime features. It supports
       adding integers representing units of time directly to datetime values
@@ -2337,10 +2339,14 @@ C1
       <para>The type of the return value for <literal>TIMESTAMPADD</literal>
       is the same as the type of the datetime argument used, except when the
       argument type is DATE and a unit smaller than DAY is added the return
-      type is TIMESTAMP. The return type for <literal>TIMESTAMPDIFF</literal>
-      is always BIGINT, regardless of the type of arguments. The two datetime
-      arguments of <literal>TIMESTAMPDIFF</literal> should be of the same
-      type. The TIME type is not supported for the arguments to these
+      type is TIMESTAMP. If the unit is a fraction of a second, the return
+      type has at least 3, 6 or 9 fractional digits for milliseconds,
+      microseconds and nanoseconds. The return type for
+      <literal>TIMESTAMPDIFF</literal> is always BIGINT, regardless of the
+      type of arguments. The two datetime arguments of
+      <literal>TIMESTAMPDIFF</literal> should be of the same type, or a DATE
+      and a TIMESTAMP. The units smaller than DAY cannot be used when both are
+      of the DATE type. The TIME type is not supported for the arguments to these
       functions.</para>
 
       <para><literal>TIMESTAMPDIFF</literal> is evaluated as &lt;datetime

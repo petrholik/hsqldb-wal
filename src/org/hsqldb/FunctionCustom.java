@@ -1109,7 +1109,6 @@ public class FunctionCustom extends FunctionSQL {
 
                 switch (part) {
 
-                    case Tokens.NANOSECOND :
                     case Tokens.SQL_TSI_FRAC_SECOND : {
                         long seconds = units / DTIType.limitNanoseconds;
                         int  nanos   = (int) (units % DTIType.limitNanoseconds);
@@ -1117,10 +1116,9 @@ public class FunctionCustom extends FunctionSQL {
                         t = Type.SQL_INTERVAL_SECOND_MAX_FRACTION_MAX_PRECISION;
                         o = new IntervalSecondData(seconds, nanos, t);
 
-                        return dataType.add(session, source, o, t);
+                        break;
                     }
 
-                    case Tokens.MICROSECOND :
                     case Tokens.SQL_TSI_MICRO_SECOND : {
                         long seconds = units / 1000000;
                         int  nanos   = (int) (units % 1000000) * 1000;
@@ -1128,10 +1126,9 @@ public class FunctionCustom extends FunctionSQL {
                         t = Type.SQL_INTERVAL_SECOND_MAX_FRACTION_MAX_PRECISION;
                         o = new IntervalSecondData(seconds, nanos, t);
 
-                        return dataType.add(session, source, o, t);
+                        break;
                     }
 
-                    case Tokens.MILLISECOND :
                     case Tokens.SQL_TSI_MILLI_SECOND : {
                         long seconds = units / 1000;
                         int  nanos   = (int) (units % 1000) * 1000000;
@@ -1139,72 +1136,64 @@ public class FunctionCustom extends FunctionSQL {
                         t = Type.SQL_INTERVAL_SECOND_MAX_FRACTION_MAX_PRECISION;
                         o = new IntervalSecondData(seconds, nanos, t);
 
-                        return dataType.add(session, source, o, t);
+                        break;
                     }
 
-                    case Tokens.SECOND :
                     case Tokens.SQL_TSI_SECOND :
                         t = Type.SQL_INTERVAL_SECOND_MAX_FRACTION_MAX_PRECISION;
                         o = IntervalSecondData.newIntervalSeconds(units, t);
 
-                        return dataType.add(session, source, o, t);
+                        break;
 
-                    case Tokens.MINUTE :
                     case Tokens.SQL_TSI_MINUTE :
                         t = Type.SQL_INTERVAL_MINUTE.getLargestType();
                         o = IntervalSecondData.newIntervalMinute(units, t);
 
-                        return dataType.add(session, source, o, t);
+                        break;
 
-                    case Tokens.HOUR :
                     case Tokens.SQL_TSI_HOUR :
                         t = Type.SQL_INTERVAL_HOUR_MAX_PRECISION;
                         o = IntervalSecondData.newIntervalHour(units, t);
 
-                        return dataType.add(session, source, o, t);
+                        break;
 
-                    case Tokens.DAY :
-                    case Tokens.DAY_OF_YEAR :
-                    case Tokens.DAY_OF_WEEK :
                     case Tokens.SQL_TSI_DAY :
                         t = Type.SQL_INTERVAL_DAY_MAX_PRECISION;
                         o = IntervalSecondData.newIntervalDay(units, t);
 
-                        return dataType.add(session, source, o, t);
+                        break;
 
-                    case Tokens.WEEK :
                     case Tokens.SQL_TSI_WEEK :
                         t = Type.SQL_INTERVAL_DAY_MAX_PRECISION;
                         o = IntervalSecondData.newIntervalDay(units * 7, t);
 
-                        return dataType.add(session, source, o, t);
+                        break;
 
-                    case Tokens.MONTH :
                     case Tokens.SQL_TSI_MONTH :
                         t = Type.SQL_INTERVAL_MONTH_MAX_PRECISION;
                         o = IntervalMonthData.newIntervalMonth(units, t);
 
-                        return dataType.add(session, source, o, t);
+                        break;
 
-                    case Tokens.QUARTER :
                     case Tokens.SQL_TSI_QUARTER :
                         t = Type.SQL_INTERVAL_MONTH_MAX_PRECISION;
                         o = IntervalMonthData.newIntervalMonth(units * 3, t);
 
-                        return dataType.add(session, source, o, t);
+                        break;
 
-                    case Tokens.YEAR :
                     case Tokens.SQL_TSI_YEAR :
                         t = Type.SQL_INTERVAL_YEAR_MAX_PRECISION;
                         o = IntervalMonthData.newIntervalMonth(units * 12, t);
 
-                        return dataType.add(session, source, o, t);
+                        break;
 
                     default :
                         throw Error.runtimeError(
                             ErrorCode.U_S0500,
                             "FunctionCustom");
                 }
+
+                return dataType.add(session, source, o, t);
             }
 
             case FUNC_TIMESTAMPDIFF : {
@@ -1220,7 +1209,6 @@ public class FunctionCustom extends FunctionSQL {
 
                 switch (part) {
 
-                    case Tokens.NANOSECOND :
                     case Tokens.SQL_TSI_FRAC_SECOND : {
                         t = Type.SQL_INTERVAL_SECOND_MAX_FRACTION_MAX_PRECISION;
 
@@ -1236,7 +1224,6 @@ public class FunctionCustom extends FunctionSQL {
                             + interval.getNanos());
                     }
 
-                    case Tokens.MICROSECOND :
                     case Tokens.SQL_TSI_MICRO_SECOND : {
                         t = Type.SQL_INTERVAL_SECOND_MAX_PRECISION;
 
@@ -1252,7 +1239,6 @@ public class FunctionCustom extends FunctionSQL {
                             + interval.getNanos() / 1000);
                     }
 
-                    case Tokens.MILLISECOND :
                     case Tokens.SQL_TSI_MILLI_SECOND : {
                         t = Type.SQL_INTERVAL_SECOND_MAX_PRECISION;
 
@@ -1268,7 +1254,6 @@ public class FunctionCustom extends FunctionSQL {
                             + interval.getNanos() / 1000000);
                     }
 
-                    case Tokens.SECOND :
                     case Tokens.SQL_TSI_SECOND :
                         t = Type.SQL_INTERVAL_SECOND_MAX_PRECISION;
 
@@ -1278,7 +1263,6 @@ public class FunctionCustom extends FunctionSQL {
                                     b,
                                     null)));
 
-                    case Tokens.MINUTE :
                     case Tokens.SQL_TSI_MINUTE :
                         t = Type.SQL_INTERVAL_MINUTE.getLargestType();
 
@@ -1288,7 +1272,6 @@ public class FunctionCustom extends FunctionSQL {
                                     b,
                                     null)));
 
-                    case Tokens.HOUR :
                     case Tokens.SQL_TSI_HOUR :
                         t = Type.SQL_INTERVAL_HOUR_MAX_PRECISION;
 
@@ -1298,7 +1281,6 @@ public class FunctionCustom extends FunctionSQL {
                                     b,
                                     null)));
 
-                    case Tokens.DAY :
                     case Tokens.SQL_TSI_DAY :
                         t = Type.SQL_INTERVAL_DAY_MAX_PRECISION;
 
@@ -1308,7 +1290,6 @@ public class FunctionCustom extends FunctionSQL {
                                     b,
                                     null)));
 
-                    case Tokens.WEEK :
                     case Tokens.SQL_TSI_WEEK :
                         t   = Type.SQL_INTERVAL_DAY_MAX_PRECISION;
                         ret = t.convertToLongEndUnits(
@@ -1319,7 +1300,6 @@ public class FunctionCustom extends FunctionSQL {
 
                         return Long.valueOf(ret);
 
-                    case Tokens.MONTH :
                     case Tokens.SQL_TSI_MONTH :
                         t = Type.SQL_INTERVAL_MONTH_MAX_PRECISION;
 
@@ -1329,7 +1309,6 @@ public class FunctionCustom extends FunctionSQL {
                                     b,
                                     null)));
 
-                    case Tokens.QUARTER :
                     case Tokens.SQL_TSI_QUARTER :
                         DateTimeType type =
                             (DateTimeType) nodes[1].getDataType();
@@ -1349,7 +1328,6 @@ public class FunctionCustom extends FunctionSQL {
 
                         return Long.valueOf(ret);
 
-                    case Tokens.YEAR :
                     case Tokens.SQL_TSI_YEAR :
                         t = Type.SQL_INTERVAL_YEAR_MAX_PRECISION;
 
@@ -2964,6 +2942,11 @@ public class FunctionCustom extends FunctionSQL {
                 nodes[0].valueData = ValuePool.getInt(part);
                 nodes[0].dataType  = Type.SQL_INTEGER;
                 funcType           = FUNC_TIMESTAMPADD;
+            }
+
+            // fall through
+            case FUNC_TIMESTAMPADD : {
+                int part = resolveTSIUnit();
 
                 if (nodes[2].dataType == null) {
                     nodes[2].dataType = Type.SQL_TIMESTAMP;
@@ -2983,50 +2966,45 @@ public class FunctionCustom extends FunctionSQL {
 
                 dataType = nodes[2].dataType;
 
-                return;
-            }
+                int fractionScale = 0;
 
-            case FUNC_TIMESTAMPADD : {
-                if (nodes[1].dataType == null) {
-                    nodes[1].dataType = Type.SQL_BIGINT;
+                switch (part) {
+
+                    case Tokens.SQL_TSI_FRAC_SECOND :
+                        fractionScale = 9;
+                        break;
+
+                    case Tokens.SQL_TSI_MICRO_SECOND :
+                        fractionScale = 6;
+                        break;
+
+                    case Tokens.SQL_TSI_MILLI_SECOND :
+                        fractionScale = 3;
+                        break;
+
+                    case Tokens.SQL_TSI_SECOND :
+                    case Tokens.SQL_TSI_MINUTE :
+                    case Tokens.SQL_TSI_HOUR :
+                        break;
+
+                    default :
+                        return;
                 }
-
-                if (!nodes[1].dataType.isNumberType()) {
-                    throw Error.error(ErrorCode.X_42561);
-                }
-
-                if (!nodes[2].dataType.isDateOrTimestampType()) {
-                    throw Error.error(ErrorCode.X_42561);
-                }
-
-                dataType = nodes[2].dataType;
 
                 if (dataType.typeCode == Types.SQL_DATE) {
-                    int part = ((Number) nodes[0].valueData).intValue();
+                    dataType = Type.SQL_TIMESTAMP;
+                }
 
-                    switch (part) {
-
-                        case Tokens.NANOSECOND :
-                        case Tokens.SQL_TSI_FRAC_SECOND :
-                        case Tokens.MICROSECOND :
-                        case Tokens.MILLISECOND :
-                        case Tokens.SQL_TSI_MILLI_SECOND :
-                        case Tokens.SECOND :
-                        case Tokens.SQL_TSI_SECOND :
-                        case Tokens.MINUTE :
-                        case Tokens.SQL_TSI_MINUTE :
-                        case Tokens.HOUR :
-                        case Tokens.SQL_TSI_HOUR :
-                            dataType = Type.SQL_TIMESTAMP;
-                    }
+                if (dataType.scale < fractionScale) {
+                    dataType = DateTimeType.getDateTimeType(
+                        dataType.typeCode,
+                        fractionScale);
                 }
 
                 return;
             }
 
             case FUNC_DATEDIFF : {
-                int part;
-
                 if (nodes[2] == null) {
                     nodes[2] = nodes[0];
                     nodes[0] = new ExpressionValue(
@@ -3037,7 +3015,8 @@ public class FunctionCustom extends FunctionSQL {
                         throw Error.error(ErrorCode.X_42563);
                     }
 
-                    part = getTSIToken((String) nodes[0].valueData);
+                    int part = getTSIToken((String) nodes[0].valueData);
+
                     nodes[0].valueData = ValuePool.getInt(part);
                     nodes[0].dataType  = Type.SQL_INTEGER;
                 }
@@ -3047,6 +3026,8 @@ public class FunctionCustom extends FunctionSQL {
 
             // fall through
             case FUNC_TIMESTAMPDIFF : {
+                int part = resolveTSIUnit();
+
                 if (nodes[1].dataType == null) {
                     nodes[1].dataType = nodes[2].dataType;
                 }
@@ -3105,7 +3086,11 @@ public class FunctionCustom extends FunctionSQL {
                                 Type.SQL_TIMESTAMP_WITH_TIME_ZONE_MAX);
                         }
 
-                        switch (((Integer) nodes[0].valueData).intValue()) {
+                        if (nodes[2].dataType.typeCode != Types.SQL_DATE) {
+                            break;
+                        }
+
+                        switch (part) {
 
                             case Tokens.SQL_TSI_DAY :
                             case Tokens.SQL_TSI_WEEK :
@@ -4801,6 +4786,73 @@ public class FunctionCustom extends FunctionSQL {
         }
 
         return part;
+    }
+
+    /**
+     * The units of TIMESTAMPADD and TIMESTAMPDIFF have two names. Only the
+     * names with SQL_TSI are used after this.
+     */
+    private int resolveTSIUnit() {
+
+        int unit = ((Number) nodes[0].valueData).intValue();
+
+        switch (unit) {
+
+            case Tokens.NANOSECOND :
+                unit = Tokens.SQL_TSI_FRAC_SECOND;
+                break;
+
+            case Tokens.MICROSECOND :
+                unit = Tokens.SQL_TSI_MICRO_SECOND;
+                break;
+
+            case Tokens.MILLISECOND :
+                unit = Tokens.SQL_TSI_MILLI_SECOND;
+                break;
+
+            case Tokens.SECOND :
+                unit = Tokens.SQL_TSI_SECOND;
+                break;
+
+            case Tokens.MINUTE :
+                unit = Tokens.SQL_TSI_MINUTE;
+                break;
+
+            case Tokens.HOUR :
+                unit = Tokens.SQL_TSI_HOUR;
+                break;
+
+            case Tokens.DAY :
+            case Tokens.DAY_OF_YEAR :
+            case Tokens.DAY_OF_WEEK :
+                unit = Tokens.SQL_TSI_DAY;
+                break;
+
+            case Tokens.WEEK :
+                unit = Tokens.SQL_TSI_WEEK;
+                break;
+
+            case Tokens.MONTH :
+                unit = Tokens.SQL_TSI_MONTH;
+                break;
+
+            case Tokens.QUARTER :
+                unit = Tokens.SQL_TSI_QUARTER;
+                break;
+
+            case Tokens.YEAR :
+                unit = Tokens.SQL_TSI_YEAR;
+                break;
+
+            default :
+                if (Tokens.getSQLTSIString(unit) == null) {
+                    throw Error.error(ErrorCode.X_42566);
+                }
+        }
+
+        nodes[0].valueData = ValuePool.getInt(unit);
+
+        return unit;
     }
 
     private static IntKeyIntValueHashMap tokensForTSIPart =
