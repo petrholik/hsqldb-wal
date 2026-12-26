@@ -91,6 +91,7 @@ public abstract class StatementDMQL extends Statement {
 
     /** Column value Expressions for UPDATE and MERGE. */
     Expression[] updateExpressions = Expression.emptyArray;
+    Expression[] targets;
 
     /** Column value Expressions for MERGE */
     Expression[][] multiColumnValues;
@@ -293,6 +294,11 @@ public abstract class StatementDMQL extends Statement {
 
         for (int i = 0; i < updateExpressions.length; i++) {
             subQueries = updateExpressions[i].collectAllSubqueries(subQueries);
+        }
+
+        // the index of an array element may be a subquery
+        for (int i = 0; targets != null && i < targets.length; i++) {
+            subQueries = targets[i].collectAllSubqueries(subQueries);
         }
 
         if (insertExpression != null) {

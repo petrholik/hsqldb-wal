@@ -69,9 +69,8 @@ import org.hsqldb.types.Types;
 // support for MERGE statement originally contributed by Justin Spadea (jzs9783@users dot sourceforge.net)
 public class StatementDML extends StatementDMQL {
 
-    Expression[] targets;
-    boolean      isTruncate;
-    boolean      isMergeDeleteFirst;
+    boolean isTruncate;
+    boolean isMergeDeleteFirst;
 
     //
     Expression mergeInsertCondition;

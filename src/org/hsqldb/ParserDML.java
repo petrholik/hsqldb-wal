@@ -851,6 +851,14 @@ public class ParserDML extends ParserDQL {
                         baseSelect.exprColumns);
             }
 
+            // the index of an array element may use the columns
+            for (int i = 0; i < targets.length; i++) {
+                targets[i] = targets[i].replaceColumnReferences(
+                    session,
+                    rangeVariables[0],
+                    baseSelect.exprColumns);
+            }
+
             condition = ExpressionLogical.andExpressions(
                 baseSelect.queryCondition,
                 condition);
@@ -1246,7 +1254,7 @@ public class ParserDML extends ParserDQL {
         RangeVariable             targetRange;
         RangeVariable             sourceRange;
         Expression                mergeCondition;
-        Expression[]              targets           = null;
+        Expression[]              targets           = Expression.emptyArray;
         HsqlArrayList<Expression> updateList        = new HsqlArrayList<>();
         Expression[]              updateExpressions = Expression.emptyArray;
         HsqlArrayList<Expression> insertList        = new HsqlArrayList<>();
@@ -1441,6 +1449,14 @@ public class ParserDML extends ParserDQL {
                         session,
                         targetRange,
                         baseSelect.exprColumns);
+            }
+
+            // the index of an array element may use the columns
+            for (int i = 0; i < targets.length; i++) {
+                targets[i] = targets[i].replaceColumnReferences(
+                    session,
+                    targetRange,
+                    baseSelect.exprColumns);
             }
 
             for (int i = 0; i < conditions.length; i++) {

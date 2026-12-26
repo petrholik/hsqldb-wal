@@ -54,9 +54,8 @@ public class StatementSet extends StatementDMQL {
     Expression expression;
 
     //
-    Expression[] targets;
-    int[]        variableIndexes;
-    Type[]       sourceTypes;
+    int[]  variableIndexes;
+    Type[] sourceTypes;
 
     //
     final int               operationType;
@@ -153,6 +152,14 @@ public class StatementSet extends StatementDMQL {
             subQueries = expression.collectAllSubqueries(null);
         }
 
+        for (int i = 0; i < updateExpressions.length; i++) {
+            subQueries = updateExpressions[i].collectAllSubqueries(subQueries);
+        }
+
+        for (int i = 0; i < targets.length; i++) {
+            subQueries = targets[i].collectAllSubqueries(subQueries);
+        }
+
         if (subQueries == null || subQueries.isEmpty()) {
             return TableDerived.emptyArray;
         }
@@ -161,7 +168,7 @@ public class StatementSet extends StatementDMQL {
 
         subQueries.toArray(subQueryArray);
 
-        for (int i = 0; i < subqueries.length; i++) {
+        for (int i = 0; i < subQueryArray.length; i++) {
             subQueryArray[i].prepareTable(session);
         }
 
