@@ -84,6 +84,27 @@ public class TriggerDefSQL extends TriggerDef {
         routine.compile(session, this);
     }
 
+    void setTable(Table newTable) {
+        super.setTable(newTable);
+
+        routine.triggerTable = newTable;
+    }
+
+    void checkTable(Session session, Table newTable, RangeVariable[] ranges) {
+
+        super.checkTable(session, newTable, ranges);
+
+        Routine newRoutine = new Routine(
+            newTable,
+            ranges,
+            routine.dataImpact,
+            routine.triggerType,
+            routine.triggerOperation);
+
+        newRoutine.setProcedure(routine.statement);
+        newRoutine.compile(session, this);
+    }
+
     public String getClassName() {
         return null;
     }

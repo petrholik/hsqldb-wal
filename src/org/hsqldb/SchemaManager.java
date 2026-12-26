@@ -967,6 +967,7 @@ public class SchemaManager {
                 Table table = tableSet.get(i);
 
                 set.addAll(getReferencesTo(table.getName()));
+                addTriggerNames(table, set);
             }
 
             Session session = database.sessionManager.getSysSession();
@@ -1008,6 +1009,20 @@ public class SchemaManager {
     }
 
     /**
+     * The triggers of a table are not in the references to the table.
+     */
+    private static void addTriggerNames(
+            Table table,
+            OrderedHashSet<HsqlName> set) {
+
+        TriggerDef[] triggers = table.getTriggers();
+
+        for (int i = 0; i < triggers.length; i++) {
+            set.add(triggers[i].getName());
+        }
+    }
+
+    /**
      * After addition or removal of columns and indexes all views that
      * reference the table should be recompiled.
      */
@@ -1019,6 +1034,7 @@ public class SchemaManager {
             OrderedHashSet<HsqlName> set = new OrderedHashSet<>();
 
             getCascadingReferencesTo(table.getName(), set);
+            addTriggerNames(table, set);
 
             Session session = database.sessionManager.getSysSession();
 

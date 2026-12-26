@@ -34,6 +34,7 @@ package org.hsqldb;
 import org.hsqldb.HsqlNameManager.HsqlName;
 import org.hsqldb.error.Error;
 import org.hsqldb.error.ErrorCode;
+import org.hsqldb.lib.ArrayUtil;
 import org.hsqldb.lib.HsqlDeque;
 import org.hsqldb.lib.OrderedHashSet;
 import org.hsqldb.lib.StringConverter;
@@ -258,6 +259,14 @@ public class TriggerDef implements Runnable, SchemaObject {
 
     public void compile(Session session, SchemaObject parentObject) {
 
+        Table newTable = session.database.schemaManager.findUserTable(
+            table.getName().name,
+            table.getSchemaName().name);
+
+        if (newTable != null) {
+            setTable(newTable);
+        }
+
         if (condition != null) {
             condition = ParserRoutine.compileTriggerCondition(
                 session,
@@ -265,6 +274,83 @@ public class TriggerDef implements Runnable, SchemaObject {
                 rangeVars,
                 table);
         }
+    }
+
+    /**
+     * Uses the present definition of the table. The columns of the row
+     * variables and of the UPDATE OF clause can be at other positions.
+     */
+    void setTable(Table newTable) {
+
+        updateColumns = getUpdateColumnIndexes(newTable);
+
+        // the array is used by the routine too
+        RangeVariable[] ranges = getRowRangeVariables(newTable);
+
+        rangeVars[OLD_ROW] = ranges[OLD_ROW];
+        rangeVars[NEW_ROW] = ranges[NEW_ROW];
+        table              = newTable;
+    }
+
+    private int[] getUpdateColumnIndexes(Table newTable) {
+
+        if (updateColumns == null || newTable == table) {
+            return updateColumns;
+        }
+
+        int[] columns = new int[updateColumns.length];
+
+        for (int i = 0; i < columns.length; i++) {
+            columns[i] = newTable.getColumnIndex(
+                table.getColumn(updateColumns[i]).getName().name);
+        }
+
+        return columns;
+    }
+
+    private RangeVariable[] getRowRangeVariables(Table newTable) {
+
+        RangeVariable[] ranges = new RangeVariable[rangeVars.length];
+
+        for (int i = OLD_ROW; i <= NEW_ROW; i++) {
+            if (rangeVars[i] != null) {
+                ranges[i] = new RangeVariable(
+                    newTable.columnList,
+                    rangeVars[i].getTableAlias(),
+                    false,
+                    RangeVariable.TRANSITION_RANGE);
+                ranges[i].rangePosition = i;
+            }
+        }
+
+        return ranges;
+    }
+
+    /**
+     * Throws if the trigger can't be used with the new definition of the
+     * table. Nothing is changed.
+     */
+    void checkTable(Session session, Table newTable) {
+        checkTable(session, newTable, getRowRangeVariables(newTable));
+    }
+
+    void checkTable(Session session, Table newTable, RangeVariable[] ranges) {
+
+        if (condition != null) {
+            ParserRoutine.compileTriggerCondition(
+                session,
+                condition.getSQL(),
+                ranges,
+                newTable);
+        }
+    }
+
+    /**
+     * Returns true if the column is in the UPDATE OF clause.
+     */
+    boolean hasUpdateColumn(int columnIndex) {
+        return updateColumns != null
+               && ArrayUtil.find(updateColumns, columnIndex) >= 0;
     }
 
     /**

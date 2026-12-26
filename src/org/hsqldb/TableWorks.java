@@ -463,6 +463,7 @@ public class TableWorks {
             columns[i].compile(session, tn);
         }
 
+        checkTriggers(tn);
         moveData(table, tn, colIndex, 1);
 
         for (int i = 0; i < mainConstraints.size(); i++) {
@@ -485,15 +486,20 @@ public class TableWorks {
         database.schemaManager.recompileDependentObjects(tn);
         tn.compile(session, null);
 
+        table = tn;
+    }
+
+    /**
+     * Checks that the triggers can be compiled with the new columns, before
+     * anything is changed.
+     */
+    private void checkTriggers(Table tn) {
+
         TriggerDef[] triggers = table.getTriggers();
 
         for (int i = 0; i < triggers.length; i++) {
-            if (triggers[i] instanceof TriggerDefSQL) {
-                triggers[i].compile(session, null);
-            }
+            triggers[i].checkTable(session, tn);
         }
-
-        table = tn;
     }
 
     /**
@@ -1165,7 +1171,7 @@ public class TableWorks {
         for (int i = 0; i < triggers.length; i++) {
             TriggerDef trig = triggers[i];
 
-            if (trig instanceof TriggerDefSQL) {
+            if (trig instanceof TriggerDefSQL || trig.condition != null) {
                 if (trig.hasOldTable()
                         || trig.hasNewTable()
                         || trig.hasOldRow()
@@ -1174,6 +1180,20 @@ public class TableWorks {
                         ErrorCode.X_42502,
                         trig.getName().getSchemaQualifiedStatementName());
                 }
+            }
+
+            for (int j = 0; j < columns.length; j++) {
+                if (!trig.hasUpdateColumn(columns[j])) {
+                    continue;
+                }
+
+                if (!cascade[j]) {
+                    throw Error.error(
+                        ErrorCode.X_42536,
+                        trig.getName().getSchemaQualifiedStatementName());
+                }
+
+                referencingObjects.add(trig.getName());
             }
         }
 
@@ -1288,6 +1308,11 @@ public class TableWorks {
 
         moveData(table, tn, columns, -1);
         database.schemaManager.removeSchemaObjects(referencingObjects);
+
+        // some of the triggers may have been removed
+        tn.triggerList  = table.triggerList;
+        tn.triggerLists = table.triggerLists;
+
         database.schemaManager.removeSchemaObjects(constraintNameSet);
         database.schemaManager.removeSchemaObjects(indexNameSet);
 
@@ -1668,6 +1693,7 @@ public class TableWorks {
             emptySet,
             emptySet);
 
+        checkTriggers(tn);
         moveData(table, tn, new int[]{ colIndex }, 0);
         setNewTableInSchema(tn);
         updateConstraints(tn, emptySet);

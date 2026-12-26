@@ -494,7 +494,8 @@ public class StatementSchema extends Statement {
                             TriggerDef[] triggers = table.getTriggers();
 
                             for (int i = 0; i < triggers.length; i++) {
-                                if (triggers[i] instanceof TriggerDefSQL) {
+                                if (triggers[i] instanceof TriggerDefSQL
+                                        || triggers[i].condition != null) {
                                     throw Error.error(
                                         ErrorCode.X_42502,
                                         triggers[i].getName()
