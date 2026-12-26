@@ -334,7 +334,7 @@ public class ExpressionAggregate extends Expression {
             }
         }
 
-        condition.resolveTypes(session, parent);
+        resolveConditionTypes(session);
 
         dataType = getType(session, opType, nodes[LEFT].dataType);
     }

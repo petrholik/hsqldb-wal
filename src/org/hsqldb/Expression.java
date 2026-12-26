@@ -654,6 +654,11 @@ public class Expression implements Cloneable {
             nodes[i] = nodes[i].replaceColumnReferences(session, range, list);
         }
 
+        if (hasCondition()) {
+            setCondition(
+                getCondition().replaceColumnReferences(session, range, list));
+        }
+
         if (table != null && table.queryExpression != null) {
             table.queryExpression.replaceColumnReferences(session, range, list);
         }
@@ -673,6 +678,10 @@ public class Expression implements Cloneable {
             nodes[i].replaceRangeVariables(ranges, newRanges);
         }
 
+        if (hasCondition()) {
+            getCondition().replaceRangeVariables(ranges, newRanges);
+        }
+
         if (table != null && table.queryExpression != null) {
             table.queryExpression.replaceRangeVariables(ranges, newRanges);
         }
@@ -686,6 +695,10 @@ public class Expression implements Cloneable {
             }
 
             nodes[i].resetColumnReferences();
+        }
+
+        if (hasCondition()) {
+            getCondition().resetColumnReferences();
         }
     }
 
@@ -720,6 +733,13 @@ public class Expression implements Cloneable {
             nodes[i] = nodes[i].replaceExpressions(
                 expressions,
                 resultRangePosition);
+        }
+
+        if (hasCondition()) {
+            setCondition(
+                getCondition().replaceExpressions(
+                    expressions,
+                    resultRangePosition));
         }
 
         if (table != null) {
@@ -855,6 +875,10 @@ public class Expression implements Cloneable {
             }
         }
 
+        if (hasCondition()) {
+            set = getCondition().collectRangeVariables(set);
+        }
+
         if (table != null && table.queryExpression != null) {
             set = table.queryExpression.collectRangeVariables(set);
         }
@@ -870,6 +894,10 @@ public class Expression implements Cloneable {
             if (nodes[i] != null) {
                 set = nodes[i].collectRangeVariables(rangeVariables, set);
             }
+        }
+
+        if (hasCondition()) {
+            set = getCondition().collectRangeVariables(rangeVariables, set);
         }
 
         if (table != null && table.queryExpression != null) {
@@ -892,6 +920,10 @@ public class Expression implements Cloneable {
             }
         }
 
+        if (hasCondition()) {
+            getCondition().collectObjectNames(set);
+        }
+
         if (table != null) {
             if (table.queryExpression != null) {
                 table.queryExpression.collectObjectNames(set);
@@ -910,6 +942,10 @@ public class Expression implements Cloneable {
                     return true;
                 }
             }
+        }
+
+        if (hasCondition() && getCondition().hasReference(range)) {
+            return true;
         }
 
         if (table != null && table.queryExpression != null) {
@@ -2005,6 +2041,13 @@ public class Expression implements Cloneable {
             }
         }
 
+        if (hasCondition()) {
+            set = getCondition().collectAllExpressions(
+                set,
+                typeSet,
+                stopAtTypeSet);
+        }
+
         boolean added = false;
 
         if (typeSet.contains(opType)) {
@@ -2038,6 +2081,10 @@ public class Expression implements Cloneable {
                 nodes[i].setNoOptimisation();
             }
         }
+
+        if (hasCondition()) {
+            getCondition().setNoOptimisation();
+        }
     }
 
     final public OrderedHashSet<TableDerived> getSubqueries() {
@@ -2051,6 +2098,10 @@ public class Expression implements Cloneable {
             if (nodes[i] != null) {
                 set = nodes[i].collectAllSubqueries(set);
             }
+        }
+
+        if (hasCondition()) {
+            set = getCondition().collectAllSubqueries(set);
         }
 
         if (table != null) {
@@ -2208,6 +2259,10 @@ public class Expression implements Cloneable {
             throw Error.runtimeError(ErrorCode.U_S0500, "Expression");
         }
 
+        if (hasCondition()) {
+            e.setCondition(getCondition().duplicate());
+        }
+
         return e;
     }
 
@@ -2242,6 +2297,10 @@ public class Expression implements Cloneable {
         throw Error.runtimeError(ErrorCode.U_S0500, "Expression");
     }
 
+    /**
+     * Returns the condition in the FILTER of an aggregate function. It is not
+     * one of the nodes.
+     */
     public Expression getCondition() {
         return null;
     }
@@ -2252,6 +2311,21 @@ public class Expression implements Cloneable {
 
     public void setCondition(Expression e) {
         throw Error.runtimeError(ErrorCode.U_S0500, "Expression");
+    }
+
+    void resolveConditionTypes(Session session) {
+
+        Expression condition = getCondition();
+
+        condition.resolveTypes(session, null);
+
+        if (condition.isUnresolvedParam()) {
+            condition.dataType = Type.SQL_BOOLEAN;
+        }
+
+        if (condition.getDataType() != Type.SQL_BOOLEAN) {
+            throw Error.error(ErrorCode.X_42568);
+        }
     }
 
     public void setCollation(Collation collation) {

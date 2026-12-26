@@ -126,7 +126,7 @@ public class FunctionSQLInvoked extends Expression {
 
         dataType = routine.getReturnType();
 
-        condition.resolveTypes(session, null);
+        resolveConditionTypes(session);
     }
 
     private Object getValueInternal(Session session, Object[] aggregateData) {

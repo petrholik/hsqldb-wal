@@ -1188,6 +1188,10 @@ public class QuerySpecification extends QueryExpression {
                 exprColumns[i]          = e.duplicate();
                 exprColumns[i].nodes    = e.nodes;    // keep original nodes
                 exprColumns[i].dataType = e.dataType;
+
+                if (e.hasCondition()) {
+                    exprColumns[i].setCondition(e.getCondition());
+                }
             }
 
             tempSet.clear();

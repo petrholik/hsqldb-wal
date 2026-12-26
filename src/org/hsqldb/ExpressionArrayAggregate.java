@@ -288,7 +288,7 @@ public class ExpressionArrayAggregate extends Expression {
                 break;
         }
 
-        condition.resolveTypes(session, null);
+        resolveConditionTypes(session);
     }
 
     boolean equals(Expression other) {
@@ -509,15 +509,5 @@ public class ExpressionArrayAggregate extends Expression {
 
     public void setCondition(Expression e) {
         condition = e;
-    }
-
-    public Expression duplicate() {
-
-        ExpressionArrayAggregate e =
-            (ExpressionArrayAggregate) super.duplicate();
-
-        e.condition = condition.duplicate();
-
-        return e;
     }
 }
