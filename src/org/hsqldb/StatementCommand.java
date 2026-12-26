@@ -40,6 +40,7 @@ import org.hsqldb.index.IndexAVLCheck;
 import org.hsqldb.lib.Iterator;
 import org.hsqldb.lib.OrderedHashMap;
 import org.hsqldb.lib.OrderedHashSet;
+import org.hsqldb.navigator.RowIterator;
 import org.hsqldb.persist.DataFileCache;
 import org.hsqldb.persist.DataSpaceManager;
 import org.hsqldb.persist.HsqlDatabaseProperties;
@@ -1879,6 +1880,17 @@ public class StatementCommand extends Statement {
             for (int i = 0; i < tables.length; i++) {
                 Table           table = tables[i];
                 PersistentStore store = table.getRowStore(session);
+
+                if (table.hasLobColumn) {
+                    RowIterator it = table.rowIterator(session);
+
+                    while (it.next()) {
+                        session.sessionData.adjustLobUsageCount(
+                            table,
+                            it.getCurrent(),
+                            -1);
+                    }
+                }
 
                 store.removeAll();
 

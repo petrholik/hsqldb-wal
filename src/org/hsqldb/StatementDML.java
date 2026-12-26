@@ -1491,9 +1491,11 @@ public class StatementDML extends StatementDMQL {
 
     Result executeDeleteTruncateStatement(Session session) {
 
-        PersistentStore store   = targetTable.getRowStore(session);
-        RowIterator     it      = targetTable.getDefaultIndex().firstRow(store);
-        boolean         hasData = false;
+        PersistentStore store = targetTable.getRowStore(session);
+
+        // not the deleted rows that are kept for other transactions
+        RowIterator it      = targetTable.rowIterator(session);
+        boolean     hasData = false;
 
         for (int i = 0; i < targetTable.fkMainConstraints.length; i++) {
             if (targetTable.fkMainConstraints[i].getRef() != targetTable) {

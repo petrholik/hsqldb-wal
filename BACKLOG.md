@@ -97,6 +97,13 @@ Candidates to report to HSQLDB, each with its test:
   and a crash, the database does not open with
   `hsqldb.full_log_replay=true`, and without it the rest of the log is
   dropped. Same in 2.7.3 and r6863 (`SystemVersionedReplayTest`).
+- With MVLOCKS, `TRUNCATE TABLE` deletes also the rows that are deleted but
+  kept for another open transaction, and takes the usage of their LOBs away
+  twice. A LOB that is also in another table then has no usage and the next
+  checkpoint deletes it: "lob is no longer valid". `TRUNCATE TABLE ... AND
+  COMMIT`, `TRUNCATE SCHEMA`, `TRUNCATE TABLE ... VERSIONING TO` and `DROP
+  SYSTEM VERSIONING` never release the LOBs of the removed rows, so the
+  .lobs file does not get smaller. Same in r6863 (`TruncateLobTest`).
 
 ## Known upstream behaviour
 

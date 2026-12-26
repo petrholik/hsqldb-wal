@@ -129,6 +129,10 @@ class TablePeriodWorks {
             TimestampData value = (TimestampData) it.getField(colIndex);
 
             if (value.getSeconds() < timestampLimit) {
+                session.sessionData.adjustLobUsageCount(
+                    table,
+                    it.getCurrent(),
+                    -1);
                 it.removeCurrent();
             }
         }
