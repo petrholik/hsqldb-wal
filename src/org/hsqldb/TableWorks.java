@@ -1859,11 +1859,11 @@ public class TableWorks {
 
         tn.systemPeriod = period;
 
+        checkTriggers(tn);
+
         // move data
         moveData(table, tn, colIndex, 2);
-        setNewTableInSchema(tn);
-
-        table = tn;
+        replaceTable(tn);
     }
 
     void dropSystemPeriod(boolean cascade) {
@@ -1880,7 +1880,7 @@ public class TableWorks {
         OrderedHashSet<HsqlName> endReferences =
             database.schemaManager.getReferencesTo(
                 table.getName(),
-                table.systemPeriod.startColumn.getName());
+                table.systemPeriod.endColumn.getName());
 
         referencingObjects.addAll(endReferences);
 
@@ -1917,11 +1917,17 @@ public class TableWorks {
 
         tn.systemPeriod = null;
 
+        checkTriggers(tn);
         moveData(table, tn, colIndex, -2);
+        replaceTable(tn);
+    }
+
+    private void replaceTable(Table tn) {
+
+        setNewTableInSchema(tn);
         updateConstraints(tn, emptySet);
         database.schemaManager.recompileDependentObjects(tn);
         tn.compile(session, null);
-        setNewTableInSchema(tn);
 
         table = tn;
     }

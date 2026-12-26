@@ -81,6 +81,9 @@ class TablePeriodWorks {
         }
 
         table.isSystemVersioned = true;
+
+        // views and routines read only the current rows
+        table.database.schemaManager.recompileDependentObjects(table);
     }
 
     void dropSystemPeriod(boolean cascade) {
@@ -117,6 +120,8 @@ class TablePeriodWorks {
         removeOldRows(timestampLimit);
 
         table.isSystemVersioned = false;
+
+        table.database.schemaManager.recompileDependentObjects(table);
     }
 
     long removeOldRows(long timestampLimit) {

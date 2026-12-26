@@ -1057,12 +1057,12 @@ public class SchemaManager {
                 }
             }
 
-            findSchemaObject(name).compile(session, null);
+            recompile(session, name);
             names.remove(name);
         }
 
         for (int i = 0; i < triggers.size(); i++) {
-            findSchemaObject(triggers.get(i)).compile(session, null);
+            recompile(session, triggers.get(i));
         }
 
         if (Error.TRACE) {
@@ -1073,6 +1073,23 @@ public class SchemaManager {
 
                 t.verifyConstraintsIntegrity();
             }
+        }
+    }
+
+    /**
+     * Compiles an object. It may use other columns than before, for example
+     * those of a system period.
+     */
+    private void recompile(Session session, HsqlName name) {
+
+        SchemaObject object = findSchemaObject(name);
+
+        removeReferencesFrom(object);
+
+        try {
+            object.compile(session, null);
+        } finally {
+            addReferencesFrom(object);
         }
     }
 
