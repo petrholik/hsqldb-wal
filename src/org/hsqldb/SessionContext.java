@@ -31,10 +31,12 @@
 
 package org.hsqldb;
 
+import org.hsqldb.HsqlNameManager.HsqlName;
 import org.hsqldb.RangeGroup.RangeGroupSimple;
 import org.hsqldb.error.Error;
 import org.hsqldb.error.ErrorCode;
 import org.hsqldb.lib.ArrayUtil;
+import org.hsqldb.lib.HashMap;
 import org.hsqldb.lib.HsqlDeque;
 import org.hsqldb.lib.List;
 import org.hsqldb.lib.LongDeque;
@@ -88,6 +90,9 @@ public class SessionContext {
 
     // range variable data
     RangeIterator[] rangeIterators;
+
+    // the values of sequences for the present row or statement
+    HashMap<HsqlName, Number> sequenceMap;
 
     // grouping sets data
     GroupSet groupSet;
@@ -180,8 +185,10 @@ public class SessionContext {
         stack.add(ValuePool.getInt(currentMaxRows));
         stack.add(ValuePool.getInt(rownum));
         stack.add(currentStatement);
+        stack.add(sequenceMap);
 
         //
+        sequenceMap = null;
         diagnosticsVariables =
             new Object[ExpressionColumn.diagnosticsVariableTokens.length];
         rangeIterators      = new RangeIterator[8];
@@ -202,6 +209,7 @@ public class SessionContext {
 
         session.sessionData.persistentStoreCollection.pop(isRoutine);
 
+        sequenceMap = (HashMap<HsqlName, Number>) stack.removeLast();
         currentStatement     = (Statement) stack.removeLast();
         rownum               = ((Integer) stack.removeLast()).intValue();
         currentMaxRows       = ((Integer) stack.removeLast()).intValue();
@@ -244,10 +252,15 @@ public class SessionContext {
         }
 
         stack.addLast(ValuePool.getInt(rownum));
+        stack.addLast(sequenceMap);
+
+        // the subquery has its own rows
+        sequenceMap = null;
     }
 
     public void popStatementState() {
-        rownum = ((Integer) stack.removeLast()).intValue();
+        sequenceMap = (HashMap<HsqlName, Number>) stack.removeLast();
+        rownum      = ((Integer) stack.removeLast()).intValue();
     }
 
     public void setDynamicArguments(Object[] args) {

@@ -83,7 +83,6 @@ public class SessionData {
     Object currentValue;
 
     // SEQUENCE
-    HashMap<HsqlName, Number>       sequenceMap;
     HashMap<NumberSequence, Number> sequenceUpdateMap;
 
     // lobs in results
@@ -757,16 +756,27 @@ public class SessionData {
     }
 
     // sequences
+    /**
+     * Called before a row or a statement that is not a query is evaluated.
+     * All its expressions NEXT VALUE FOR a sequence return the same value.
+     */
     public void startRowProcessing() {
-        if (sequenceMap != null) {
-            sequenceMap.clear();
+        if (session.sessionContext.sequenceMap != null) {
+            session.sessionContext.sequenceMap.clear();
         }
     }
 
     public Number getSequenceValue(NumberSequence sequence) {
 
+        HashMap<HsqlName, Number> sequenceMap =
+            session.sessionContext.sequenceMap;
+
         if (sequenceMap == null) {
-            sequenceMap       = new HashMap<>();
+            sequenceMap                        = new HashMap<>();
+            session.sessionContext.sequenceMap = sequenceMap;
+        }
+
+        if (sequenceUpdateMap == null) {
             sequenceUpdateMap = new HashMap<>();
         }
 

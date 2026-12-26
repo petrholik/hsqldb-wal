@@ -280,6 +280,8 @@ public class StatementSet extends StatementDMQL {
                 materializeSubQueries(session);
             }
 
+            session.sessionData.startRowProcessing();
+
             result = getResult(session);
         } catch (Throwable t) {
             result = Result.newErrorResult(t);

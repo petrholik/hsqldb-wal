@@ -1291,6 +1291,8 @@ public class Expression implements Cloneable {
     void insertValuesIntoSubqueryTable(Session session, PersistentStore store) {
 
         for (int i = 0; i < nodes.length; i++) {
+            session.sessionData.startRowProcessing();
+
             Object[] values = nodes[i].getRowValue(session);
             Object[] data   = store.getTable().getEmptyRowData();
 
