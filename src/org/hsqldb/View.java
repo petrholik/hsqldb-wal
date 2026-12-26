@@ -36,6 +36,7 @@ import org.hsqldb.ParserDQL.CompileContext;
 import org.hsqldb.error.Error;
 import org.hsqldb.error.ErrorCode;
 import org.hsqldb.lib.OrderedHashSet;
+import org.hsqldb.types.Type;
 
 // fredt@users 20020420 - patch523880 by leptipre@users - VIEW support - modified
 // fredt@users 20031227 - reimplemented as compiled query
@@ -118,6 +119,15 @@ public class View extends TableDerived {
                 this,
                 columnNames,
                 queryExpression.getColumnTypes());
+        } else {
+
+            // the type of a column of a table was changed
+            Type[] types = queryExpression.getColumnTypes();
+
+            for (int i = 0; i < columnNames.length; i++) {
+                getColumn(i).setType(types[i]);
+                setColumnTypeVars(i);
+            }
         }
 
         //

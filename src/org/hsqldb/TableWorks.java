@@ -1595,6 +1595,9 @@ public class TableWorks {
             table.setColumnTypeVars(colIndex);
             table.resetDefaultFlags();
 
+            // the views and the routines have the old size
+            database.schemaManager.recompileDependentObjects(table);
+
             return;
         }
 

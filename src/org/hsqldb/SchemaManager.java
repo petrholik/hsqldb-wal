@@ -970,39 +970,7 @@ public class SchemaManager {
                 addTriggerNames(table, set);
             }
 
-            Session session = database.sessionManager.getSysSession();
-
-            for (int i = 0; i < set.size(); i++) {
-                HsqlName name = set.get(i);
-
-                switch (name.type) {
-
-                    case SchemaObject.ASSERTION :
-                    case SchemaObject.CONSTRAINT :
-                    case SchemaObject.FUNCTION :
-                    case SchemaObject.PROCEDURE :
-                    case SchemaObject.ROUTINE :
-                    case SchemaObject.SPECIFIC_ROUTINE :
-                    case SchemaObject.TRIGGER :
-                    case SchemaObject.VIEW :
-                        SchemaObject object = findSchemaObject(name);
-
-                        object.compile(session, null);
-                        break;
-
-                    default :
-                }
-            }
-
-            if (Error.TRACE) {
-                HsqlArrayList<Table> list = getAllTables(false);
-
-                for (int i = 0; i < list.size(); i++) {
-                    Table t = list.get(i);
-
-                    t.verifyConstraintsIntegrity();
-                }
-            }
+            recompile(set);
         } finally {
             writeLock.unlock();
         }
@@ -1035,44 +1003,94 @@ public class SchemaManager {
 
             getCascadingReferencesTo(table.getName(), set);
             addTriggerNames(table, set);
-
-            Session session = database.sessionManager.getSysSession();
-
-            for (int i = 0; i < set.size(); i++) {
-                HsqlName name = set.get(i);
-
-                switch (name.type) {
-
-                    case SchemaObject.ASSERTION :
-                    case SchemaObject.CONSTRAINT :
-                    case SchemaObject.FUNCTION :
-                    case SchemaObject.PROCEDURE :
-                    case SchemaObject.ROUTINE :
-                    case SchemaObject.SPECIFIC_ROUTINE :
-                    case SchemaObject.TRIGGER :
-                    case SchemaObject.VIEW : {
-                        SchemaObject object = findSchemaObject(name);
-
-                        object.compile(session, null);
-                        break;
-                    }
-
-                    default :
-                }
-            }
-
-            if (Error.TRACE) {
-                HsqlArrayList<Table> list = getAllTables(false);
-
-                for (int i = 0; i < list.size(); i++) {
-                    Table t = list.get(i);
-
-                    t.verifyConstraintsIntegrity();
-                }
-            }
+            recompile(set);
         } finally {
             writeLock.unlock();
         }
+    }
+
+    /**
+     * Compiles the objects, and the triggers of the views. An object is
+     * compiled after those that it uses, because it has their column types.
+     */
+    private void recompile(OrderedHashSet<HsqlName> set) {
+
+        Session                     session =
+            database.sessionManager.getSysSession();
+        OrderedHashSet<HsqlName>    names    = new OrderedHashSet<>();
+        OrderedHashSet<HsqlName>    triggers = new OrderedHashSet<>();
+
+        for (int i = 0; i < set.size(); i++) {
+            HsqlName name = set.get(i);
+
+            switch (name.type) {
+
+                case SchemaObject.VIEW :
+                    addTriggerNames((View) findSchemaObject(name), triggers);
+
+                // fall through
+                case SchemaObject.ASSERTION :
+                case SchemaObject.CONSTRAINT :
+                case SchemaObject.FUNCTION :
+                case SchemaObject.PROCEDURE :
+                case SchemaObject.ROUTINE :
+                case SchemaObject.SPECIFIC_ROUTINE :
+                    names.add(name);
+                    break;
+
+                case SchemaObject.TRIGGER :
+                    triggers.add(name);
+                    break;
+
+                default :
+            }
+        }
+
+        while (!names.isEmpty()) {
+            HsqlName name = names.get(0);
+
+            // routines can reference one another
+            for (int i = 0; i < names.size(); i++) {
+                if (!usesOtherName(findSchemaObject(names.get(i)), names)) {
+                    name = names.get(i);
+                    break;
+                }
+            }
+
+            findSchemaObject(name).compile(session, null);
+            names.remove(name);
+        }
+
+        for (int i = 0; i < triggers.size(); i++) {
+            findSchemaObject(triggers.get(i)).compile(session, null);
+        }
+
+        if (Error.TRACE) {
+            HsqlArrayList<Table> list = getAllTables(false);
+
+            for (int i = 0; i < list.size(); i++) {
+                Table t = list.get(i);
+
+                t.verifyConstraintsIntegrity();
+            }
+        }
+    }
+
+    private static boolean usesOtherName(
+            SchemaObject object,
+            OrderedHashSet<HsqlName> names) {
+
+        OrderedHashSet<HsqlName> references = object.getReferences();
+
+        for (int i = 0; i < references.size(); i++) {
+            HsqlName name = references.get(i);
+
+            if (name != object.getName() && names.contains(name)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public Collation getCollation(
