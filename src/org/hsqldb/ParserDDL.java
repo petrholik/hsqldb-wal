@@ -3642,6 +3642,43 @@ public class ParserDDL extends ParserRoutine {
         }
     }
 
+    /**
+     * Reads the FILTER of a GRANT. When the database is opened, the objects
+     * that the filter uses may no longer exist, so it is not compiled. It is
+     * compiled for each statement that uses it.
+     */
+    private String readFilterSQLOrNull() {
+
+        if (token.tokenType != Tokens.FILTER) {
+            return null;
+        }
+
+        Recorder recorder = startRecording();
+
+        if (session.isProcessingScript()) {
+            int depth = 0;
+
+            read();
+
+            do {
+                if (token.tokenType == Tokens.OPENBRACKET) {
+                    depth++;
+                } else if (token.tokenType == Tokens.CLOSEBRACKET) {
+                    depth--;
+                } else if (depth == 0
+                           || token.tokenType == Tokens.X_ENDPARSE) {
+                    throw unexpectedToken();
+                }
+
+                read();
+            } while (depth > 0);
+        } else if (XreadFilterExpressionOrNull() == null) {
+            return null;
+        }
+
+        return recorder.getSQL();
+    }
+
     private StatementSchema compileRightGrantOrRevoke(boolean grant) {
 
         OrderedHashSet<String> granteeList   = new OrderedHashSet<>();
@@ -3716,13 +3753,10 @@ public class ParserDDL extends ParserRoutine {
                         isTable = true;
 
                         if (grant && tokenType != Tokens.REFERENCES) {
-                            Recorder   recorder = startRecording();
-                            Expression filter   = XreadFilterExpressionOrNull();
+                            String filter = readFilterSQLOrNull();
 
                             if (filter != null) {
-                                String sql = recorder.getSQL();
-
-                                right.setFilterSQL(rightType, sql);
+                                right.setFilterSQL(rightType, filter);
 
                                 isFilter = true;
                             }
@@ -3927,13 +3961,10 @@ public class ParserDDL extends ParserRoutine {
 
         if (grant) {
             if (objectType == SchemaObject.TABLE && !isFilter) {
-                Recorder   recorder = startRecording();
-                Expression filter   = XreadFilterExpressionOrNull();
+                String filter = readFilterSQLOrNull();
 
                 if (filter != null) {
-                    String sql = recorder.getSQL();
-
-                    right.setFilterSQL(sql);
+                    right.setFilterSQL(filter);
                 }
             }
 

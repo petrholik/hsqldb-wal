@@ -31,6 +31,10 @@
 
 package org.hsqldb;
 
+import java.io.File;
+
+import java.nio.file.Files;
+
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
@@ -270,6 +274,153 @@ public class RowFilterTest extends TestCase {
         assertEquals("[]", query(user, select).toString());
         st.execute("INSERT INTO f VALUES (1)");
         assertEquals(rows, query(user, select).toString());
+    }
+
+    /** the change of an object that a filter uses, and how to undo it */
+    private static final String[][] changes = {
+        { "", "", "" },
+        { "DROP TABLE f", "CREATE TABLE f(a INT)", "t0" },
+        { "ALTER TABLE f RENAME TO e", "ALTER TABLE e RENAME TO f", "t0" },
+        { "ALTER TABLE f ALTER COLUMN a RENAME TO b",
+          "ALTER TABLE f ALTER COLUMN b RENAME TO a", "t0" },
+        { "DROP FUNCTION fu CASCADE",
+          "CREATE FUNCTION fu(i INT) RETURNS BOOLEAN RETURN i = 1", "t1" },
+        { "DROP SEQUENCE sq", "CREATE SEQUENCE sq START WITH 5", "t2" },
+        { "ALTER SCHEMA s RENAME TO s2", "ALTER SCHEMA s2 RENAME TO s", "t3" },
+        { "DROP SCHEMA s CASCADE",
+          "CREATE SCHEMA s CREATE TABLE s.g(a INT)", "t3" },
+        { "DROP VIEW v", "CREATE VIEW v AS SELECT 1 AS a FROM (VALUES (0))",
+          "t4" },
+        { "ALTER TABLE t5 ALTER COLUMN x RENAME TO e",
+          "ALTER TABLE t5 ALTER COLUMN e RENAME TO x", "t5" }
+    };
+
+    /** a database with a filter that is no longer valid can be opened */
+    public void testOpen() throws Exception {
+
+        File dir = Files.createTempDirectory("rowfilter").toFile();
+
+        try {
+            for (String end : new String[] {
+                "SHUTDOWN", "SHUTDOWN SCRIPT", "SHUTDOWN IMMEDIATELY"
+            }) {
+                String base = "jdbc:hsqldb:file:" + dir + "/" + end + "/db";
+
+                createDatabase(base);
+
+                for (String[] change : changes) {
+                    checkOpen(base, end, change);
+                }
+
+                try (Connection c = DriverManager.getConnection(base, "SA",
+                                                                "")) {
+                    c.createStatement().execute("SHUTDOWN IMMEDIATELY");
+                }
+            }
+        } finally {
+            delete(dir);
+        }
+    }
+
+    private static final String[] filters = {
+        "t0.x IN (SELECT a FROM f)", "fu(x)",
+        "x < 5 AND x < NEXT VALUE FOR sq",
+        "NOT EXISTS (SELECT * FROM s.g WHERE a = 7) AND x = 1",
+        "x = (SELECT MAX(a) FROM v)", "x = 1",
+        "'a)(' || x || 'b''\"' IN ('(', ')a', 'a)(1b''\"') -- )\n",
+        "\"N m\" = 1 AND CAST(x AS CHAR(1)) = '1'"
+    };
+
+    private void createDatabase(String base) throws SQLException {
+
+        try (Connection c = DriverManager.getConnection(base, "SA", "");
+                Statement s = c.createStatement()) {
+            s.execute("CREATE TABLE f(a INT)");
+            s.execute("INSERT INTO f VALUES (1)");
+            s.execute("CREATE ROLE r");
+            s.execute("CREATE USER u PASSWORD 'u'");
+            s.execute("GRANT r TO u");
+
+            // creates the function, the sequence, the schema and the view
+            for (int i = 4; i < 9; i += i == 5 ? 2 : 1) {
+                s.execute(changes[i][1]);
+            }
+
+            for (int i = 0; i < filters.length; i++) {
+                s.execute("CREATE TABLE t" + i
+                          + "(id INT PRIMARY KEY, x INT, \"N m\" INT)");
+                s.execute("INSERT INTO t" + i + " VALUES (1, 9, 9), (2, 1, 1)");
+                s.execute("GRANT SELECT ON t" + i + " FILTER (WHERE "
+                          + filters[i] + ") TO r");
+            }
+        }
+    }
+
+    private void checkOpen(String base, String end,
+                           String[] change) throws SQLException {
+
+        String message = change[0] + ", " + end;
+
+        try (Connection c = DriverManager.getConnection(base, "SA", "");
+                Statement s = c.createStatement()) {
+            if (!change[0].isEmpty()) {
+                s.execute(change[0]);
+            }
+
+            checkTables(base, message, change[2]);
+            s.execute(end);
+        }
+
+        try (Connection c = DriverManager.getConnection(base, "SA", "");
+                Statement s = c.createStatement()) {
+            checkTables(base, message, change[2]);
+
+            if (!change[1].isEmpty()) {
+                s.execute(change[1]);
+            }
+
+            if (change[0].equals("DROP TABLE f")) {
+                s.execute("INSERT INTO f VALUES (1)");
+            }
+
+            checkTables(base, message, "");
+        } catch (SQLException e) {
+            throw new SQLException(message + ": " + e.getMessage(), e);
+        }
+    }
+
+    private void checkTables(String base, String message,
+                             String invalid) throws SQLException {
+
+        try (Connection c = DriverManager.getConnection(base, "U", "u");
+                Statement s = c.createStatement()) {
+            for (int i = 0; i < filters.length; i++) {
+                String rows;
+
+                try {
+                    rows = query(s, "SELECT id FROM t" + i).toString();
+                } catch (SQLException e) {
+                    rows = e.getSQLState();
+                }
+
+                assertEquals(message + ", " + filters[i],
+                             invalid.equals("t" + i) ? "42501" : "[[2]]",
+                             rows);
+            }
+        }
+    }
+
+    private static void delete(File file) {
+
+        File[] files = file.listFiles();
+
+        if (files != null) {
+            for (File f : files) {
+                delete(f);
+            }
+        }
+
+        file.delete();
     }
 
     /** the tables of the filter are locked as those of the statement */

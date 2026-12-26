@@ -532,7 +532,11 @@ GRANT SELECT FILTER (WHERE EXTRACT(HOUR FROM CURRENT_TIMESTAMP) BETWEEN 9 AND 17
       made. Use of ALTER TABLE to remove columns that are not referenced in a
       FILTER condition, or to add new columns to the table, does not affect
       the validity of the FILTER condition. But if any column that is
-      referenced is removed, you need to REVOKE the filtered rights.</para>
+      referenced is removed, you need to REVOKE the filtered rights. The same
+      applies when a table, function or other object that is used in the
+      condition is removed or renamed. Until the rights are revoked, or the
+      object is created again, a statement that needs these rights is refused
+      because the object is not found.</para>
 
       <para>With a MERGE statement, which may contain INSERT, UPDATE, and
       DELETE clauses, each clause needs the right of the statement that does

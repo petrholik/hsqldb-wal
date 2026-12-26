@@ -1337,7 +1337,8 @@ public class StatementSchema extends Statement {
 
                             // only check the expression resolves
                             for (int i = 0; i < filters.length; i++) {
-                                if (filters[i] != null) {
+                                if (filters[i] != null
+                                        && !session.isProcessingScript()) {
                                     ParserDQL parser = new ParserDQL(
                                         session,
                                         new Scanner(session, filters[i]),
