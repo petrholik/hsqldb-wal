@@ -39,6 +39,7 @@ import org.hsqldb.error.ErrorCode;
 import org.hsqldb.error.HsqlException;
 import org.hsqldb.lib.ArrayUtil;
 import org.hsqldb.lib.HsqlDeque;
+import org.hsqldb.lib.LongKeyHashMap;
 import org.hsqldb.lib.OrderedHashSet;
 import org.hsqldb.navigator.RangeIterator;
 import org.hsqldb.navigator.RowIterator;
@@ -363,6 +364,11 @@ public class StatementDML extends StatementDMQL {
         if (baseTable.isView()) {
             getTriggerTableNames(set, false);
         } else if (!baseTable.isTemp()) {
+            int[] changeColumns = updateColumnMap == null
+                                  ? null
+                                  : baseTable.getChangeableColumns(
+                                      updateColumnMap);
+
             for (int i = 0; i < baseTable.fkConstraints.length; i++) {
                 Constraint constraint = baseTable.fkConstraints[i];
 
@@ -371,7 +377,7 @@ public class StatementDML extends StatementDMQL {
                     case StatementTypes.UPDATE_WHERE : {
                         if (ArrayUtil.haveCommonElement(
                                 constraint.getRefColumns(),
-                                updateColumnMap)) {
+                                changeColumns)) {
                             set.add(
                                 baseTable.fkConstraints[i].getMain().getName());
                         }
@@ -388,7 +394,7 @@ public class StatementDML extends StatementDMQL {
                         if (updateColumnMap != null) {
                             if (ArrayUtil.haveCommonElement(
                                     constraint.getRefColumns(),
-                                    updateColumnMap)) {
+                                    changeColumns)) {
                                 set.add(
                                     baseTable.fkConstraints[i].getMain()
                                                               .getName());
@@ -407,7 +413,7 @@ public class StatementDML extends StatementDMQL {
 
             if (type == StatementTypes.UPDATE_WHERE
                     || updateExpressions.length != 0) {
-                baseTable.collectFKReadLocks(updateColumnMap, set);
+                baseTable.collectFKReadLocks(changeColumns, set);
             }
 
             if (type == StatementTypes.DELETE_WHERE
@@ -456,7 +462,9 @@ public class StatementDML extends StatementDMQL {
 
             if (type == StatementTypes.UPDATE_WHERE
                     || updateExpressions.length != 0) {
-                baseTable.collectFKWriteLocks(updateColumnMap, set);
+                baseTable.collectFKWriteLocks(
+                    baseTable.getChangeableColumns(updateColumnMap),
+                    set);
             }
 
             if (type == StatementTypes.DELETE_WHERE
@@ -1107,7 +1115,13 @@ public class StatementDML extends StatementDMQL {
         while (newData.next()) {
             Object[] data = newData.getCurrent();
 
-            performIntegrityChecks(session, baseTable, null, data, null);
+            performIntegrityChecks(
+                session,
+                baseTable,
+                null,
+                data,
+                null,
+                false);
         }
 
         newData.beforeFirst();
@@ -1146,7 +1160,7 @@ public class StatementDML extends StatementDMQL {
         }
 
         baseTable.insertSingleRow(session, store, data, null);
-        performIntegrityChecks(session, baseTable, null, data, null);
+        performIntegrityChecks(session, baseTable, null, data, null, false);
 
         if (baseTable.triggerLists[Trigger.INSERT_AFTER_ROW].length > 0) {
             baseTable.fireTriggers(
@@ -1292,39 +1306,26 @@ public class StatementDML extends StatementDMQL {
             table.setUpdatedColumns(session, data, updateColumnMap);
         }
 
+        int[] mainColumns = null;
+
         navigator.beforeFirst();
 
         while (navigator.next()) {
-            Row      row            = navigator.getCurrentRow();
-            Object[] data           = navigator.getCurrentChangedData();
-            int[]    changedColumns = navigator.getCurrentChangedColumns();
-            Table    currentTable   = ((Table) row.getTable());
+            Object[] data = navigator.getCurrentChangedData();
 
-            if (currentTable instanceof TableDerived) {
-                currentTable = ((TableDerived) currentTable).view;
-            }
+            fireBeforeTriggers(
+                session,
+                navigator.getCurrentRow(),
+                data,
+                navigator.getCurrentChangedColumns(),
+                null);
 
             if (data == null) {
-                currentTable.fireTriggers(
-                    session,
-                    Trigger.DELETE_BEFORE_ROW,
-                    row.getData(),
-                    null,
-                    null);
                 continue;
             }
 
-            if (currentTable.triggerLists[Trigger.UPDATE_BEFORE_ROW].length
-                    > 0) {
-                session.sessionData.startRowProcessing();
-                currentTable.fireTriggers(
-                    session,
-                    Trigger.UPDATE_BEFORE_ROW,
-                    row.getData(),
-                    data,
-                    changedColumns);
-                currentTable.enforceRowConstraints(session, data);
-            }
+            // the same for all the rows
+            mainColumns = navigator.getCurrentChangedColumns();
 
             // check the view condition after all the triggered changed
             if (updatableTableCheck != null) {
@@ -1379,18 +1380,25 @@ public class StatementDML extends StatementDMQL {
                     data,
                     data == null
                     ? null
-                    : this.updateColumnMap,
+                    : table.getChangedColumns(
+                        session,
+                        row.getData(),
+                        data,
+                        navigator.getCurrentChangedColumns()),
                     false);
             }
 
             navigator.beforeFirst();
+            fireBeforeDeleteTriggers(session, navigator, mainRowCount);
         }
 
         while (navigator.next()) {
             Row             row          = navigator.getCurrentRow();
             Table           currentTable = ((Table) row.getTable());
             PersistentStore store        = currentTable.getRowStore(session);
-            int[] changedColumns         = navigator.getCurrentChangedColumns();
+            int[] changedColumns         = getChangedColumns(
+                session,
+                navigator);
 
 /*
             changedColumns = getActualUpdateColumns(
@@ -1414,7 +1422,9 @@ public class StatementDML extends StatementDMQL {
             Row             row          = navigator.getCurrentRow();
             Object[]        data         = navigator.getCurrentChangedData();
             Table           currentTable = ((Table) row.getTable());
-            int[] changedColumns         = navigator.getCurrentChangedColumns();
+            int[] changedColumns         = getChangedColumns(
+                session,
+                navigator);
             PersistentStore store        = currentTable.getRowStore(session);
 
             if (currentTable.isSystemVersioned()) {
@@ -1449,18 +1459,18 @@ public class StatementDML extends StatementDMQL {
         navigator.beforeFirst();
         checkRemovedKeys(session, navigator);
 
-        while (navigator.next()) {
-            Row      row            = navigator.getCurrentRow();
-            Table    currentTable   = ((Table) row.getTable());
-            Object[] changedData    = navigator.getCurrentChangedData();
-            int[]    changedColumns = navigator.getCurrentChangedColumns();
+        for (int i = 0; navigator.next(); i++) {
+            Row   row          = navigator.getCurrentRow();
+            Table currentTable = ((Table) row.getTable());
 
             performIntegrityChecks(
                 session,
                 currentTable,
                 row,
-                changedData,
-                changedColumns);
+                navigator.getCurrentChangedData(),
+                getChangedColumns(session, navigator),
+                i >= mainRowCount
+                || navigator.getCurrentChangedColumns() != mainColumns);
         }
 
         fireAfterTriggers(
@@ -1720,38 +1730,11 @@ public class StatementDML extends StatementDMQL {
             navigator.beforeFirst();
         }
 
-        while (navigator.next()) {
-            Row      row            = navigator.getCurrentRow();
-            Object[] changedData    = navigator.getCurrentChangedData();
-            int[]    changedColumns = navigator.getCurrentChangedColumns();
-            Table    currentTable   = ((Table) row.getTable());
-
-            if (currentTable instanceof TableDerived) {
-                currentTable = ((TableDerived) currentTable).view;
-            }
-
-            if (changedData == null) {
-                currentTable.fireTriggers(
-                    session,
-                    Trigger.DELETE_BEFORE_ROW,
-                    row.getData(),
-                    null,
-                    null);
-            } else {
-                currentTable.fireTriggers(
-                    session,
-                    Trigger.UPDATE_BEFORE_ROW,
-                    row.getData(),
-                    changedData,
-                    changedColumns);
-            }
-        }
+        fireBeforeDeleteTriggers(session, navigator, 0);
 
         if (table.isView) {
             return mainRowCount;
         }
-
-        navigator.beforeFirst();
 
         boolean hasUpdate = false;
         boolean hasPeriod = false;
@@ -1766,12 +1749,10 @@ public class StatementDML extends StatementDMQL {
                 currentTable,
                 store,
                 row,
-                data == null
-                ? null
-                : getChangedKeyColumns(
+                getChangedKeyColumns(
                     session,
                     navigator,
-                    navigator.getCurrentChangedColumns()));
+                    getChangedColumns(session, navigator)));
 
             if (generatedNavigator != null) {
                 Object[] generatedValues = getGeneratedColumns(row.getData());
@@ -1796,7 +1777,7 @@ public class StatementDML extends StatementDMQL {
                 Object[]        data         =
                     navigator.getCurrentChangedData();
                 Table           currentTable = ((Table) row.getTable());
-                int[] changedColumns = navigator.getCurrentChangedColumns();
+                int[] changedColumns = getChangedColumns(session, navigator);
                 PersistentStore store        = currentTable.getRowStore(
                     session);
 
@@ -1836,7 +1817,8 @@ public class StatementDML extends StatementDMQL {
                         ((Table) row.getTable()),
                         row,
                         changedData,
-                        navigator.getCurrentChangedColumns());
+                        getChangedColumns(session, navigator),
+                        true);
                 }
             }
         }
@@ -1844,6 +1826,103 @@ public class StatementDML extends StatementDMQL {
         fireAfterTriggers(session, table, navigator, false, true);
 
         return mainRowCount;
+    }
+
+    /**
+     * Fires the BEFORE row triggers for a row. They can change the new data of
+     * the row.
+     *
+     * @param data the new data, or null for a deleted row
+     * @param changedColumns the updated columns
+     * @param firedColumns the updated columns for which the triggers of the
+     *   row have already been fired, or null
+     */
+    private static void fireBeforeTriggers(
+            Session session,
+            Row row,
+            Object[] data,
+            int[] changedColumns,
+            int[] firedColumns) {
+
+        Table currentTable = ((Table) row.getTable());
+
+        if (currentTable instanceof TableDerived) {
+            currentTable = ((TableDerived) currentTable).view;
+        }
+
+        if (data == null) {
+            currentTable.fireTriggers(
+                session,
+                Trigger.DELETE_BEFORE_ROW,
+                row.getData(),
+                null,
+                null);
+
+            return;
+        }
+
+        if (!currentTable.hasTrigger(Trigger.UPDATE_BEFORE_ROW)) {
+            return;
+        }
+
+        session.sessionData.startRowProcessing();
+        currentTable.fireTriggers(
+            session,
+            Trigger.UPDATE_BEFORE_ROW,
+            row.getData(),
+            data,
+            changedColumns,
+            firedColumns);
+
+        if (!currentTable.isView) {
+            currentTable.setGeneratedColumns(session, data);
+        }
+
+        currentTable.enforceRowConstraints(session, data);
+    }
+
+    /**
+     * Fires the BEFORE DELETE row triggers. Those for the updated rows are
+     * fired before the referential actions of the row.
+     *
+     * @param start the first row for which no trigger has been fired
+     */
+    private static void fireBeforeDeleteTriggers(
+            Session session,
+            RowSetNavigatorDataChange navigator,
+            int start) {
+
+        for (int i = 0; navigator.next(); i++) {
+            if (i >= start && navigator.getCurrentChangedData() == null) {
+                fireBeforeTriggers(
+                    session,
+                    navigator.getCurrentRow(),
+                    null,
+                    null,
+                    null);
+            }
+        }
+
+        navigator.beforeFirst();
+    }
+
+    private static int[] getChangedColumns(
+            Session session,
+            RowSetNavigatorDataChange navigator) {
+
+        Row      row     = navigator.getCurrentRow();
+        Object[] data    = navigator.getCurrentChangedData();
+        int[]    columns = navigator.getCurrentChangedColumns();
+
+        if (data == null) {
+            return columns;
+        }
+
+        return ((Table) row.getTable()).getChangedColumns(
+            session,
+            row.getData(),
+            data,
+            columns);
     }
 
     /**
@@ -1976,12 +2055,20 @@ public class StatementDML extends StatementDMQL {
             ArrayUtil.booleanArrayToIntIndexes(columnCheckList));
     }
 
+    /**
+     * Checks the constraints for a new or updated row.
+     *
+     * @param isActionRow true if the row was updated by a referential action:
+     *   its old key may have no parent any more, and a trigger may have
+     *   restored it
+     */
     void performIntegrityChecks(
             Session session,
             Table table,
             Row oldRow,
             Object[] newData,
-            int[] updatedColumns) {
+            int[] updatedColumns,
+            boolean isActionRow) {
 
         if (newData == null) {
             return;
@@ -2025,7 +2112,13 @@ public class StatementDML extends StatementDMQL {
             }
 
             if (check) {
-                c.checkInsert(session, table, newData, oldData);
+                c.checkInsert(
+                    session,
+                    table,
+                    newData,
+                    isActionRow
+                    ? null
+                    : oldData);
             }
         }
     }
@@ -2062,7 +2155,7 @@ public class StatementDML extends StatementDMQL {
         }
 
         // the changed rows whose references are not changed yet
-        HsqlDeque<RowChange> changes = new HsqlDeque<>();
+        RowChanges changes = new RowChanges();
 
         changeReferences(
             session,
@@ -2086,7 +2179,17 @@ public class StatementDML extends StatementDMQL {
                 // deleted by another action after it was updated
                 continue;
             } else {
-                changedCols = ((Table) row.getTable()).getChangedColumns(
+                Table table = (Table) row.getTable();
+
+                table.setGeneratedColumns(session, data);
+                fireBeforeTriggers(
+                    session,
+                    row,
+                    data,
+                    navigator.getChangedColumns(row),
+                    change.oldColumns);
+
+                changedCols = table.getChangedColumns(
                     session,
                     change.oldData,
                     data);
@@ -2106,7 +2209,7 @@ public class StatementDML extends StatementDMQL {
     /**
      * Performs the actions for the rows that reference a row directly.
      *
-     * @param changes receives the changed rows that can be referenced too
+     * @param changes receives the changed rows
      */
     private static void changeReferences(
             Session session,
@@ -2115,7 +2218,7 @@ public class StatementDML extends StatementDMQL {
             Object[] data,
             int[] changedCols,
             boolean deleteCascade,
-            HsqlDeque<RowChange> changes) {
+            RowChanges changes) {
 
         boolean delete = data == null;
         Table   table  = (Table) row.getTable();
@@ -2190,7 +2293,7 @@ public class StatementDML extends StatementDMQL {
                             }
 
                             if (result) {
-                                changes.add(new RowChange(refRow, null));
+                                changes.add(new RowChange(refRow, null, null));
                             }
 
                             continue;
@@ -2292,7 +2395,8 @@ public class StatementDML extends StatementDMQL {
                         continue;
                 }
 
-                Object[] oldData = navigator.getChangedData(refRow);
+                Object[] oldData    = navigator.getChangedData(refRow);
+                int[]    oldColumns = navigator.getChangedColumns(refRow);
 
                 if (oldData == null) {
                     oldData = refRow.getData();
@@ -2325,8 +2429,9 @@ public class StatementDML extends StatementDMQL {
                     continue;
                 }
 
-                if (c.core.refTable.fkMainConstraints.length > 0) {
-                    changes.add(new RowChange(refRow, oldData));
+                if (c.core.refTable.fkMainConstraints.length > 0
+                        || c.core.refTable.hasOtherChanges()) {
+                    changes.add(new RowChange(refRow, oldData, oldColumns));
                 }
             }
 
@@ -2404,9 +2509,54 @@ public class StatementDML extends StatementDMQL {
         /** the data before the action, or null if the row is deleted */
         final Object[] oldData;
 
-        RowChange(Row row, Object[] oldData) {
-            this.row     = row;
-            this.oldData = oldData;
+        /** the columns that were updated before the action, or null */
+        final int[] oldColumns;
+
+        RowChange(Row row, Object[] oldData, int[] oldColumns) {
+            this.row        = row;
+            this.oldData    = oldData;
+            this.oldColumns = oldColumns;
+        }
+    }
+
+    /**
+     * The rows changed by the referential actions, in the order of the
+     * changes. If a row is updated again before its first change is handled,
+     * both are handled together, so that its triggers are fired once.
+     */
+    private static final class RowChanges {
+
+        private final HsqlDeque<RowChange> list    = new HsqlDeque<>();
+        private final LongKeyHashMap<Row>  updated = new LongKeyHashMap<>();
+
+        void add(RowChange change) {
+
+            long id = change.row.getId();
+
+            if (change.oldData != null) {
+                if (updated.containsKey(id)) {
+                    return;
+                }
+
+                updated.put(id, change.row);
+            }
+
+            list.add(change);
+        }
+
+        RowChange removeFirst() {
+
+            RowChange change = list.removeFirst();
+
+            if (change.oldData != null) {
+                updated.remove(change.row.getId());
+            }
+
+            return change;
+        }
+
+        boolean isEmpty() {
+            return list.isEmpty();
         }
     }
 

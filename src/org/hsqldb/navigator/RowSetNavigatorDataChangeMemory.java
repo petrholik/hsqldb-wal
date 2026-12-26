@@ -239,6 +239,15 @@ public class RowSetNavigatorDataChangeMemory
                : (Object[]) list.getSecondValueAt(lookup);
     }
 
+    public int[] getChangedColumns(Row row) {
+
+        int lookup = list.getLookup(row.getId());
+
+        return lookup == -1
+               ? null
+               : (int[]) list.getThirdValueAt(lookup);
+    }
+
     public boolean containsDeletedRow(Row refRow) {
 
         int lookup = list.getLookup(refRow.getId());

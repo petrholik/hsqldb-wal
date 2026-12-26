@@ -99,6 +99,11 @@
       into the database. For example, a badly formatted string can be cleaned
       up by a trigger before INSERT or UPDATE.</simpara>
 
+      <simpara>BEFORE UPDATE triggers are also activated for the rows that are
+      updated by the referential actions of FOREIGN KEY constraints. If a
+      trigger changes a key that other rows reference, the actions are
+      performed for the new value of the key.</simpara>
+
       <simpara>BEFORE triggers cannot modify the other tables of the database.
       All BEFORE triggers can veto the action by throwing an
       exception.</simpara>

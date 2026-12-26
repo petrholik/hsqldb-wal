@@ -89,6 +89,11 @@ public interface RowSetNavigatorDataChange extends RangeIterator {
      */
     Object[] getChangedData(Row row);
 
+    /**
+     * Returns the updated columns of a row, or null if it is not updated.
+     */
+    int[] getChangedColumns(Row row);
+
     boolean containsDeletedRow(Row row);
 
     boolean containsUpdatedRow(Row row, Row refRow, int[] keys);

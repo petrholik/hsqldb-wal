@@ -1210,7 +1210,8 @@ public class Table extends TableBase implements SchemaObject {
                          && constraint.getDeleteAction()
                             == SchemaObject.ReferentialAction.CASCADE
                          ? null
-                         : constraint.getRefColumns();
+                         : ref.getChangeableColumns(
+                             constraint.getRefColumns());
 
             // the action checks the other keys and fires the triggers
             if (cols != null && !write) {
@@ -1236,6 +1237,26 @@ public class Table extends TableBase implements SchemaObject {
     }
 
     /**
+     * Returns true if an update can change other columns than those of the SET
+     * clause or of the foreign key.
+     */
+    boolean hasOtherChanges() {
+        return hasGeneratedValues
+               || hasUpdatedValues
+               || hasTrigger(Trigger.UPDATE_BEFORE_ROW);
+    }
+
+    /**
+     * Returns the columns that can be changed when the given columns are
+     * updated: all of them if a trigger or an expression sets some.
+     */
+    int[] getChangeableColumns(int[] columnMap) {
+        return hasOtherChanges()
+               ? defaultColumnMap
+               : columnMap;
+    }
+
+    /**
      * Returns the columns with different values. LOB columns can't be keys and
      * are not compared.
      */
@@ -1255,6 +1276,23 @@ public class Table extends TableBase implements SchemaObject {
         }
 
         return ArrayUtil.booleanArrayToIntIndexes(columnCheckList);
+    }
+
+    /**
+     * Returns the given updated columns together with those that a trigger or
+     * an expression has changed.
+     */
+    int[] getChangedColumns(
+            Session session,
+            Object[] oldData,
+            Object[] newData,
+            int[] columnMap) {
+
+        return hasOtherChanges()
+               ? ArrayUtil.union(
+                   columnMap,
+                   getChangedColumns(session, oldData, newData))
+               : columnMap;
     }
 
     Constraint getNotNullConstraintForColumn(int colIndex) {
@@ -2578,6 +2616,21 @@ public class Table extends TableBase implements SchemaObject {
             Object[] oldData,
             Object[] newData,
             int[] cols) {
+        fireTriggers(session, trigVecIndex, oldData, newData, cols, null);
+    }
+
+    /**
+     * @param cols the updated columns
+     * @param firedCols the updated columns for which the triggers of the same
+     *   row have already been fired, or null
+     */
+    void fireTriggers(
+            Session session,
+            int trigVecIndex,
+            Object[] oldData,
+            Object[] newData,
+            int[] cols,
+            int[] firedCols) {
 
         if (!database.isReferentialIntegrity()) {
             return;
@@ -2593,6 +2646,14 @@ public class Table extends TableBase implements SchemaObject {
                     && td.getUpdateColumnIndexes() != null
                     && !ArrayUtil.haveCommonElement(td.getUpdateColumnIndexes(),
                             cols)) {
+                continue;
+            }
+
+            if (firedCols != null
+                    && (td.getUpdateColumnIndexes() == null
+                        || ArrayUtil.haveCommonElement(
+                            td.getUpdateColumnIndexes(),
+                            firedCols))) {
                 continue;
             }
 

@@ -510,7 +510,8 @@ public class StatementResultUpdate extends StatementDML {
             Table table,
             Row oldRow,
             Object[] newData,
-            int[] updatedColumns) {
+            int[] updatedColumns,
+            boolean isActionRow) {
 
         if (table == baseTable && newData != null) {
             if (!isAccepted(session, dataFilter, newData)) {
@@ -523,6 +524,7 @@ public class StatementResultUpdate extends StatementDML {
             table,
             oldRow,
             newData,
-            updatedColumns);
+            updatedColumns,
+            isActionRow);
     }
 }
