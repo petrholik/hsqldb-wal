@@ -1272,6 +1272,19 @@ public final class NumberType extends Type {
         }
     }
 
+    public void convertToJSON(Object a, StringBuilder sb) {
+
+        // there are no such numbers in JSON
+        if (a instanceof Double
+                && (((Double) a).isNaN() || ((Double) a).isInfinite())) {
+            sb.append('"').append(a).append('"');
+
+            return;
+        }
+
+        super.convertToJSON(a, sb);
+    }
+
     public String convertToSQLString(Object a) {
 
         if (a == null) {

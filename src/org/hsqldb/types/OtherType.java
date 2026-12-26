@@ -158,6 +158,19 @@ public final class OtherType extends Type {
             ((JavaObjectData) a).getBytes());
     }
 
+    public void convertToJSON(Object a, StringBuilder sb) {
+
+        if (a == null) {
+            sb.append("null");
+
+            return;
+        }
+
+        sb.append('"');
+        sb.append(convertToString(a));
+        sb.append('"');
+    }
+
     public String convertToSQLString(Object a) {
 
         if (a == null) {

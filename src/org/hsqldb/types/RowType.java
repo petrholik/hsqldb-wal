@@ -247,29 +247,6 @@ public class RowType extends Type {
         return sb.toString();
     }
 
-    public void convertToJSON(Object a, StringBuilder sb) {
-
-        Object[] array = (Object[]) a;
-
-        if (a == null) {
-            sb.append("null");
-
-            return;
-        }
-
-        sb.append('{');
-
-        for (int i = 0; i < array.length; i++) {
-            if (i > 0) {
-                sb.append(',');
-            }
-
-            dataTypes[i].convertToJSON(array[i], sb);
-        }
-
-        sb.append('}');
-    }
-
     public boolean canConvertFrom(Type otherType) {
 
         if (otherType == null) {

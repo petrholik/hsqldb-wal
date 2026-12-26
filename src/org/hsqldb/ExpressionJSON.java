@@ -37,17 +37,195 @@ import org.hsqldb.lib.HsqlArrayList;
 import org.hsqldb.lib.OrderedHashMap;
 import org.hsqldb.lib.OrderedHashSet;
 import org.hsqldb.lib.StringConverter;
-import org.hsqldb.types.ArrayType;
+import org.hsqldb.types.BlobData;
+import org.hsqldb.types.ClobData;
+import org.hsqldb.types.RowType;
 import org.hsqldb.types.Type;
 
 /**
  * JSON functions
  *
  * @author Fred Toussi (fredt@users dot sourceforge.net)
- * @version 2.7.4
+ * @version 2.7.5
  * @since 2.7.0
  */
 public interface ExpressionJSON {
+
+    /**
+     * Base of the functions. A value that is the result of another JSON
+     * function or has FORMAT JSON is included as it is.
+     */
+    abstract class ExpressionJSONFunction extends Expression {
+
+        final boolean nullOnNull;
+
+        ExpressionJSONFunction(boolean nullOnNull, Type dataType) {
+
+            super(OpTypes.JSON_FUNCTION);
+
+            this.nullOnNull = nullOnNull;
+            this.dataType   = dataType == null
+                              ? Type.SQL_VARCHAR_LONG
+                              : dataType;
+        }
+
+        public void resolveTypes(Session session, Expression parent) {
+
+            for (int i = 0; i < nodes.length; i++) {
+                nodes[i].resolveTypes(session, this);
+
+                if (nodes[i].dataType == null
+                        && nodes[i].opType == OpTypes.VALUE) {
+                    nodes[i].dataType = Type.SQL_VARCHAR_DEFAULT;
+                }
+            }
+        }
+
+        boolean equals(Expression other) {
+            return other != null
+                   && getClass() == other.getClass()
+                   && super.equals(other)
+                   && nullOnNull == ((ExpressionJSONFunction) other).nullOnNull;
+        }
+
+        static boolean isJSON(Expression e) {
+            return e.opType == OpTypes.JSON_FUNCTION;
+        }
+
+        /**
+         * Appends the JSON value.
+         */
+        static void append(
+                Session session,
+                StringBuilder sb,
+                Object value,
+                Type type,
+                boolean isJSON) {
+
+            if (value == null) {
+                sb.append("null");
+            } else if (isJSON) {
+                sb.append(toString(session, value, type));
+            } else if (type.isArrayType()) {
+                appendArray(session, sb, (Object[]) value, type, false, true);
+            } else if (type.isRowType()) {
+                Object[] data  = (Object[]) value;
+                Type[]   types = ((RowType) type).getTypesArray();
+
+                sb.append('[');
+
+                for (int i = 0; i < data.length; i++) {
+                    if (i > 0) {
+                        sb.append(',');
+                    }
+
+                    append(session, sb, data[i], types[i], false);
+                }
+
+                sb.append(']');
+            } else if (type.isLobType()) {
+                StringConverter.toJSONString(
+                    toString(session, value, type),
+                    sb);
+            } else {
+                type.convertToJSON(value, sb);
+            }
+        }
+
+        static void appendArray(
+                Session session,
+                StringBuilder sb,
+                Object[] values,
+                Type arrayType,
+                boolean isJSON,
+                boolean nullOnNull) {
+
+            Type    type  = arrayType.collectionBaseType();
+            boolean added = false;
+
+            sb.append('[');
+
+            for (int i = 0; i < values.length; i++) {
+                if (values[i] == null && !nullOnNull) {
+                    continue;
+                }
+
+                if (added) {
+                    sb.append(',');
+                }
+
+                append(session, sb, values[i], type, isJSON);
+
+                added = true;
+            }
+
+            sb.append(']');
+        }
+
+        static String toString(Session session, Object value, Type type) {
+
+            if (value instanceof ClobData) {
+                ClobData clob = (ClobData) value;
+
+                return clob.getSubString(
+                    session,
+                    0,
+                    (int) clob.length(session));
+            }
+
+            if (value instanceof BlobData && type.isLobType()) {
+                BlobData blob = (BlobData) value;
+
+                return StringConverter.byteArrayToHexString(
+                    blob.getBytes(session, 0, (int) blob.length(session)));
+            }
+
+            return type.convertToString(value);
+        }
+
+        /**
+         * Appends a member of an object.
+         */
+        void appendMember(
+                Session session,
+                StringBuilder sb,
+                OrderedHashSet<String> keySet,
+                String key,
+                Object value,
+                Type valueType,
+                boolean isJSON) {
+
+            if (keySet != null && !keySet.add(key)) {
+                throw Error.error(ErrorCode.X_23505);
+            }
+
+            if (value == null && !nullOnNull) {
+                return;
+            }
+
+            if (sb.length() > 1) {
+                sb.append(',');
+            }
+
+            StringConverter.toJSONString(key, sb);
+            sb.append(':');
+            append(session, sb, value, valueType, isJSON);
+        }
+
+        Object getResult(Session session, StringBuilder sb) {
+
+            if (sb.length() > dataType.precision) {
+                throw Error.error(ErrorCode.X_22001);
+            }
+
+            return dataType.isLobType()
+                   ? dataType.convertToType(
+                       session,
+                       sb.toString(),
+                       Type.SQL_VARCHAR_LONG)
+                   : sb.toString();
+        }
+    }
 
     class ExpressionJSONWrapper extends Expression {
 
@@ -63,6 +241,11 @@ public interface ExpressionJSON {
             dataType = nodes[LEFT].dataType;
         }
 
+        boolean equals(Expression other) {
+            return other instanceof ExpressionJSONWrapper
+                   && super.equals(other);
+        }
+
         public Object getValue(Session session) {
             return nodes[LEFT].getValue(session);
         }
@@ -76,42 +259,32 @@ public interface ExpressionJSON {
         }
     }
 
-    class ExpressionJSONArrayFromQuery extends Expression {
-
-        final Expression exprQuery;
-        final boolean    nullOnNull;
+    class ExpressionJSONArrayFromQuery extends ExpressionJSONFunction {
 
         public ExpressionJSONArrayFromQuery(
                 Expression expressionQuery,
                 boolean nullOnNull,
                 Type dataType) {
 
-            super(OpTypes.JSON_FUNCTION);
+            super(nullOnNull, dataType);
 
-            this.exprQuery  = expressionQuery;
-            this.nullOnNull = nullOnNull;
-            this.dataType   = dataType == null
-                              ? Type.SQL_VARCHAR_LONG
-                              : dataType;
-            nodes           = new Expression[]{ expressionQuery };
-        }
-
-        public void resolveTypes(Session session, Expression parent) {
-            nodes[LEFT].resolveTypes(session, this);
+            nodes = new Expression[]{ expressionQuery };
         }
 
         public Object getValue(Session session) {
 
             StringBuilder sb     = new StringBuilder();
-            Object        values = nodes[LEFT].getValue(session);
+            Object[]      values = (Object[]) nodes[LEFT].getValue(session);
 
-            nodes[LEFT].dataType.convertToJSON(values, sb, nullOnNull);
+            appendArray(
+                session,
+                sb,
+                values,
+                nodes[LEFT].dataType,
+                false,
+                nullOnNull);
 
-            if (sb.length() > dataType.precision) {
-                throw Error.error(ErrorCode.X_22001);
-            }
-
-            return sb.toString();
+            return getResult(session, sb);
         }
 
         public String getSQL() {
@@ -123,41 +296,30 @@ public interface ExpressionJSON {
         }
     }
 
-    class ExpressionJSONArrayFromValues extends Expression {
+    class ExpressionJSONArrayFromValues extends ExpressionJSONFunction {
 
-        final HsqlArrayList<Expression> exprList;
-        final boolean                   nullOnNull;
+        final boolean[] isJSON;
 
         public ExpressionJSONArrayFromValues(
                 HsqlArrayList<Expression> expressionList,
                 boolean nullOnNull,
                 Type dataType) {
 
-            super(OpTypes.JSON_FUNCTION);
+            super(nullOnNull, dataType);
 
-            this.exprList   = expressionList;
-            this.nullOnNull = nullOnNull;
-            this.dataType   = dataType == null
-                              ? Type.SQL_VARCHAR_LONG
-                              : dataType;
-            nodes           = new Expression[expressionList.size()];
+            nodes  = new Expression[expressionList.size()];
+            isJSON = new boolean[nodes.length];
 
             expressionList.toArray(nodes);
-        }
-
-        public void resolveTypes(Session session, Expression parent) {
 
             for (int i = 0; i < nodes.length; i++) {
-                if (nodes[i] != null) {
-                    nodes[i].resolveTypes(session, this);
-                }
+                isJSON[i] = isJSON(nodes[i]);
             }
         }
 
         public Object getValue(Session session) {
 
-            StringBuilder sb    = new StringBuilder();
-            boolean       added = false;
+            StringBuilder sb = new StringBuilder();
 
             sb.append('[');
 
@@ -168,26 +330,16 @@ public interface ExpressionJSON {
                     continue;
                 }
 
-                if (added) {
+                if (sb.length() > 1) {
                     sb.append(',');
                 }
 
-                if (nodes[i].opType == OpTypes.JSON_FUNCTION) {
-                    sb.append((String) value);
-                } else {
-                    nodes[i].dataType.convertToJSON(value, sb);
-                }
-
-                added = true;
+                append(session, sb, value, nodes[i].dataType, isJSON[i]);
             }
 
             sb.append(']');
 
-            if (sb.length() > dataType.precision) {
-                throw Error.error(ErrorCode.X_22001);
-            }
-
-            return sb.toString();
+            return getResult(session, sb);
         }
 
         public String getSQL() {
@@ -199,47 +351,40 @@ public interface ExpressionJSON {
         }
     }
 
-    class ExpressionJSONArrayAgg extends Expression {
+    class ExpressionJSONArrayAgg extends ExpressionJSONFunction {
 
         final boolean isValueJSON;
-        final boolean nullOnNull;
 
         public ExpressionJSONArrayAgg(
                 ExpressionArrayAggregate valuesAgg,
                 boolean nullOnNull,
                 Type dataType) {
 
-            super(OpTypes.JSON_FUNCTION);
+            super(nullOnNull, dataType);
 
-            this.nullOnNull  = nullOnNull;
-            this.dataType    = dataType == null
-                               ? Type.SQL_VARCHAR_LONG
-                               : dataType;
             this.isValueJSON = valuesAgg.exprOpType == OpTypes.JSON_FUNCTION;
             nodes            = new Expression[]{ valuesAgg };
         }
 
-        public void resolveTypes(Session session, Expression parent) {
-            nodes[LEFT].resolveTypes(session, this);
-        }
-
         public Object getValue(Session session) {
 
-            StringBuilder sb         = new StringBuilder();
-            Object        values     = nodes[LEFT].getValue(session);
-            ArrayType     valuesType = (ArrayType) nodes[LEFT].dataType;
+            StringBuilder sb     = new StringBuilder();
+            Object[]      values = (Object[]) nodes[LEFT].getValue(session);
 
-            if (isValueJSON) {
-                valuesType.convertToJSONsimple(values, sb);
-            } else {
-                valuesType.convertToJSON(values, sb, nullOnNull);
+            // no rows
+            if (values == null) {
+                return null;
             }
 
-            if (sb.length() > dataType.precision) {
-                throw Error.error(ErrorCode.X_22001);
-            }
+            appendArray(
+                session,
+                sb,
+                values,
+                nodes[LEFT].dataType,
+                isValueJSON,
+                nullOnNull);
 
-            return sb.toString();
+            return getResult(session, sb);
         }
 
         public String getSQL() {
@@ -251,11 +396,10 @@ public interface ExpressionJSON {
         }
     }
 
-    class ExpressionJSONObject extends Expression {
+    class ExpressionJSONObject extends ExpressionJSONFunction {
 
-        final OrderedHashMap<Expression, Expression> exprMap;
-        final boolean                                nullOnNull;
-        final boolean                                uniqueKeys;
+        final boolean   uniqueKeys;
+        final boolean[] isJSON;
 
         public ExpressionJSONObject(
                 OrderedHashMap<Expression, Expression> exprMap,
@@ -263,90 +407,54 @@ public interface ExpressionJSON {
                 boolean uniqueKeys,
                 Type dataType) {
 
-            super(OpTypes.JSON_FUNCTION);
+            super(nullOnNull, dataType);
 
-            this.exprMap    = exprMap;
-            this.nullOnNull = nullOnNull;
             this.uniqueKeys = uniqueKeys;
-            this.dataType   = dataType == null
-                              ? Type.SQL_VARCHAR_LONG
-                              : dataType;
             nodes           = new Expression[exprMap.size() * 2];
+            isJSON          = new boolean[exprMap.size()];
 
             for (int i = 0; i < exprMap.size(); i++) {
                 nodes[i * 2]     = exprMap.getKeyAt(i);
                 nodes[i * 2 + 1] = exprMap.get(i);
+                isJSON[i]        = isJSON(nodes[i * 2 + 1]);
             }
         }
 
-        public void resolveTypes(Session session, Expression parent) {
-
-            for (int i = 0; i < nodes.length; i++) {
-                if (nodes[i] != null) {
-                    nodes[i].resolveTypes(session, this);
-                }
-            }
+        boolean equals(Expression other) {
+            return super.equals(other)
+                   && uniqueKeys == ((ExpressionJSONObject) other).uniqueKeys;
         }
 
         public Object getValue(Session session) {
 
             StringBuilder          sb     = new StringBuilder();
-            OrderedHashSet<String> keySet = new OrderedHashSet<>();
+            OrderedHashSet<String> keySet = uniqueKeys
+                                            ? new OrderedHashSet<>()
+                                            : null;
 
             sb.append('{');
 
-            boolean added = false;
+            for (int i = 0; i < nodes.length; i += 2) {
+                Object name  = nodes[i].getValue(session);
+                Object value = nodes[i + 1].getValue(session);
 
-            for (int i = 0; i < exprMap.size(); i++) {
-                int    j    = i * 2;
-                Object name = nodes[j].getValue(session);
-
-                if (uniqueKeys) {
-                    String s = nodes[j].dataType.convertToString(name);
-
-                    if (!keySet.add(s)) {
-                        throw Error.error(ErrorCode.X_23505);
-                    }
+                if (name == null) {
+                    throw Error.error(ErrorCode.X_22004);
                 }
 
-                Object value = nodes[j + 1].getValue(session);
-
-                if (value == null && !nullOnNull) {
-                    continue;
-                }
-
-                if (added) {
-                    sb.append(',');
-                }
-
-                if (nodes[j].dataType.isCharacterType()) {
-                    nodes[j].dataType.convertToJSON(name, sb);
-                } else {
-                    String s = nodes[j].dataType.convertToString(name);
-
-                    s = StringConverter.toQuotedString(s, '"', false);
-
-                    sb.append(s);
-                }
-
-                sb.append(':');
-
-                if (nodes[j + 1].opType == OpTypes.JSON_FUNCTION) {
-                    sb.append((String) value);
-                } else {
-                    nodes[j + 1].dataType.convertToJSON(value, sb);
-                }
-
-                added = true;
+                appendMember(
+                    session,
+                    sb,
+                    keySet,
+                    toString(session, name, nodes[i].dataType),
+                    value,
+                    nodes[i + 1].dataType,
+                    isJSON[i / 2]);
             }
 
             sb.append('}');
 
-            if (sb.length() > dataType.precision) {
-                throw Error.error(ErrorCode.X_22001);
-            }
-
-            return sb.toString();
+            return getResult(session, sb);
         }
 
         public String getSQL() {
@@ -358,13 +466,10 @@ public interface ExpressionJSON {
         }
     }
 
-    class ExpressionJSONObjectAgg extends Expression {
+    class ExpressionJSONObjectAgg extends ExpressionJSONFunction {
 
-        final ExpressionArrayAggregate namesAgg;
-        final ExpressionArrayAggregate valuesAgg;
-        final boolean                  nullOnNull;
-        final boolean                  uniqueKeys;
-        boolean                        isValueJSON;
+        final boolean uniqueKeys;
+        final boolean isValueJSON;
 
         public ExpressionJSONObjectAgg(
                 ExpressionArrayAggregate namesAgg,
@@ -373,97 +478,58 @@ public interface ExpressionJSON {
                 boolean uniqueKeys,
                 Type dataType) {
 
-            super(OpTypes.JSON_FUNCTION);
+            super(nullOnNull, dataType);
 
-            this.namesAgg    = namesAgg;
-            this.valuesAgg   = valuesAgg;
-            this.nullOnNull  = nullOnNull;
             this.uniqueKeys  = uniqueKeys;
-            this.dataType    = dataType == null
-                               ? Type.SQL_VARCHAR_LONG
-                               : dataType;
             this.isValueJSON = valuesAgg.exprOpType == OpTypes.JSON_FUNCTION;
             nodes            = new Expression[]{ namesAgg, valuesAgg };
         }
 
-        public void resolveTypes(Session session, Expression parent) {
-
-            for (int i = 0; i < nodes.length; i++) {
-                if (nodes[i] != null) {
-                    nodes[i].resolveTypes(session, this);
-                }
-            }
+        boolean equals(Expression other) {
+            return super.equals(other)
+                   && uniqueKeys
+                      == ((ExpressionJSONObjectAgg) other).uniqueKeys;
         }
 
         public Object getValue(Session session) {
 
-            Object[] names     = (Object[]) nodes[LEFT].getValue(session);
-            Object[] values    = (Object[]) nodes[RIGHT].getValue(session);
-            Type     nameType  = nodes[LEFT].dataType.collectionBaseType();
-            Type     valueType = nodes[RIGHT].dataType.collectionBaseType();
+            Object[] names  = (Object[]) nodes[LEFT].getValue(session);
+            Object[] values = (Object[]) nodes[RIGHT].getValue(session);
 
-            //
-            OrderedHashSet<String> keySet = new OrderedHashSet<>();
+            // no rows
+            if (names == null) {
+                return null;
+            }
 
-            //
-            StringBuilder sb = new StringBuilder();
+            Type                   nameType =
+                nodes[LEFT].dataType.collectionBaseType();
+            Type                   valueType =
+                nodes[RIGHT].dataType.collectionBaseType();
+            OrderedHashSet<String> keySet    = uniqueKeys
+                                               ? new OrderedHashSet<>()
+                                               : null;
+            StringBuilder          sb        = new StringBuilder();
 
             sb.append('{');
 
-            boolean added = false;
-
             for (int i = 0; i < names.length; i++) {
-                String name  = nameType.convertToString(names[i]);
-                String value = valueType.convertToString(values[i]);
-
-                if (name == null) {
+                if (names[i] == null) {
                     continue;
                 }
 
-                if (!nullOnNull && value == null) {
-                    continue;
-                }
-
-                if (added) {
-                    sb.append(',');
-                }
-
-                if (uniqueKeys) {
-                    String s = nameType.convertToString(name);
-
-                    if (!keySet.add(s)) {
-                        throw Error.error(ErrorCode.X_23505);
-                    }
-                }
-
-                if (nameType.isCharacterType()) {
-                    nameType.convertToJSON(name, sb);
-                } else {
-                    String s = nameType.convertToString(name);
-
-                    s = StringConverter.toQuotedString(s, '"', false);
-
-                    sb.append(s);
-                }
-
-                sb.append(':');
-
-                if (isValueJSON) {
-                    sb.append(value);
-                } else {
-                    valueType.convertToJSON(value, sb);
-                }
-
-                added = true;
+                appendMember(
+                    session,
+                    sb,
+                    keySet,
+                    toString(session, names[i], nameType),
+                    values[i],
+                    valueType,
+                    isValueJSON);
             }
 
             sb.append('}');
 
-            if (sb.length() > dataType.precision) {
-                throw Error.error(ErrorCode.X_22001);
-            }
-
-            return sb.toString();
+            return getResult(session, sb);
         }
 
         public String getSQL() {

@@ -334,64 +334,6 @@ public class ArrayType extends Type {
         return sb.toString();
     }
 
-    public void convertToJSON(Object a, StringBuilder sb, boolean nullOnNull) {
-
-        Object[] arra = (Object[]) a;
-
-        if (a == null) {
-            if (nullOnNull) {
-                sb.append("null");
-            }
-
-            return;
-        }
-
-        boolean added = false;
-
-        sb.append('[');
-
-        for (int i = 0; i < arra.length; i++) {
-            if (arra[i] == null && !nullOnNull) {
-                continue;
-            }
-
-            if (added) {
-                sb.append(',');
-            }
-
-            dataType.convertToJSON(arra[i], sb);
-
-            added = true;
-        }
-
-        sb.append(']');
-    }
-
-    public void convertToJSONsimple(Object a, StringBuilder sb) {
-
-        Object[] arra = (Object[]) a;
-
-        if (a == null) {
-            sb.append("null");
-
-            return;
-        }
-
-        sb.append('[');
-
-        for (int i = 0; i < arra.length; i++) {
-            if (i > 0) {
-                sb.append(',');
-            }
-
-            Object value = dataType.convertToString(arra[i]);
-
-            sb.append(value);
-        }
-
-        sb.append(']');
-    }
-
     public boolean canConvertFrom(Type otherType) {
 
         if (otherType == null) {
