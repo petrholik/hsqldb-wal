@@ -1086,6 +1086,39 @@ public class TableWorks {
      */
     void dropColumns(int[] colIndexes, boolean[] cascades) {
 
+        for (int i = 0; i < colIndexes.length; i++) {
+            HsqlName name = table.getColumn(colIndexes[i]).getName();
+
+            // with CASCADE, the generated columns are dropped too
+            for (int j = 0; j < table.getColumnCount(); j++) {
+                ColumnSchema             column = table.getColumn(j);
+                OrderedHashSet<HsqlName> references =
+                    column.getGeneratedColumnReferences();
+
+                if (references == null
+                        || !references.contains(name)
+                        || ArrayUtil.find(colIndexes, j) >= 0) {
+                    continue;
+                }
+
+                if (!cascades[i]) {
+                    throw Error.error(
+                        ErrorCode.X_42536,
+                        column.getName().getSchemaQualifiedStatementName());
+                }
+
+                colIndexes = (int[]) ArrayUtil.resizeArray(
+                    colIndexes,
+                    colIndexes.length + 1);
+                cascades = (boolean[]) ArrayUtil.resizeArray(
+                    cascades,
+                    colIndexes.length);
+
+                colIndexes[colIndexes.length - 1] = j;
+                cascades[colIndexes.length - 1]   = true;
+            }
+        }
+
         int[]     columns = new int[colIndexes.length];
         boolean[] cascade = new boolean[colIndexes.length];
 

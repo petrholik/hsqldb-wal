@@ -79,17 +79,13 @@ Candidates to report to HSQLDB, each with its test:
   fails. `RowStoreAVL.moveData` checked NOT NULL and domain constraints
   only. Same in 2.7.3 (`AlterTableAddCheckTest`). The replay of a log does
   not check them, as a log of an older version can have such a statement.
+- `ALTER TABLE t DROP b` fails with "object not found: B" when a generated
+  column uses `b`, also with `CASCADE`: `TableWorks.dropColumns` did not
+  look for generated columns, and the failure came when the new table was
+  compiled. It is now reported as a dependent object, and `CASCADE` drops
+  the generated column too. Same in 2.7.3 (`AlterTableDropGeneratedTest`).
 
 ## Known upstream behaviour
-
-### A column used by a generated column cannot be dropped
-
-When a generated column uses column `b`, `ALTER TABLE t DROP b` fails with
-"object not found: B", also with `CASCADE`, instead of reporting the
-generated column. The reference of the generated column is not found by
-`SchemaManager.getReferencesTo`, so the failure comes later, when the new
-table definition is compiled. The table is not changed. Dropping `b` and
-the generated column together works.
 
 ### DDL that converts values to LOBs is not replayed after a crash
 

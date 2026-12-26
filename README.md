@@ -150,6 +150,8 @@ with `hsqldb.nio_data_file=false`.
   table too.
 - `ALTER TABLE t ADD c INT DEFAULT -1 CHECK (c > 0)` did not check the rows that were
   already in the table.
+- A column used by a generated column could not be dropped, not even with `CASCADE`:
+  the error was "object not found".
 
 ### Online backup (`BACKUP DATABASE ... NOT BLOCKING`)
 
@@ -182,7 +184,7 @@ file. The price is a warning about `sun.misc.Unsafe` on recent Java versions.
 
 ## How it is tested
 
-I added a lot of tests: 106 JUnit tests of the log, crash recovery, checkpoints,
+I added a lot of tests: 108 JUnit tests of the log, crash recovery, checkpoints,
 defragmentation, backups and `ALTER TABLE`, and a round trip that runs all of
 HSQLDB's own SQL scripts, stops the database without a checkpoint, opens it again
 from the log and compares the content.
