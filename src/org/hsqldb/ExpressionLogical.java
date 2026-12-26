@@ -1216,9 +1216,13 @@ public class ExpressionLogical extends Expression {
             Type rightType = nodes[RIGHT].nodeDataTypes[i];
 
             if (leftType == null) {
-                leftType = nodes[LEFT].nodeDataTypes[i] = rightType;
+                leftType = rightType;
+
+                setRowElementType(nodes[LEFT], i, leftType);
             } else if (rightType == null) {
-                rightType = nodes[RIGHT].nodeDataTypes[i] = leftType;
+                rightType = leftType;
+
+                setRowElementType(nodes[RIGHT], i, rightType);
             }
 
             if (leftType == null || rightType == null) {
@@ -1228,6 +1232,18 @@ public class ExpressionLogical extends Expression {
             if (leftType.typeComparisonGroup != rightType.typeComparisonGroup) {
                 throw Error.error(ErrorCode.X_42562);
             }
+        }
+    }
+
+    /**
+     * Sets the type of a parameter or a null in a row.
+     */
+    private static void setRowElementType(Expression row, int i, Type type) {
+
+        row.nodeDataTypes[i] = type;
+
+        if (row.opType == OpTypes.ROW) {
+            row.nodes[i].dataType = type;
         }
     }
 
