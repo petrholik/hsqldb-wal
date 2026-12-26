@@ -366,6 +366,12 @@ public class QuerySpecification extends QueryExpression {
         }
 
         groupSet.process();
+
+        // GROUP BY () is a single group, also when there are no rows
+        if (groupSet.nullSets > 0 && !isGrouped) {
+            isGrouped      = true;
+            isGroupingSets = true;
+        }
     }
 
     /**
@@ -1219,7 +1225,7 @@ public class QuerySpecification extends QueryExpression {
             return;
         }
 
-        if (isAggregated) {
+        if (isAggregated || isGroupingSets) {
             return;
         }
 

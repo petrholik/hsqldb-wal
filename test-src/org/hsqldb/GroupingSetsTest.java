@@ -66,7 +66,9 @@ public class GroupingSetsTest extends TestCase {
         { "ROLLUP(a), CUBE(b)", "ab", "a", "b", "" },
         { "GROUPING SETS(ROLLUP(a, b), c)", "ab", "a", "", "c" },
         { "DISTINCT GROUPING SETS(a, a, (), ())", "a", "" },
-        { "a, b", "ab" }, { "(a, b), c", "abc" }, { "a, ()", "a" }
+        { "a, b", "ab" }, { "(a, b), c", "abc" }, { "a, ()", "a" },
+        { "()", "" }, { "GROUPING SETS((), ())", "", "" },
+        { "GROUPING SETS((), a, (), b)", "", "a", "", "b" }
     };
 
     //
@@ -224,6 +226,10 @@ public class GroupingSetsTest extends TestCase {
             StringBuilder groupBy = new StringBuilder();
 
             for (String column : columns.split(", ")) {
+                if (column.isEmpty()) {
+                    continue;
+                }
+
                 if (specification[i].contains(column)) {
                     select.append(column).append(", ");
                     groupBy.append(groupBy.length() == 0
@@ -478,6 +484,88 @@ public class GroupingSetsTest extends TestCase {
         assertQuery("SELECT 'x' || b, b + 1 FROM t GROUP BY GROUPING SETS("
                     + "'x' || b, b + 1, ()) ORDER BY 1, 2", "null,null",
                         "null,2", "null,3", "x1,null", "x2,null");
+    }
+
+    /** GROUP BY () is one group, also when the table is empty */
+    public void testEmptySet() throws Exception {
+
+        for (int rows : new int[]{ 3, 0 }) {
+            fill(rows);
+
+            for (String where : new String[]{ "", " WHERE FALSE",
+                                              " WHERE 1 = 1" }) {
+                String count = where.equals(" WHERE FALSE")
+                               ? "0"
+                               : "" + rows;
+
+                for (String groupBy : new String[]{
+                    "()", "(), ()", "GROUPING SETS(())",
+                    "DISTINCT GROUPING SETS((), ())"
+                }) {
+                    String from = " FROM t" + where + " GROUP BY " + groupBy;
+
+                    assertQuery("SELECT 1" + from, "1");
+                    assertQuery("SELECT DISTINCT 1" + from, "1");
+                    assertQuery("SELECT 1" + from + " ORDER BY 1 LIMIT 1",
+                                "1");
+                    assertQuery("SELECT 1" + from + " OFFSET 1");
+                    assertQuery("SELECT 1" + from + " HAVING FALSE");
+                    assertQuery("SELECT 1" + from + " HAVING COUNT(*) = "
+                                + count, "1");
+                    assertQuery("SELECT COUNT(*)" + from, count);
+                    assertQuery("SELECT COUNT(*) + 1, 'x'" + from,
+                                (Integer.parseInt(count) + 1) + ",x");
+                    assertQuery("SELECT COUNT(*)" + from
+                                + " HAVING COUNT(*) > 5");
+                    assertQuery("SELECT x FROM (SELECT 1 AS x" + from
+                                + ") y WHERE x = 1", "1");
+                    assertQuery("SELECT x FROM (SELECT 1 AS x" + from
+                                + ") y WHERE x = 2");
+                    assertQuery("SELECT COUNT(*) FROM (SELECT 1 AS x" + from
+                                + ") y", "1");
+                    assertQuery("SELECT (SELECT 5" + from
+                                + ") FROM (VALUES (1), (2)) y", "5", "5");
+                    assertQuery("SELECT 1 FROM (VALUES (1)) y WHERE EXISTS"
+                                + " (SELECT 1" + from + ")", "1");
+                    assertQuery("SELECT 1" + from + " UNION ALL SELECT 1"
+                                + from, "1", "1");
+                }
+
+                String from = " FROM t" + where
+                              + " GROUP BY GROUPING SETS((), ())";
+
+                assertQuery("SELECT 1" + from, "1", "1");
+                assertQuery("SELECT DISTINCT 1" + from, "1");
+                assertQuery("SELECT COUNT(*)" + from, count, count);
+                assertQuery("SELECT COUNT(i) - COUNT(i)" + from, "0", "0");
+                assertQuery("SELECT COUNT(*)" + from + " LIMIT 1", count);
+                assertQuery("SELECT COUNT(*)" + from + " HAVING COUNT(*) = "
+                            + count, count, count);
+            }
+        }
+    }
+
+    /** a column cannot be used without the group */
+    public void testEmptySetRefused() throws Exception {
+
+        st.execute("CREATE TABLE k(id INT PRIMARY KEY, n INT)");
+
+        for (String sql : new String[]{
+            "SELECT a FROM t GROUP BY ()", "SELECT id FROM k GROUP BY ()",
+            "SELECT id, n FROM k GROUP BY ()",
+            "SELECT COUNT(*), n FROM k GROUP BY GROUPING SETS((), ())",
+            "SELECT 1 FROM t GROUP BY () ORDER BY a",
+            "SELECT 1 FROM t GROUP BY () HAVING a = 1",
+            "SELECT * FROM k GROUP BY ()",
+            "SELECT GROUPING(a) FROM t GROUP BY ()"
+        }) {
+            try {
+                query(sql);
+                fail(sql);
+            } catch (SQLException e) {
+                assertTrue(sql + e, e.getSQLState().matches("4257[346]"));
+            }
+        }
     }
 
     /** GROUPING was zero for each row there */
