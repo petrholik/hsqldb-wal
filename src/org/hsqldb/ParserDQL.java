@@ -1158,12 +1158,10 @@ public class ParserDQL extends ParserBase {
 
                 td = XreadTableNamedSubqueryBody(queryName, nameList);
 
-                if (nameList == null) {
-                    boolean[] cols = td.queryExpression.accessibleColumns;
-
-                    if (ArrayUtil.countTrueElements(cols) < cols.length) {
-                        throw Error.error(ErrorCode.X_42578);
-                    }
+                // columns without a name can only be selected by an asterisk
+                if (nameList == null
+                        && td.queryExpression.hasDuplicateColumns) {
+                    throw Error.error(ErrorCode.X_42578);
                 }
 
                 readThis(Tokens.CLOSEBRACKET);
@@ -6073,7 +6071,8 @@ public class ParserDQL extends ParserBase {
             }
 
             // the table of the values is used without a query, if possible
-            if (queryExpression.isValueList
+            if (name == null
+                    && queryExpression.isValueList
                     && queryExpression.sortAndSlice == SortAndSlice.noSort
                     && type != OpTypes.SCALAR_SUBQUERY
                     && type != OpTypes.ROW_SUBQUERY

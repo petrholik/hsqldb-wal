@@ -2464,6 +2464,7 @@ public class QuerySpecification extends QueryExpression {
                 accessibleColumns[i] = true;
             } else {
                 accessibleColumns[index] = false;
+                hasDuplicateColumns      = true;
             }
         }
     }

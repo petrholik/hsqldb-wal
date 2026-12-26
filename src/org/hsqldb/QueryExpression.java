@@ -98,6 +98,7 @@ public class QueryExpression implements RangeGroup {
     //
     ResultMetaData resultMetaData;
     boolean[]      accessibleColumns;
+    boolean        hasDuplicateColumns;
 
     //
     View             view;
@@ -257,6 +258,7 @@ public class QueryExpression implements RangeGroup {
             resolveColumnReferencesInUnionOrderBy();
 
             accessibleColumns    = leftQueryExpression.accessibleColumns;
+            hasDuplicateColumns  = leftQueryExpression.hasDuplicateColumns;
             isReferencesResolved = true;
 
             return;
@@ -287,6 +289,7 @@ public class QueryExpression implements RangeGroup {
             resolveColumnReferencesInUnionOrderBy();
 
             accessibleColumns    = leftQueryExpression.accessibleColumns;
+            hasDuplicateColumns  = leftQueryExpression.hasDuplicateColumns;
             isReferencesResolved = true;
 
             return;
