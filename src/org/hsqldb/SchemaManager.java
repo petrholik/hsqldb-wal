@@ -1742,6 +1742,50 @@ public class SchemaManager {
         }
     }
 
+    /**
+     * Replaces the references from the table and its columns after a change of
+     * their definitions.
+     */
+    void updateReferencesFrom(HsqlName tableName) {
+
+        writeLock.lock();
+
+        try {
+            Table table = findUserTable(tableName.name, tableName.schema.name);
+
+            if (table == null) {
+                return;
+            }
+
+            OrderedHashSet<HsqlName> keys = new OrderedHashSet<>();
+
+            keys.addAll(referenceMap.keySet());
+
+            for (int i = 0; i < keys.size(); i++) {
+                HsqlName                 referenced = keys.get(i);
+                OrderedHashSet<HsqlName> set = getReferencesTo(referenced);
+
+                for (int j = 0; j < set.size(); j++) {
+                    HsqlName name = set.get(j);
+
+                    if (name == tableName
+                            || (name.type == SchemaObject.COLUMN
+                                && name.parent == tableName)) {
+                        referenceMap.remove(referenced, name);
+                    }
+                }
+            }
+
+            addReferencesFrom(table);
+
+            for (int i = 0; i < table.getColumnCount(); i++) {
+                addReferencesFrom(table.getColumn(i));
+            }
+        } finally {
+            writeLock.unlock();
+        }
+    }
+
     private void removeTableDependentReferences(Table table) {
 
         OrderedHashSet<HsqlName> mainSet = table.getReferencesForDependents();

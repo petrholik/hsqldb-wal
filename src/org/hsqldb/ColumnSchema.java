@@ -240,6 +240,8 @@ public class ColumnSchema extends ColumnBase implements SchemaObject {
     void setType(ColumnSchema other) {
         nullability = other.nullability;
         dataType    = other.dataType;
+
+        setReferences();
     }
 
     public NumberSequence getIdentitySequence() {
@@ -403,6 +405,10 @@ public class ColumnSchema extends ColumnBase implements SchemaObject {
         generatingExpression = expr;
 
         setWriteable(generatingExpression == null);
+
+        if (expr == null) {
+            setReferences();
+        }
     }
 
     public boolean isSystemPeriod() {

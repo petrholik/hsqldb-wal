@@ -984,6 +984,8 @@ public class StatementSchema extends Statement {
                         }
                     }
 
+                    session.database.schemaManager.updateReferencesFrom(
+                        table.getName());
                     break;
                 } catch (HsqlException e) {
                     return Result.newErrorResult(e, sql);
@@ -1146,6 +1148,7 @@ public class StatementSchema extends Statement {
                     TableWorks tableWorks = new TableWorks(session, table);
 
                     tableWorks.dropColumn(colindex, cascade);
+                    schemaManager.updateReferencesFrom(table.getName());
                     break;
                 } catch (HsqlException e) {
                     return Result.newErrorResult(e, sql);
