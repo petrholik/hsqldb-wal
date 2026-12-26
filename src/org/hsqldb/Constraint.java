@@ -406,23 +406,34 @@ public final class Constraint implements SchemaObject {
                     break;
                 }
 
-                if (!getName().isReservedName()) {
-                    sb.append(Tokens.T_CONSTRAINT)
-                      .append(' ')
-                      .append(getName().statementName)
-                      .append(' ');
-                }
-
-                sb.append(Tokens.T_CHECK)
-                  .append('(')
-                  .append(check.getSQL())
-                  .append(')');
-
                 // should not throw as it is already tested OK
+                sb.append(getCheckDefinitionSQL());
                 break;
 
             default :
         }
+
+        return sb.toString();
+    }
+
+    /**
+     * Returns the SQL for a CHECK constraint, also for NOT NULL.
+     */
+    String getCheckDefinitionSQL() {
+
+        StringBuilder sb = new StringBuilder(64);
+
+        if (!getName().isReservedName()) {
+            sb.append(Tokens.T_CONSTRAINT)
+              .append(' ')
+              .append(getName().statementName)
+              .append(' ');
+        }
+
+        sb.append(Tokens.T_CHECK)
+          .append('(')
+          .append(check.getSQL())
+          .append(')');
 
         return sb.toString();
     }

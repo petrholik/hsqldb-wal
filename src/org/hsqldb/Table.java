@@ -539,6 +539,14 @@ public class Table extends TableBase implements SchemaObject {
             if (!c.isForward) {
                 String d = c.getSQL();
 
+                // the first one is written with the column
+                if (c.isNotNull()
+                        && !c.getName().isReservedName()
+                        && c != getNotNullConstraintForColumn(
+                            c.notNullColumnIndex)) {
+                    d = c.getCheckDefinitionSQL();
+                }
+
                 if (d.length() > 0) {
                     sb.append(',').append(d);
                 }

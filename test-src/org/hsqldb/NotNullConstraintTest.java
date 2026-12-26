@@ -397,6 +397,55 @@ public class NotNullConstraintTest extends TestCase {
         assertEquals("1 null|", rows("SELECT * FROM t"));
     }
 
+    /** all the named constraints of a column are kept */
+    public void testReopenMoreConstraints() throws SQLException {
+
+        String names = "SELECT CONSTRAINT_NAME FROM INFORMATION_SCHEMA"
+                       + ".CHECK_CONSTRAINTS WHERE CONSTRAINT_SCHEMA"
+                       + " = 'PUBLIC' AND CONSTRAINT_NAME NOT LIKE 'SYS%'"
+                       + " ORDER BY 1";
+
+        create("CACHED", "a INT CONSTRAINT n1 NOT NULL, b INT NOT NULL,"
+               + " \"c d\" INT, CONSTRAINT \"n 5\" CHECK"
+               + " (\"c d\" IS NOT NULL)");
+        execute("ALTER TABLE t ADD CONSTRAINT n2 CHECK (a IS NOT NULL)",
+                "ALTER TABLE t ADD CONSTRAINT n3 CHECK (b IS NOT NULL)",
+                "ALTER TABLE t ADD CONSTRAINT \"n 4\" CHECK (b IS NOT NULL)",
+                "ALTER TABLE t ADD CONSTRAINT n6 CHECK"
+                + " (\"c d\" IS NOT NULL)",
+                "INSERT INTO t VALUES (1, 1, 1, 1)");
+
+        for (String mode : new String[] {
+            "SHUTDOWN IMMEDIATELY", "SHUTDOWN SCRIPT", "SHUTDOWN", "SHUTDOWN"
+        }) {
+            execute(mode);
+            open();
+            assertEquals(mode, "N1|N2|N3|N6|n 4|n 5|", rows(names));
+
+            for (String column : new String[]{ "a", "b", "\"c d\"" }) {
+                checkState("23502",
+                           "UPDATE t SET " + column + " = NULL");
+            }
+        }
+
+        execute("ALTER TABLE t DROP CONSTRAINT n1");
+        checkState("23502", "UPDATE t SET a = NULL");
+        execute("SHUTDOWN");
+        open();
+        checkState("23502", "UPDATE t SET a = NULL");
+        execute("ALTER TABLE t DROP CONSTRAINT n2", "UPDATE t SET a = NULL",
+                "ALTER TABLE t DROP CONSTRAINT n3");
+        checkState("23502", "UPDATE t SET b = NULL");
+        execute("ALTER TABLE t ALTER COLUMN b SET NULL",
+                "UPDATE t SET b = NULL",
+                "ALTER TABLE t DROP COLUMN \"c d\"");
+        assertEquals("", rows(names));
+        execute("SHUTDOWN");
+        open();
+        assertEquals("", rows(names));
+        assertEquals("1 null null|", rows("SELECT * FROM t"));
+    }
+
     public void testReopen() throws SQLException {
 
         for (String mode : new String[] {
