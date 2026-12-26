@@ -907,96 +907,57 @@ public class FunctionSQL extends Expression {
                         nodes[i].dataType);
                 }
 
-                if (nodeDataTypes[3].isNegative(data[3])) {
+                if (((Number) data[3]).longValue() < 1) {
                     throw Error.error(ErrorCode.X_2201G);
                 }
 
-                int compare = nodeDataTypes[1].compare(
-                    session,
-                    data[1],
-                    data[2]);
-                Type   subType;
-                Object temp;
-                Object temp2;
+                Type type = nodeDataTypes[0];
 
-                if (nodeDataTypes[0].isNumberType()) {
-                    subType = nodeDataTypes[0];
-                } else {
-                    subType = nodeDataTypes[0].getCombinedType(
+                // -1 when the values of the range ascend
+                int order = type.compare(session, data[1], data[2]);
+
+                if (order == 0) {
+                    throw Error.error(ErrorCode.X_2201G);
+                }
+
+                if (type.compare(session, data[0], data[1]) * order > 0) {
+                    return ValuePool.INTEGER_0;
+                }
+
+                if (type.compare(session, data[0], data[2]) * order <= 0) {
+                    return dataType.add(
                         session,
-                        nodeDataTypes[0],
-                        OpTypes.SUBTRACT);
+                        data[3],
+                        ValuePool.INTEGER_1,
+                        Type.SQL_INTEGER);
                 }
 
-                switch (compare) {
+                if (type.isExactNumberType()) {
+                    Object value = NumberType.multiplyAndDivide(
+                        data[0],
+                        data[1],
+                        data[2],
+                        data[3]);
 
-                    case 0 :
-                        throw Error.error(ErrorCode.X_2201G);
-
-                    case -1 : {
-                        if (nodeDataTypes[0].compare(session,
-                                                     data[0],
-                                                     data[1]) < 0) {
-                            return ValuePool.INTEGER_0;
-                        }
-
-                        if (nodeDataTypes[0].compare(session,
-                                                     data[0],
-                                                     data[2]) >= 0) {
-                            return dataType.add(
-                                session,
-                                data[3],
-                                ValuePool.INTEGER_1,
-                                Type.SQL_INTEGER);
-                        }
-
-                        temp = subType.subtract(
-                            session,
-                            data[0],
-                            data[1],
-                            nodeDataTypes[1]);
-                        temp2 = subType.subtract(
-                            session,
-                            data[2],
-                            data[1],
-                            nodeDataTypes[1]);
-                        break;
-                    }
-
-                    case 1 : {
-                        if (nodeDataTypes[0].compare(session,
-                                                     data[0],
-                                                     data[1]) > 0) {
-                            return ValuePool.INTEGER_0;
-                        }
-
-                        if (nodeDataTypes[0].compare(session,
-                                                     data[0],
-                                                     data[2]) <= 0) {
-                            return dataType.add(
-                                session,
-                                data[3],
-                                ValuePool.INTEGER_1,
-                                Type.SQL_INTEGER);
-                        }
-
-                        temp = subType.subtract(
-                            session,
-                            data[1],
-                            data[0],
-                            nodeDataTypes[0]);
-                        temp2 = subType.subtract(
-                            session,
-                            data[1],
-                            data[2],
-                            nodeDataTypes[2]);
-                        break;
-                    }
-
-                    default :
-                        throw Error.runtimeError(ErrorCode.U_S0500, "");
+                    return dataType.add(
+                        session,
+                        dataType.convertToDefaultType(session, value),
+                        ValuePool.INTEGER_1,
+                        Type.SQL_INTEGER);
                 }
 
+                Type subType = type.isNumberType()
+                               ? type
+                               : type.getCombinedType(
+                                   session,
+                                   type,
+                                   OpTypes.SUBTRACT);
+                Object temp = subType.subtract(session, data[0], data[1], type);
+                Object temp2 = subType.subtract(
+                    session,
+                    data[2],
+                    data[1],
+                    type);
                 Type opType;
 
                 if (subType.typeCode == Types.SQL_DOUBLE) {

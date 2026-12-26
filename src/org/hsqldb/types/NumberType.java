@@ -1546,17 +1546,27 @@ public final class NumberType extends Type {
             case Types.TINYINT :
             case Types.SQL_SMALLINT :
             case Types.SQL_INTEGER : {
-                int ai = ((Number) a).intValue();
-                int bi = ((Number) b).intValue();
+                long value = ((Number) a).longValue()
+                             + ((Number) b).longValue();
 
-                return ValuePool.getInt(ai + bi);
+                if (value != (int) value) {
+                    throw Error.error(ErrorCode.X_22003);
+                }
+
+                return ValuePool.getInt((int) value);
             }
 
             case Types.SQL_BIGINT : {
                 long longa = ((Number) a).longValue();
                 long longb = ((Number) b).longValue();
+                long value = longa + longb;
 
-                return ValuePool.getLong(longa + longb);
+                // the sign of the result is not that of the two numbers
+                if (((longa ^ value) & (longb ^ value)) < 0) {
+                    throw Error.error(ErrorCode.X_22003);
+                }
+
+                return ValuePool.getLong(value);
             }
 
             default :
@@ -1767,6 +1777,23 @@ public final class NumberType extends Type {
             default :
                 throw Error.runtimeError(ErrorCode.U_S0500, "NumberType");
         }
+    }
+
+    /**
+     * Returns the whole part of (value - from) * count / (to - from) for exact
+     * numbers. The differences can be out of the range of their type.
+     */
+    public static BigDecimal multiplyAndDivide(
+            Object value,
+            Object from,
+            Object to,
+            Object count) {
+
+        BigDecimal start = convertToDecimal(from);
+        BigDecimal a     = convertToDecimal(value).subtract(start);
+        BigDecimal b     = convertToDecimal(to).subtract(start);
+
+        return a.multiply(convertToDecimal(count)).divideToIntegralValue(b);
     }
 
     public Object modulo(Session session, Object a, Object b, Type otherType) {
