@@ -56,6 +56,10 @@ public class ExpressionLogical extends Expression {
     boolean isQuantified;
     boolean isTerminal;
 
+    // the truth value of IS TRUE or IS FALSE, which is an EQUAL that is not
+    // NULL when the tested value is NULL
+    private Boolean truthValue;
+
     /**
      * For LIKE
      */
@@ -120,6 +124,16 @@ public class ExpressionLogical extends Expression {
         setEqualityMode();
 
         dataType = Type.SQL_BOOLEAN;
+    }
+
+    /**
+     * Creates a boolean test, value IS TRUE or value IS FALSE
+     */
+    ExpressionLogical(Expression value, boolean truthValue) {
+
+        this(value, new ExpressionBoolean(truthValue));
+
+        this.truthValue = Boolean.valueOf(truthValue);
     }
 
     /**
@@ -376,6 +390,12 @@ public class ExpressionLogical extends Expression {
         }
     }
 
+    boolean equals(Expression other) {
+        return super.equals(other)
+               && (!(other instanceof ExpressionLogical)
+                   || truthValue == ((ExpressionLogical) other).truthValue);
+    }
+
     public String getSQL() {
 
         StringBuilder sb = new StringBuilder(64);
@@ -455,6 +475,18 @@ public class ExpressionLogical extends Expression {
                 break;
 
             case OpTypes.EQUAL :
+                if (truthValue != null) {
+                    sb.append(left)
+                      .append(' ')
+                      .append(Tokens.T_IS)
+                      .append(' ')
+                      .append(truthValue
+                              ? Tokens.T_TRUE
+                              : Tokens.T_FALSE);
+
+                    return sb.toString();
+                }
+
                 sb.append(left).append('=').append(right);
 
                 return sb.toString();
@@ -1530,7 +1562,9 @@ public class ExpressionLogical extends Expression {
         int result;
 
         if (left == null || right == null) {
-            return null;
+            return truthValue == null
+                   ? null
+                   : Boolean.FALSE;
         }
 
         result = nodes[LEFT].dataType.compare(session, left, right, opType);

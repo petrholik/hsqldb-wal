@@ -4265,9 +4265,8 @@ public class ParserDQL extends ParserBase {
     Expression XreadAllTypesFactor(boolean boole) {
 
         Expression e;
-        boolean    minus   = false;
-        boolean    not     = false;
-        boolean    unknown = false;
+        boolean    minus = false;
+        boolean    not   = false;
 
         switch (token.tokenType) {
 
@@ -4298,36 +4297,12 @@ public class ParserDQL extends ParserBase {
 
         e = XreadAllTypesPrimary(boole);
 
-        if (boole && token.tokenType == Tokens.IS) {
-            read();
-
-            if (token.tokenType == Tokens.NOT) {
-                read();
-
-                not = !not;
-            }
-
-            if (token.tokenType == Tokens.TRUE) {
-                read();
-            } else if (token.tokenType == Tokens.FALSE) {
-                read();
-
-                not = !not;
-            } else if (token.tokenType == Tokens.UNKNOWN) {
-                read();
-
-                unknown = true;
-            } else {
-                throw unexpectedToken();
-            }
+        if (boole) {
+            e = readBooleanTest(e);
         }
 
         if (minus) {
             e = new ExpressionArithmetic(OpTypes.NEGATE, e);
-        }
-
-        if (unknown) {
-            e = new ExpressionLogical(OpTypes.IS_NULL, e);
         }
 
         if (not) {
@@ -4743,49 +4718,50 @@ public class ParserDQL extends ParserBase {
 
     Expression XreadBooleanTestOrNull() {
 
-        boolean    unknown = false;
-        boolean    isNot   = false;
-        Expression e       = XreadBooleanPrimaryOrNull();
+        Expression e = XreadBooleanPrimaryOrNull();
 
-        if (e == null) {
+        return e == null
+               ? null
+               : readBooleanTest(e);
+    }
+
+    /**
+     * Reads IS [ NOT ] { TRUE | FALSE | UNKNOWN } after the tested value. The
+     * result of the test is never NULL.
+     */
+    private Expression readBooleanTest(Expression e) {
+
+        if (token.tokenType != Tokens.IS) {
             return e;
         }
 
-        if (token.tokenType == Tokens.IS) {
-            read();
+        read();
 
-            if (token.tokenType == Tokens.NOT) {
-                read();
+        boolean isNot = readIfThis(Tokens.NOT);
 
-                isNot = true;
-            }
+        switch (token.tokenType) {
 
-            if (token.tokenType == Tokens.TRUE) {
-                read();
+            case Tokens.TRUE :
+                e = new ExpressionLogical(e, true);
+                break;
 
-                e = new ExpressionLogical(e, new ExpressionBoolean(true));
-            } else if (token.tokenType == Tokens.FALSE) {
-                read();
+            case Tokens.FALSE :
+                e = new ExpressionLogical(e, false);
+                break;
 
-                e = new ExpressionLogical(e, new ExpressionBoolean(false));
-            } else if (token.tokenType == Tokens.UNKNOWN) {
-                read();
+            case Tokens.UNKNOWN :
+                e = new ExpressionLogical(OpTypes.IS_NULL, e);
+                break;
 
-                unknown = true;
-            } else {
+            default :
                 throw unexpectedToken();
-            }
         }
 
-        if (unknown) {
-            e = new ExpressionLogical(OpTypes.IS_NULL, e);
-        }
+        read();
 
-        if (isNot) {
-            e = new ExpressionLogical(OpTypes.NOT, e);
-        }
-
-        return e;
+        return isNot
+               ? new ExpressionLogical(OpTypes.NOT, e)
+               : e;
     }
 
     // <boolean primary> ::= <predicate> | <boolean predicand>

@@ -1589,7 +1589,9 @@
       &lt;left paren&gt; &lt;boolean value expression&gt; &lt;right
       paren&gt;</literal></simpara>
 
-      <simpara>Specify a boolean value.</simpara>
+      <simpara>Specify a boolean value. The result of a boolean test with IS is
+      always TRUE or FALSE. For example, <literal>a IS NOT TRUE</literal> is
+      TRUE when the value of a is FALSE or NULL.</simpara>
     </section>
 
     <section xml:id="dac_sql_predicates">
