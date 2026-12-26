@@ -372,6 +372,7 @@ public class ExpressionLogical extends Expression {
 
             if (index < 0
                     || nodes[LEFT].nodes[j].getRangeVariable() != range
+                    || set.contains(index)
                     || !isIndexedInSubquery(j)) {
                 set.clear();
 
