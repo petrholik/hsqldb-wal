@@ -1683,6 +1683,62 @@ public class Table extends TableBase implements SchemaObject {
     }
 
     /**
+     * Returns the generated columns that are computed from a column.
+     */
+    int[] getGeneratedColumns(int colIndex) {
+
+        HsqlName          name    = getColumn(colIndex).getName();
+        OrderedIntHashSet columns = new OrderedIntHashSet();
+
+        for (int i = 0; i < columnCount; i++) {
+            OrderedHashSet<HsqlName> references =
+                getColumn(i).getGeneratedColumnReferences();
+
+            if (references != null && references.contains(name)) {
+                columns.add(i);
+            }
+        }
+
+        return columns.toArray();
+    }
+
+    /**
+     * Compiles the generated columns after the type of a column that they use
+     * is changed.
+     */
+    void recompileGeneratedColumns(Session session, int[] columns) {
+
+        for (int i = 0; i < columns.length; i++) {
+            getColumn(columns[i]).recompile(session, this);
+        }
+    }
+
+    /**
+     * Compiles the CHECK constraints after the type of a column that they use
+     * is changed.
+     */
+    void recompileCheckConstraints(Session session, int colIndex) {
+
+        for (int i = 0; i < constraintList.length; i++) {
+            Constraint c = constraintList[i];
+
+            if (c.getConstraintType() == SchemaObject.ConstraintTypes.CHECK
+                    && !c.isNotNull()
+                    && c.hasColumn(colIndex)) {
+                try {
+                    c.recompile(session, this);
+                } catch (HsqlException e) {
+                    throw Error.error(
+                        e,
+                        ErrorCode.X_42502,
+                        c.getName().getSchemaQualifiedStatementName() + " ("
+                        + e.getMessage() + ')');
+                }
+            }
+        }
+    }
+
+    /**
      * Used for retype column. Checks whether column is in an FK or is
      * referenced by a FK
      * @param colIndex index

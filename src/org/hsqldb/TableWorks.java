@@ -1638,14 +1638,19 @@ public class TableWorks {
             // size of some types may be increased
             // default expressions can change
             // identity can be added or removed
-            oldCol.setType(newCol);
-            oldCol.setDefaultExpression(newCol.getDefaultExpression());
-            oldCol.setIdentity(newCol.getIdentitySequence());
-            table.setColumnTypeVars(colIndex);
-            table.resetDefaultFlags();
+            ColumnSchema savedCol  = oldCol.duplicate();
+            int[]        generated = table.getGeneratedColumns(colIndex);
+            boolean      done      = false;
 
-            // the views and the routines have the old size
-            database.schemaManager.recompileDependentObjects(table);
+            try {
+                setColumnType(oldCol, newCol, colIndex, generated);
+
+                done = true;
+            } finally {
+                if (!done) {
+                    setColumnType(oldCol, savedCol, colIndex, generated);
+                }
+            }
 
             return;
         }
@@ -1737,6 +1742,27 @@ public class TableWorks {
                 }
             }
         }
+    }
+
+    /**
+     * Changes the definition of a column when the values stay the same.
+     */
+    private void setColumnType(
+            ColumnSchema column,
+            ColumnSchema newCol,
+            int colIndex,
+            int[] generated) {
+
+        column.setType(newCol);
+        column.setDefaultExpression(newCol.getDefaultExpression());
+        column.setIdentity(newCol.getIdentitySequence());
+        table.setColumnTypeVars(colIndex);
+        table.resetDefaultFlags();
+
+        // the expressions, the views and the routines have the old size
+        table.recompileGeneratedColumns(session, generated);
+        table.recompileCheckConstraints(session, colIndex);
+        database.schemaManager.recompileDependentObjects(table);
     }
 
     /**
