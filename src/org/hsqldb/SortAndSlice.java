@@ -107,6 +107,28 @@ public final class SortAndSlice {
         zeroLimitIsZero = other.zeroLimitIsZero;
     }
 
+    boolean isEquivalent(SortAndSlice other) {
+
+        if (this == other) {
+            return true;
+        }
+
+        if (exprList.size() != other.exprList.size()
+                || noZeroLimit != other.noZeroLimit
+                || zeroLimitIsZero != other.zeroLimitIsZero
+                || !Expression.equals(limitCondition, other.limitCondition)) {
+            return false;
+        }
+
+        for (int i = 0; i < exprList.size(); i++) {
+            if (!Expression.equals(exprList.get(i), other.exprList.get(i))) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     public void setStrictLimit() {
         noZeroLimit = true;
     }

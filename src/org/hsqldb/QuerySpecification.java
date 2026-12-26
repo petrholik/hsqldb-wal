@@ -3177,16 +3177,29 @@ public class QuerySpecification extends QueryExpression {
         }
     }
 
-    /**
-     * returns true if almost equivalent
-     */
     boolean isEquivalent(QueryExpression other) {
+
+        if (this == other) {
+            return true;
+        }
 
         if (!(other instanceof QuerySpecification)) {
             return false;
         }
 
         QuerySpecification otherSpec = (QuerySpecification) other;
+
+        if (isDistinctSelect != otherSpec.isDistinctSelect
+                || isAggregated != otherSpec.isAggregated
+                || isGrouped != otherSpec.isGrouped
+                || isGroupingSets
+                || otherSpec.isGroupingSets
+                || indexLimitVisible != otherSpec.indexLimitVisible
+                || groupByColumnCount != otherSpec.groupByColumnCount
+                || havingColumnCount != otherSpec.havingColumnCount
+                || !sortAndSlice.isEquivalent(otherSpec.sortAndSlice)) {
+            return false;
+        }
 
         if (!Expression.equals(exprColumns, otherSpec.exprColumns)) {
             return false;
@@ -3201,8 +3214,7 @@ public class QuerySpecification extends QueryExpression {
         }
 
         for (int i = 0; i < rangeVariables.length; i++) {
-            if (rangeVariables[i].getTable()
-                    != otherSpec.rangeVariables[i].getTable()) {
+            if (!rangeVariables[i].isEquivalent(otherSpec.rangeVariables[i])) {
                 return false;
             }
         }

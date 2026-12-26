@@ -84,6 +84,20 @@ public class ExpressionOrderBy extends Expression {
         return isNullsLast;
     }
 
+    boolean equals(Expression other) {
+
+        if (other instanceof ExpressionOrderBy) {
+            ExpressionOrderBy o = (ExpressionOrderBy) other;
+
+            return super.equals(other)
+                   && isDescending == o.isDescending
+                   && isNullsLast == o.isNullsLast
+                   && collation == o.collation;
+        }
+
+        return false;
+    }
+
     public Object getValue(Session session) {
         return nodes[LEFT].getValue(session);
     }

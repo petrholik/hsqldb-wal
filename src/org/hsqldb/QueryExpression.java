@@ -1279,14 +1279,31 @@ public class QueryExpression implements RangeGroup {
         }
     }
 
+    /**
+     * Returns true only if the result of the other query is always the same.
+     */
     boolean isEquivalent(QueryExpression other) {
+
+        if (this == other) {
+            return true;
+        }
+
+        if (other.leftQueryExpression == null
+                || unionCorresponding
+                || other.unionCorresponding
+                || isRecursive
+                || other.isRecursive) {
+            return false;
+        }
 
         return leftQueryExpression.isEquivalent(other.leftQueryExpression)
                && unionType == other.unionType
+               && sortAndSlice.isEquivalent(other.sortAndSlice)
                && (rightQueryExpression == null
                    ? other.rightQueryExpression == null
-                   : rightQueryExpression.isEquivalent(
-                       other.rightQueryExpression));
+                   : other.rightQueryExpression != null
+                     && rightQueryExpression.isEquivalent(
+                         other.rightQueryExpression));
     }
 
     public void replaceColumnReferences(

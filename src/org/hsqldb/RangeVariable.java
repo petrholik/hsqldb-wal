@@ -758,6 +758,18 @@ public class RangeVariable {
         joinCondition = e;
     }
 
+    /**
+     * Returns true only if the rows are the same and are joined in the same way
+     */
+    boolean isEquivalent(RangeVariable other) {
+        return rangeTable == other.rangeTable
+               && isLeftJoin == other.isLeftJoin
+               && isRightJoin == other.isRightJoin
+               && periodCondition == null
+               && other.periodCondition == null
+               && Expression.equals(joinCondition, other.joinCondition);
+    }
+
     public void addJoinCondition(Expression e) {
         joinCondition = ExpressionLogical.andExpressions(joinCondition, e);
     }

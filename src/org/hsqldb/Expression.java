@@ -394,13 +394,31 @@ public class Expression implements Cloneable {
             case OpTypes.ARRAY_SUBQUERY :
             case OpTypes.ROW_SUBQUERY :
             case OpTypes.TABLE_SUBQUERY :
-                return table.queryExpression.isEquivalent(
-                    other.table.queryExpression);
+                return equalsSubquery(other);
 
             case OpTypes.ARRAY :
             default :
                 return equals(nodes, other.nodes);
         }
+    }
+
+    private boolean equalsSubquery(Expression other) {
+
+        if (table == other.table) {
+            return true;
+        }
+
+        QueryExpression query      = table.queryExpression;
+        QueryExpression otherQuery = other.table.queryExpression;
+
+        // a list of values has no query
+        if (query == null || otherQuery == null) {
+            return query == otherQuery
+                   && table.dataExpression != null
+                   && table.dataExpression.equals(other.table.dataExpression);
+        }
+
+        return query.isEquivalent(otherQuery);
     }
 
     public final boolean equals(Object other) {
