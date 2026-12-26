@@ -1076,29 +1076,6 @@ public class ExpressionColumn extends Expression {
         }
     }
 
-    public OrderedHashSet<Expression> getUnkeyedColumns(
-            OrderedHashSet<Expression> unresolvedSet) {
-
-        for (int i = 0; i < nodes.length; i++) {
-            if (nodes[i] == null) {
-                continue;
-            }
-
-            unresolvedSet = nodes[i].getUnkeyedColumns(unresolvedSet);
-        }
-
-        if (opType == OpTypes.COLUMN
-                && !rangeVariable.hasKeyedColumnInGroupBy) {
-            if (unresolvedSet == null) {
-                unresolvedSet = new OrderedHashSet<>();
-            }
-
-            unresolvedSet.add(this);
-        }
-
-        return unresolvedSet;
-    }
-
     /**
      * collects all range variables in expression tree
      */

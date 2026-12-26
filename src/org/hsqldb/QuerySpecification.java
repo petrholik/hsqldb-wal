@@ -134,7 +134,6 @@ public class QuerySpecification extends QueryExpression {
     public Index groupIndex;
 
     //
-    private RangeGroup[] outerRanges;
 
     //
     QuerySpecification(
@@ -421,7 +420,6 @@ public class QuerySpecification extends QueryExpression {
             return;
         }
 
-        outerRanges = rangeGroups;
 
         resolveRangeVariables(session, rangeGroups);
         resolveColumnReferencesForAsterisk();
@@ -519,6 +517,7 @@ public class QuerySpecification extends QueryExpression {
 
         resolveGroups();
         resolveGroupingSets();
+        checkGroupedColumns();
 
         for (int i = 0; i < unionColumnTypes.length; i++) {
             Type type = unionColumnTypes[i];
@@ -578,7 +577,6 @@ public class QuerySpecification extends QueryExpression {
         rangeVariableList = null;
         tempSet           = null;
         compileContext    = null;
-        outerRanges       = null;
         isResolved        = true;
     }
 
@@ -1444,8 +1442,6 @@ public class QuerySpecification extends QueryExpression {
         // - references to table / correlation and column list in correlation
         //   names are handled according to the Standard
         //  fredt@users
-        OrderedHashSet<Expression> extraSet = null;
-
         checkGroupingUse();
 
         if (isAggregated || isGrouped) {
@@ -1454,14 +1450,12 @@ public class QuerySpecification extends QueryExpression {
             for (int i = indexStartOrderBy;
                     i < indexStartOrderBy + orderColumnCount; i++) {
                 Expression e = exprColumns[i];
-                boolean check = e.getLeftNode()
-                                 .isComposedOf(
-                                     exprColumns,
-                                     0,
-                                     indexLimitVisible + groupByColumnCount,
-                                     OpTypes.aggregateFunctionSet);
 
-                if (!check) {
+                if (!isComposedOf(e.getLeftNode(),
+                                  0,
+                                  indexStartHaving,
+                                  true,
+                                  isEvaluatedForGroup(i))) {
                     throw Error.error(ErrorCode.X_42576);
                 }
             }
@@ -1484,75 +1478,32 @@ public class QuerySpecification extends QueryExpression {
                 }
             }
 
+        }
+
+        if (isAggregated || isGrouped) {
             for (int i = 0; i < indexLimitVisible; i++) {
-                if (!exprColumns[i].isComposedOf(exprColumns,
-                                                 indexLimitVisible,
-                                                 indexLimitVisible
-                                                 + groupByColumnCount,
-                                                 OpTypes.aggregateFunctionSet)) {
-                    tempSet.add(exprColumns[i]);
-                }
-            }
-
-            if (!tempSet.isEmpty()) {
-
-                // the key is not available in each of the grouping sets
-                if (isGroupingSets || !resolveForGroupBy(tempSet)) {
+                if (!isComposedOf(exprColumns[i],
+                                  indexLimitVisible,
+                                  indexStartHaving,
+                                  true,
+                                  isEvaluatedForGroup(i))) {
                     throw Error.error(
                         ErrorCode.X_42574,
-                        tempSet.get(0).getSQL());
+                        exprColumns[i].getSQL());
                 }
-
-                extraSet = new OrderedHashSet<>();
-
-                extraSet.addAll(tempSet);
-            }
-        } else if (isAggregated) {
-            for (int i = 0; i < indexLimitVisible; i++) {
-                exprColumns[i].collectAllExpressions(
-                    tempSet,
-                    OpTypes.columnExpressionSet,
-                    OpTypes.aggregateFunctionSet);
-
-                for (int j = 0; j < tempSet.size(); j++) {
-                    Expression e = tempSet.get(j);
-
-                    for (int k = 0; k < rangeVariables.length; k++) {
-                        if (rangeVariables[k] == e.getRangeVariable()) {
-                            throw Error.error(ErrorCode.X_42574, e.getSQL());
-                        }
-                    }
-                }
-
-                tempSet.clear();
             }
         }
 
         tempSet.clear();
 
         if (havingColumnCount != 0) {
-            Expression condition = exprColumns[indexStartHaving];
-
-            if (unresolvedExpressions != null) {
-                tempSet.addAll(unresolvedExpressions);
-            }
-
-            for (int i = indexLimitVisible;
-                    i < indexLimitVisible + groupByColumnCount; i++) {
-                tempSet.add(exprColumns[i]);
-            }
-
-            if (extraSet != null) {
-                tempSet.addAll(extraSet);
-            }
-
-            if (!condition.isComposedOf(tempSet,
-                                        outerRanges,
-                                        OpTypes.subqueryAggregateExpressionSet)) {
+            if (!isComposedOf(exprColumns[indexStartHaving],
+                              indexLimitVisible,
+                              indexStartHaving,
+                              true,
+                              true)) {
                 throw Error.error(ErrorCode.X_42573);
             }
-
-            tempSet.clear();
         }
 
         if (isDistinctSelect) {
@@ -1565,31 +1516,7 @@ public class QuerySpecification extends QueryExpression {
                     continue;
                 }
 
-                if (!e.isComposedOf(exprColumns,
-                                    0,
-                                    indexLimitVisible,
-                                    OpTypes.emptyExpressionSet)) {
-                    throw Error.error(ErrorCode.X_42576);
-                }
-            }
-        }
-
-        if (isGrouped) {
-            int orderCount = sortAndSlice.getOrderLength();
-
-            for (int i = 0; i < orderCount; i++) {
-                Expression e = sortAndSlice.exprList.get(i);
-
-                if (e.resultTableColumnIndex != -1) {
-                    continue;
-                }
-
-                if (!e.hasAggregate()
-                        && !e.isComposedOf(exprColumns,
-                                           0,
-                                           indexLimitVisible
-                                           + groupByColumnCount,
-                                           OpTypes.emptyExpressionSet)) {
+                if (!isComposedOf(e, 0, indexLimitVisible, false, false)) {
                     throw Error.error(ErrorCode.X_42576);
                 }
             }
@@ -1662,6 +1589,144 @@ public class QuerySpecification extends QueryExpression {
                 Expression e = resolvedSubqueryExpressions.get(i);
 
                 e.replaceExpressions(expressions, resultRangePosition);
+            }
+        }
+    }
+
+    /**
+     * Checks that the expression has the same value for all rows of a group. It
+     * can use the given columns of the query, the columns of outer queries and
+     * the aggregates of the query, if allowed. The subqueries in expressions
+     * that are evaluated for a group are checked by checkGroupedColumns().
+     */
+    private boolean isComposedOf(
+            Expression e,
+            int start,
+            int end,
+            boolean allowAggregates,
+            boolean isForGroup) {
+
+        if (e.getType() == OpTypes.VALUE) {
+            return true;
+        }
+
+        for (int i = start; i < end; i++) {
+            if (e.equals(exprColumns[i])) {
+                return true;
+            }
+        }
+
+        if (e.getType() == OpTypes.COLUMN) {
+            return !isColumnOfQuery(e);
+        }
+
+        if (e.isSelfAggregate()
+                && aggregateList != null
+                && aggregateList.contains(e)) {
+            return allowAggregates;
+        }
+
+        for (int i = 0; i < e.nodes.length; i++) {
+            if (e.nodes[i] != null
+                    && !isComposedOf(e.nodes[i],
+                                     start,
+                                     end,
+                                     allowAggregates,
+                                     isForGroup)) {
+                return false;
+            }
+        }
+
+        if (e.hasCondition()
+                && !isComposedOf(e.getCondition(),
+                                 start,
+                                 end,
+                                 allowAggregates,
+                                 isForGroup)) {
+            return false;
+        }
+
+        if (!isForGroup
+                && e.table != null
+                && e.table.queryExpression != null) {
+            List<Expression> list =
+                e.table.queryExpression.collectAllExpressions(
+                    new OrderedHashSet<Expression>(),
+                    OpTypes.columnExpressionSet,
+                    OpTypes.emptyExpressionSet);
+
+            for (int i = 0; i < list.size(); i++) {
+                Expression column = list.get(i);
+
+                if (!isColumnOfQuery(column)) {
+                    continue;
+                }
+
+                boolean found = false;
+
+                for (int j = start; j < end && !found; j++) {
+                    found = column.equals(exprColumns[j]);
+                }
+
+                if (!found) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    private boolean isColumnOfQuery(Expression e) {
+        return ArrayUtil.find(rangeVariables, e.getRangeVariable()) >= 0;
+    }
+
+    /**
+     * True for the expressions that are evaluated for each group with the
+     * values of the grouped columns and of the aggregates, false for those
+     * that are evaluated for the rows before they are grouped.
+     */
+    private boolean isEvaluatedForGroup(int index) {
+
+        if (index < indexLimitVisible
+                || index >= indexStartOrderBy && index < indexStartAggregates) {
+            return isGroupingSets || exprColumns[index].hasAggregate();
+        }
+
+        return index >= indexStartHaving && index < indexStartOrderBy;
+    }
+
+    /**
+     * After the grouped columns and the aggregates have been replaced, there
+     * cannot be another column of the query, including in subqueries. It has no
+     * value for the group.
+     */
+    private void checkGroupedColumns() {
+
+        for (int i = 0; i < indexStartAggregates; i++) {
+            if (!isEvaluatedForGroup(i)) {
+                continue;
+            }
+
+            List<Expression> list = exprColumns[i].collectAllExpressions(
+                new OrderedHashSet<Expression>(),
+                OpTypes.columnExpressionSet,
+                OpTypes.emptyExpressionSet);
+
+            for (int j = 0; j < list.size(); j++) {
+                if (!isColumnOfQuery(list.get(j))) {
+                    continue;
+                }
+
+                if (i < indexLimitVisible) {
+                    throw Error.error(
+                        ErrorCode.X_42574,
+                        list.get(j).getSQL());
+                }
+
+                throw Error.error(i < indexStartOrderBy
+                                  ? ErrorCode.X_42573
+                                  : ErrorCode.X_42576);
             }
         }
     }
@@ -1883,19 +1948,6 @@ public class QuerySpecification extends QueryExpression {
                 set.add(e);
             }
         }
-    }
-
-    boolean resolveForGroupBy(List<Expression> unresolvedSet) {
-
-        OrderedHashSet<Expression> set = null;
-
-        for (int i = 0; i < unresolvedSet.size(); i++) {
-            Expression e = unresolvedSet.get(i);
-
-            set = e.getUnkeyedColumns(set);
-        }
-
-        return set == null;
     }
 
     /**
@@ -3254,7 +3306,8 @@ public class QuerySpecification extends QueryExpression {
             OrderedIntHashSet typeSet,
             OrderedIntHashSet stopAtTypeSet) {
 
-        for (int i = 0; i < indexStartAggregates; i++) {
+        // including the aggregates
+        for (int i = 0; i < indexLimitExpressions; i++) {
             set = exprColumns[i].collectAllExpressions(
                 set,
                 typeSet,
@@ -3269,7 +3322,7 @@ public class QuerySpecification extends QueryExpression {
         }
 
         for (int i = 0; i < rangeVariables.length; i++) {
-            rangeVariables[i].collectAllExpressions(
+            set = rangeVariables[i].collectAllExpressions(
                 set,
                 typeSet,
                 stopAtTypeSet);

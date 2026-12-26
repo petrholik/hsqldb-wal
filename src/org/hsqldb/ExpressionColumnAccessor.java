@@ -105,11 +105,6 @@ public class ExpressionColumnAccessor extends Expression {
         return column.getName().name;
     }
 
-    public OrderedHashSet<Expression> getUnkeyedColumns(
-            OrderedHashSet<Expression> unresolvedSet) {
-        return unresolvedSet;
-    }
-
     /**
      * collects all range variables in expression tree
      */
