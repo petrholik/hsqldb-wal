@@ -35,6 +35,7 @@ import org.hsqldb.HsqlNameManager.HsqlName;
 import org.hsqldb.ParserDQL.CompileContext;
 import org.hsqldb.error.Error;
 import org.hsqldb.error.ErrorCode;
+import org.hsqldb.error.HsqlException;
 import org.hsqldb.lib.OrderedHashSet;
 import org.hsqldb.types.Type;
 
@@ -264,6 +265,96 @@ public class View extends TableDerived {
         }
 
         super.removeTrigger(td);
+    }
+
+    /**
+     * Throws if a trigger of this view can't be used with the new view.
+     */
+    private void checkTriggers(Session session, View newView) {
+
+        for (int i = 0; i < triggerList.length; i++) {
+            try {
+                triggerList[i].checkTable(session, newView);
+            } catch (HsqlException e) {
+                throw Error.error(
+                    e,
+                    ErrorCode.X_42502,
+                    triggerList[i].getName().getSchemaQualifiedStatementName()
+                    + " (" + e.getMessage() + ')');
+            }
+        }
+    }
+
+    /**
+     * Uses the new view, with a compiled query, instead of this one. The
+     * objects that use this view must be valid with the columns of the new
+     * view and must not be used by it, otherwise nothing is changed.
+     */
+    void replaceWith(Session session, View newView) {
+
+        SchemaManager            schemaManager = database.schemaManager;
+        OrderedHashSet<HsqlName> names         = new OrderedHashSet<>();
+
+        schemaManager.getCascadingReferencesTo(tableName, names);
+        names.add(tableName);
+
+        OrderedHashSet<HsqlName> references = newView.getReferences();
+
+        for (int i = 0; i < references.size(); i++) {
+            if (names.contains(references.get(i))) {
+                throw Error.error(
+                    ErrorCode.X_42502,
+                    references.get(i).getSchemaQualifiedStatementName());
+            }
+        }
+
+        checkTriggers(session, newView);
+
+        boolean done = false;
+
+        try {
+            setInSchema(newView);
+            schemaManager.recompileDependentObjects(newView);
+
+            done = true;
+        } finally {
+            if (!done) {
+                newView.setInSchema(this);
+                schemaManager.recompileDependentObjects(this);
+            }
+        }
+
+        for (int i = 0; i < columnCount; i++) {
+            HsqlName name  = getColumn(i).getName();
+            int      index = newView.findColumn(name.name);
+
+            if (index >= 0) {
+                newView.getColumn(index).getName().comment = name.comment;
+            }
+        }
+
+        database.getGranteeManager().updateColumns(newView);
+    }
+
+    /**
+     * Sets the view in the schema in the place of this one, with its triggers.
+     */
+    private void setInSchema(View view) {
+
+        SchemaManager schemaManager = database.schemaManager;
+
+        schemaManager.setTable(schemaManager.getTableIndex(this), view);
+        schemaManager.replaceReferences(this, view);
+
+        view.triggerList         = triggerList;
+        view.triggerLists        = triggerLists;
+        view.isTriggerInsertable = isTriggerInsertable;
+        view.isTriggerUpdatable  = isTriggerUpdatable;
+        view.isTriggerDeletable  = isTriggerDeletable;
+
+        for (int i = 0; i < triggerList.length; i++) {
+            triggerList[i].setTable(view);
+        }
     }
 
     /**

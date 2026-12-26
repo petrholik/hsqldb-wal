@@ -3588,6 +3588,10 @@ public class ParserDDL extends ParserRoutine {
 
         Table t = database.schemaManager.getUserTable(tableName, schema.name);
 
+        if (!t.isView()) {
+            throw Error.error(ErrorCode.X_42501, tableName);
+        }
+
         read();
 
         switch (token.tokenType) {

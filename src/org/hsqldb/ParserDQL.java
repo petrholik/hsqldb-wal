@@ -6110,6 +6110,10 @@ public class ParserDQL extends ParserBase {
 
         queryExpression.setView(view);
         queryExpression.resolveReferences(session, RangeGroup.emptyArray);
+
+        // a table or a view can have other columns than before
+        ExpressionColumn.checkColumnsResolved(
+            queryExpression.getUnresolvedExpressions());
         queryExpression.resolveTypesPartOne(session);
         queryExpression.resolveTypesPartTwo(session);
 

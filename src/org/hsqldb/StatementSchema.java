@@ -1102,45 +1102,20 @@ public class StatementSchema extends Statement {
                         session,
                         view.getSchemaName());
 
-                    View oldView = (View) schemaManager.findSchemaObject(
+                    SchemaObject object = schemaManager.findSchemaObject(
                         view.getName());
 
-                    if (oldView == null) {
+                    if (!(object instanceof View)) {
                         throw Error.error(
                             ErrorCode.X_42501,
                             view.getName().name);
                     }
 
+                    View oldView = (View) object;
+
                     view.setName(oldView.getName());
                     view.compile(session, null);
-
-                    OrderedHashSet<HsqlName> dependents =
-                        schemaManager.getReferencesTo(
-                            oldView.getName());
-
-                    if (dependents.getCommonElementCount(view.getReferences())
-                            > 0) {
-                        throw Error.error(ErrorCode.X_42502);
-                    }
-
-                    int i = schemaManager.getTableIndex(oldView);
-
-                    schemaManager.setTable(i, view);
-
-                    OrderedHashSet<Table> set = new OrderedHashSet<>();
-
-                    set.add(view);
-
-                    try {
-                        schemaManager.recompileDependentObjects(set);
-                        schemaManager.replaceReferences(oldView, view);
-                        session.database.getGranteeManager()
-                                        .updateColumns(view);
-                    } catch (HsqlException e) {
-                        schemaManager.setTable(i, oldView);
-                        schemaManager.recompileDependentObjects(set);
-                    }
-
+                    oldView.replaceWith(session, view);
                     break;
                 } catch (HsqlException e) {
                     return Result.newErrorResult(e, sql);
