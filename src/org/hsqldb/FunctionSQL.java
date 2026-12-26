@@ -744,13 +744,13 @@ public class FunctionSQL extends Expression {
                 }
 
                 Object[] array  = (Object[]) data[0];
-                int      length = ((Number) data[1]).intValue();
+                long     length = getLong(session, data, 1);
 
                 if (length < 0 || length > array.length) {
                     throw Error.error(ErrorCode.X_2202E);
                 }
 
-                Object[] newArray = new Object[array.length - length];
+                Object[] newArray = new Object[array.length - (int) length];
 
                 System.arraycopy(array, 0, newArray, 0, newArray.length);
 

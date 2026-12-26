@@ -98,9 +98,32 @@ public class ExpressionAccessor extends Expression {
 
         dataType = nodes[LEFT].dataType.collectionBaseType();
 
-        if (nodes[RIGHT].opType == OpTypes.DYNAMIC_PARAM) {
+        if (nodes[RIGHT].opType == OpTypes.DYNAMIC_PARAM
+                || nodes[RIGHT].dataType == null) {
             nodes[RIGHT].dataType = Type.SQL_INTEGER;
         }
+
+        if (!nodes[RIGHT].dataType.isNumberType()) {
+            throw Error.error(ErrorCode.X_42563);
+        }
+    }
+
+    /**
+     * Returns the index starting with 0, which is less than the limit
+     */
+    private int getIndex(Session session, Object value, int limit) {
+
+        Number number = (Number) Type.SQL_BIGINT.convertToType(
+            session,
+            value,
+            nodes[RIGHT].dataType);
+        long index = number.longValue();
+
+        if (index < 1 || index > limit) {
+            throw Error.error(ErrorCode.X_2202E);
+        }
+
+        return (int) index - 1;
     }
 
     public Object getValue(Session session) {
@@ -111,17 +134,13 @@ public class ExpressionAccessor extends Expression {
             return null;
         }
 
-        Number index = (Number) nodes[RIGHT].getValue(session);
+        Object index = nodes[RIGHT].getValue(session);
 
         if (index == null) {
             return null;
         }
 
-        if (index.intValue() < 1 || index.intValue() > array.length) {
-            throw Error.error(ErrorCode.X_2202E);
-        }
-
-        return array[index.intValue() - 1];
+        return array[getIndex(session, index, array.length)];
     }
 
     /**
@@ -137,22 +156,16 @@ public class ExpressionAccessor extends Expression {
             throw Error.error(ErrorCode.X_2200E);
         }
 
-        Number index = (Number) nodes[RIGHT].getValue(session);
+        Object index = nodes[RIGHT].getValue(session);
 
         if (index == null) {
             throw Error.error(ErrorCode.X_2202E);
         }
 
-        int i = index.intValue() - 1;
-
-        if (i < 0) {
-            throw Error.error(ErrorCode.X_2202E);
-        }
-
-        if (i >= nodes[LEFT].dataType.arrayLimitCardinality()) {
-            throw Error.error(ErrorCode.X_2202E);
-        }
-
+        int i = getIndex(
+            session,
+            index,
+            nodes[LEFT].dataType.arrayLimitCardinality());
         Object[] newArray = array;
 
         if (i >= array.length) {
