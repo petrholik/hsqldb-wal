@@ -1050,7 +1050,7 @@ public class ExpressionColumn extends Expression {
             String alias = SqlInvariants.SYSTEM_SUBQUERY + '_'
                            + range.rangePosition;
 
-            range.endToken.setSuffix(Tokens.T_AS + ' ' + alias);
+            range.endToken.setAlias(alias);
 
             return alias;
         }

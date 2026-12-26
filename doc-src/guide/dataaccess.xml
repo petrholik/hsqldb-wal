@@ -3179,7 +3179,10 @@ SELECT firstname, lastname, a.c FROM customer, LATERAL(SELECT SUM(total) FROM in
       the first and second table. In JOIN USING, only columns names that are
       specified by the USING clause are shared. The joins are expressed as
       <literal>A NATURAL JOIN B</literal>, and <literal>A JOIN B USING
-      (&lt;comma separated column name list&gt;)</literal>.</para>
+      (&lt;comma separated column name list&gt;)</literal>. A NATURAL JOIN in a
+      view, a routine or a trigger uses the columns that the tables share when
+      it is created. Columns that are added to the tables later are not used
+      for the join.</para>
 
       <para>The columns of the joined table are formed by the following
       procedures: In JOIN ... USING the shared columns are added to the joined

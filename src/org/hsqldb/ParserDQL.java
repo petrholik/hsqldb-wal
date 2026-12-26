@@ -1599,10 +1599,40 @@ public class ParserDQL extends ParserBase {
         }
     }
 
+    /**
+     * Returns the condition of a NATURAL JOIN with the names of the columns.
+     * A stored statement must not join on columns that are added later.
+     */
+    private static String getNaturalJoinSQL(RangeVariable rightRange) {
+
+        OrderedHashSet<String> names = rightRange.namedJoinColumns;
+
+        if (names == null || names.isEmpty()) {
+            return Tokens.T_ON + ' ' + Tokens.T_TRUE;
+        }
+
+        StringBuilder sb = new StringBuilder(Tokens.T_USING);
+
+        sb.append('(');
+
+        for (int i = 0; i < names.size(); i++) {
+            int index = rightRange.findColumn(names.get(i));
+
+            if (i > 0) {
+                sb.append(',');
+            }
+
+            sb.append(rightRange.getColumnAlias(index).getStatementName());
+        }
+
+        return sb.append(')').toString();
+    }
+
     void XreadTableReference(QuerySpecification select) {
 
-        boolean       natural   = false;
-        RangeVariable leftRange = readTableOrSubquery();
+        boolean       natural      = false;
+        Token         naturalToken = null;
+        RangeVariable leftRange    = readTableOrSubquery();
 
         select.addRangeVariable(session, leftRange);
 
@@ -1620,6 +1650,8 @@ public class ParserDQL extends ParserBase {
                     if (natural) {
                         throw unexpectedToken();
                     }
+
+                    naturalToken = getRecordedToken();
 
                     read();
 
@@ -1752,6 +1784,14 @@ public class ParserDQL extends ParserBase {
 
                         rightRange.addJoinCondition(condition);
                         select.addRangeVariable(session, rightRange);
+
+                        Token lastToken = getLastRecordedToken();
+
+                        if (lastToken != null) {
+                            naturalToken.setOmitted();
+                            lastToken.setSuffix(
+                                getNaturalJoinSQL(rightRange));
+                        }
                     } else if (using) {
                         read();
 

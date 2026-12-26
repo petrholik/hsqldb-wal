@@ -70,6 +70,8 @@ public class Token {
     int     position;
     Object  expression;
     boolean hasColumnList;
+    boolean isOmitted;
+    String  alias;
     String  suffix;
 
     void reset() {
@@ -100,6 +102,8 @@ public class Token {
         //
         expression    = null;
         hasColumnList = false;
+        isOmitted     = false;
+        alias         = null;
         suffix        = null;
     }
 
@@ -155,21 +159,52 @@ public class Token {
     }
 
     /**
-     * Sets SQL that is written after this token.
+     * Sets the name of the subquery that ends with this token.
+     */
+    void setAlias(String name) {
+        alias = name;
+    }
+
+    /**
+     * Sets SQL that is written after this token and the name of a subquery.
      */
     void setSuffix(String sql) {
         suffix = sql;
+    }
+
+    void setOmitted() {
+        isOmitted = true;
     }
 
     String getSQL() {
 
         String sql = getTokenSQL();
 
-        return suffix == null
-               ? sql
-               : sql + (isDelimiter
-                        ? ""
-                        : " ") + suffix;
+        if (alias != null) {
+            sql += (isDelimiter
+                    ? ""
+                    : " ") + Tokens.T_AS + ' ' + alias;
+        }
+
+        if (suffix != null) {
+            sql += (isDelimiter && alias == null
+                    ? ""
+                    : " ") + suffix;
+        }
+
+        return sql;
+    }
+
+    /**
+     * Returns true if no space is needed after the text of getSQL().
+     */
+    private boolean endsWithDelimiter() {
+
+        if (suffix != null) {
+            return suffix.endsWith(Tokens.T_CLOSEBRACKET);
+        }
+
+        return isDelimiter && alias == null;
     }
 
     private String getTokenSQL() {
@@ -287,6 +322,10 @@ public class Token {
         StringBuilder sb           = new StringBuilder();
 
         for (int i = 0; i < tokens.length; i++) {
+            if (tokens[i].isOmitted) {
+                continue;
+            }
+
             String sql = tokens[i].getSQL();
 
             if (!tokens[i].isDelimiter && !wasDelimiter) {
@@ -295,8 +334,7 @@ public class Token {
 
             sb.append(sql);
 
-            // the suffix ends with a name
-            wasDelimiter = tokens[i].isDelimiter && tokens[i].suffix == null;
+            wasDelimiter = tokens[i].endsWithDelimiter();
         }
 
         return sb.toString();
