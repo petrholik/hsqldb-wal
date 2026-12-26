@@ -155,7 +155,7 @@ public class ExpressionOp extends Expression {
             Expression e,
             Type dataType) {
 
-        if (e.getType() == OpTypes.VALUE) {
+        if (e.getType() == OpTypes.VALUE && !dataType.isLobType()) {
             Object value = dataType.castToType(
                 session,
                 e.getValue(session),
@@ -175,7 +175,7 @@ public class ExpressionOp extends Expression {
             Expression e,
             Type dataType) {
 
-        if (e.getType() == OpTypes.VALUE) {
+        if (e.getType() == OpTypes.VALUE && !dataType.isLobType()) {
             Object value = dataType.convertToType(
                 session,
                 e.getValue(session),
@@ -525,7 +525,11 @@ public class ExpressionOp extends Expression {
                 }
 
                 if (template == null) {
-                    if (node.opType == OpTypes.VALUE) {
+
+                    // a LOB is created each time the statement is executed
+                    if (node.opType == OpTypes.VALUE
+                            && (!dataType.isLobType()
+                                || node.valueData == null)) {
                         setAsConstantValue(session, parent);
                     } else if (node.opType == OpTypes.DYNAMIC_PARAM) {
                         node.dataType = dataType;

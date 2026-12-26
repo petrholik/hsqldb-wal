@@ -575,7 +575,7 @@ public class QuerySpecification extends QueryExpression {
         if (e.dataType == null
                 || e.opType == OpTypes.COLUMN
                 || e.opType == OpTypes.COALESCE
-                || e.opType == OpTypes.VALUE
+                || e.opType == OpTypes.VALUE && !type.isLobType()
                 || e.dataType.equals(type)) {
             e.setDataType(session, type);
         } else {
