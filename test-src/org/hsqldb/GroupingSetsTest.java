@@ -366,6 +366,120 @@ public class GroupingSetsTest extends TestCase {
                     "1 1", "2 1", "none 1", "total 3");
     }
 
+    /** sorts by each expression as by a column of a derived table */
+    public void testOrderBy() throws Exception {
+
+        for (int rows : new int[]{ 40, 7, 0 }) {
+            fill(rows);
+
+            for (String[] specification : specifications) {
+                if (!specification[0].contains("a")
+                        || !specification[0].contains("b")) {
+                    continue;
+                }
+
+                for (String expression : new String[]{
+                    "-a", "a + b", "COALESCE(a, 100)", "GROUPING(a)",
+                    "GROUPING(a, b) * 10 - a", "a * 100 + SUM(i)", "SUM(i)",
+                    "CASE WHEN a IS NULL THEN COUNT(*) ELSE -b END",
+                    "CASE WHEN GROUPING(b) = 1 THEN 1 ELSE 0 END",
+                    "(SELECT MIN(v) FROM (VALUES (1, 5), (2, 3)) x(k, v)"
+                    + " WHERE k = a)"
+                }) {
+                    for (String order : new String[]{ "", " DESC",
+                                                      " NULLS LAST" }) {
+                        for (String count : new String[]{ "",
+                                                          ", COUNT(*)" }) {
+                            String select = "SELECT a, b, a + b" + count;
+                            String from = " FROM t GROUP BY "
+                                          + specification[0];
+                            String rest = count.isEmpty()
+                                          ? ", 1, 2, 3"
+                                          : ", 1, 2, 3, 4";
+                            String sql = select + from + " ORDER BY "
+                                         + expression + order + rest;
+                            List<String> expected = new ArrayList<>();
+
+                            for (String row :
+                                    query("SELECT * FROM (" + select + ", "
+                                          + expression + " AS o" + from
+                                          + ") x ORDER BY o" + order + rest)) {
+                                expected.add(
+                                    row.substring(0, row.lastIndexOf(',')));
+                            }
+
+                            assertEquals(sql, expected.toString(),
+                                         query(sql).toString());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** ORDER BY a column of the select list that is an expression */
+    public void testOrderByColumn() throws Exception {
+
+        st.execute("INSERT INTO t(a, b) VALUES (1, 1), (2, 1), (NULL, 2)");
+
+        for (String order : new String[]{ "1", "x", "a + 1",
+                                          "x * 1", "0 + x" }) {
+            assertQuery("SELECT a + 1 AS x FROM t GROUP BY ROLLUP(a) ORDER BY "
+                        + order, "null", "null", "2", "3");
+            assertQuery("SELECT a + 1 AS x FROM t GROUP BY ROLLUP(a) ORDER BY "
+                        + order + " DESC NULLS LAST", "3", "2", "null",
+                                                      "null");
+            assertQuery("SELECT a + 1 AS x, COUNT(*) FROM t GROUP BY ROLLUP(a)"
+                        + " ORDER BY " + order + ", 2", "null,1", "null,3",
+                                                        "2,1", "3,1");
+            assertQuery("SELECT a + 1 AS x FROM t GROUP BY ROLLUP(a + 1) ORDER"
+                        + " BY " + order, "null", "null", "2", "3");
+            assertQuery("SELECT DISTINCT a + 1 AS x FROM t GROUP BY ROLLUP(a)"
+                        + " ORDER BY " + (order.length() == 1
+                                          ? order
+                                          : "x"), "null", "2", "3");
+            assertQuery("SELECT a + 1 AS x FROM t GROUP BY ROLLUP(a) ORDER BY "
+                        + order + " LIMIT 2 OFFSET 1", "null", "2");
+        }
+
+        assertQuery("SELECT a, b, a + b AS x FROM t GROUP BY CUBE(a, b) ORDER"
+                    + " BY x DESC NULLS LAST, GROUPING(a, b), a, b", "2,1,3",
+                        "1,1,2", "null,2,null", "null,null,null",
+                        "1,null,null", "2,null,null", "null,1,null", "null,2,null",
+                        "null,null,null");
+        assertQuery("SELECT GROUPING(a) AS g, a FROM t GROUP BY ROLLUP(a)"
+                    + " ORDER BY g DESC, a DESC NULLS LAST", "1,null", "0,2",
+                        "0,1", "0,null");
+        assertQuery("SELECT a FROM t GROUP BY ROLLUP(a) ORDER BY GROUPING(a)"
+                    + " DESC, a LIMIT 2", "null", "null");
+        assertQuery("SELECT a FROM t GROUP BY ROLLUP(a) UNION ALL SELECT 5"
+                    + " FROM t GROUP BY ROLLUP(b) ORDER BY 1 DESC NULLS LAST",
+                        "5", "5", "5", "2", "1", "null", "null");
+        assertQuery("SELECT x FROM (SELECT a + 1 AS x FROM t GROUP BY"
+                    + " ROLLUP(a) ORDER BY -a NULLS LAST LIMIT 2) y ORDER BY"
+                    + " x", "2", "3");
+    }
+
+    /** the row of the total had the value of the expression for NULL */
+    public void testGroupExpression() throws Exception {
+
+        st.execute("INSERT INTO t(a, b) VALUES (1, 1), (2, 1), (NULL, 2)");
+
+        assertQuery("SELECT COALESCE(a, -1), COUNT(*), GROUPING(a) FROM t"
+                    + " GROUP BY ROLLUP(a) ORDER BY 3, 1", "-1,1,0", "1,1,0",
+                        "2,1,0", "-1,3,1");
+        assertQuery("SELECT COALESCE(a, -1) AS x, COUNT(*) FROM t GROUP BY"
+                    + " ROLLUP(COALESCE(a, -1)) ORDER BY 1, 2", "null,3",
+                        "-1,1", "1,1", "2,1");
+        assertQuery("SELECT COUNT(*) FROM t GROUP BY ROLLUP(COALESCE(a, -1))"
+                    + " HAVING COALESCE(a, -1) IS NULL", "3");
+        assertQuery("SELECT COUNT(*) FROM t GROUP BY ROLLUP(COALESCE(a, -1))"
+                    + " HAVING COALESCE(a, -1) = -1", "1");
+        assertQuery("SELECT 'x' || b, b + 1 FROM t GROUP BY GROUPING SETS("
+                    + "'x' || b, b + 1, ()) ORDER BY 1, 2", "null,null",
+                        "null,2", "null,3", "x1,null", "x2,null");
+    }
+
     /** GROUPING was zero for each row there */
     public void testGroupingRefused() throws Exception {
 

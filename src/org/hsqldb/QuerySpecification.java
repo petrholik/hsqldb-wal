@@ -1657,6 +1657,12 @@ public class QuerySpecification extends QueryExpression {
                     tempSet,
                     resultRangePosition);
             }
+
+            for (int i = indexStartOrderBy; i < indexStartAggregates; i++) {
+                exprColumns[i] = exprColumns[i].replaceExpressions(
+                    tempSet,
+                    resultRangePosition);
+            }
         }
 
         for (int i = indexStartHaving; i < indexStartHaving + havingColumnCount;
@@ -1881,12 +1887,16 @@ public class QuerySpecification extends QueryExpression {
 
             Object[] data  = new Object[indexLimitData];
             int      start = 0;
+            int      limit = indexStartAggregates;
 
             if (isGroupingSets) {
+
+                // the other expressions depend on the grouping set
                 start = indexLimitVisible;
+                limit = indexStartHaving;
             }
 
-            for (int i = start; i < indexStartAggregates; i++) {
+            for (int i = start; i < limit; i++) {
                 if (isAggregated && aggregateCheck[i]) {
                     continue;
                 } else if (havingColumnCount > 0 && i == indexStartHaving) {
@@ -2000,12 +2010,9 @@ public class QuerySpecification extends QueryExpression {
             if (groupSet.nullSets != 0) {
                 Object[] data = new Object[indexLimitData];
 
-                for (int i = 0; i < indexStartAggregates; i++) {
-                    data[i] = exprColumns[i].getValue(session);
-                }
-
                 navigator.add(data);
                 navigator.next();
+                setGroupingSetValues(session, data);
 
                 if (isAggregated) {
                     for (int i = 0; i < baseResultSize; i++) {
@@ -2077,12 +2084,7 @@ public class QuerySpecification extends QueryExpression {
                             (SetFunction) row[j]);
                     }
 
-                    for (int j = 0; j < indexLimitVisible; j++) {
-                        if (!isAggregated || !aggregateCheck[j]) {
-                            data[j] = exprColumns[j].getValue(session);
-                        }
-                    }
-
+                    setGroupingSetValues(session, data);
                     navigator.updateData(groupData, data);
                 }
 
@@ -2171,6 +2173,27 @@ public class QuerySpecification extends QueryExpression {
         session.sessionContext.unsetRangeIterator(navigator);
 
         return result;
+    }
+
+    /**
+     * Sets the visible columns and the ORDER BY columns of a row of a grouping
+     * set, except those with aggregates.
+     */
+    private void setGroupingSetValues(Session session, Object[] data) {
+
+        for (int i = 0; i < indexStartAggregates; i++) {
+            if (i == indexLimitVisible) {
+                i = indexStartOrderBy;
+
+                if (i == indexStartAggregates) {
+                    break;
+                }
+            }
+
+            if (!isAggregated || !aggregateCheck[i]) {
+                data[i] = exprColumns[i].getValue(session);
+            }
+        }
     }
 
     private void getSimpleCountResult(
