@@ -1351,7 +1351,10 @@ public class ExpressionLogical extends Expression {
             throw Error.error(ErrorCode.X_42564);
         }
 
-        if (nodes[RIGHT].opType == OpTypes.VALUELIST) {}
+        // create the full index before the table is filled, needed for VALUES
+        if (nodes[RIGHT].table != null) {
+            nodes[RIGHT].table.getFullIndex(session);
+        }
 
         if (nodes[LEFT].nodeDataTypes == null) {
             nodes[LEFT].nodeDataTypes = new Type[nodes[LEFT].nodes.length];

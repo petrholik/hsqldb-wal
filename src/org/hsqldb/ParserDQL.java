@@ -5910,6 +5910,13 @@ public class ParserDQL extends ParserBase {
 
             if (queryExpression.isValueList) {
                 td = ((QuerySpecification) queryExpression).getValueListTable();
+
+                // without duplicates, because the rows can be joined
+                if (type == OpTypes.IN) {
+                    td = newSubQueryTable(td.getDataExpression(), type);
+
+                    td.prepareTable(session);
+                }
             }
 
             if (td == null) {
