@@ -1107,9 +1107,9 @@ public final class Constraint implements SchemaObject {
         RowIterator it = table.rowIterator(session);
 
         while (it.next()) {
-            Object[] rowData = it.getCurrent();
-
-            checkInsert(session, table, rowData, null);
+            if (it.getCurrentRow().isCurrentSystemVersion()) {
+                checkInsert(session, table, it.getCurrent(), null);
+            }
         }
     }
 

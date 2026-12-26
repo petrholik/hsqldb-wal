@@ -138,6 +138,11 @@ final class KeyVersions implements Predicate<Row> {
     /** adds a row, returns false when the other rows are not needed */
     public boolean test(Row row) {
 
+        // the historic rows of a system versioned table are not referenced
+        if (keyColumns.length > 0 && !row.isCurrentSystemVersion()) {
+            return true;
+        }
+
         RowAction action = row.rowAction;
 
         if (action == null) {

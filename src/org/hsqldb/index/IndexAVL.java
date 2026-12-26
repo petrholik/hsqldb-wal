@@ -1184,17 +1184,47 @@ public class IndexAVL implements Index {
             Object[] rowdata,
             int[] rowColMap) {
 
-        NodeAVL node = findNode(
-            session,
-            store,
-            rowdata,
-            rowColMap,
-            rowColMap.length,
-            OpTypes.EQUAL,
-            TransactionManager.ACTION_REF,
-            false);
+        store.readLock();
 
-        return node != null;
+        try {
+            NodeAVL node = findNode(
+                session,
+                store,
+                rowdata,
+                rowColMap,
+                rowColMap.length,
+                OpTypes.EQUAL,
+                TransactionManager.ACTION_REF,
+                false);
+
+            while (node != null) {
+                Row row = node.getRow(store);
+
+                if (compareRowNonUnique(session,
+                                        row.getData(),
+                                        rowdata,
+                                        rowColMap) != 0) {
+                    break;
+                }
+
+                // the historic rows of a system versioned table have the
+                // same key
+                if (row.isCurrentSystemVersion()
+                        && store.canRead(
+                            session,
+                            row,
+                            TransactionManager.ACTION_REF,
+                            null)) {
+                    return true;
+                }
+
+                node = next(store, node);
+            }
+
+            return false;
+        } finally {
+            store.readUnlock();
+        }
     }
 
     public void forEachVersion(
