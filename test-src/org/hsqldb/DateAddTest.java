@@ -399,6 +399,144 @@ public class DateAddTest extends TestCase {
         }
     }
 
+    /** a number that was too large returned a date near the first one */
+    public void testLargeNumbers() throws Exception {
+
+        String[] numbers = {
+            "9223372036854775807", "-9223372036854775808",
+            "4611686018427387904", "-4611686018427387904",
+            "3074457345618258603", "1537228672809129302",
+            "-1537228672809129302", "307445734561825861", "768614336404564651",
+            "106751991167300642", "213503982334602", "30500568904943",
+            "-30500568904943", "1000000000000"
+        };
+
+        for (int i = 3; i < units.length; i++) {
+            for (String number : numbers) {
+                for (String start : new String[] {
+                    "TIMESTAMP '2020-01-31 10:20:30'", "DATE '2020-01-31'",
+                    "TIMESTAMP '2020-01-31 10:20:30+1:00'"
+                }) {
+                    for (String e : add(units[i], number, start)) {
+                        assertRange("VALUES " + e);
+                    }
+                }
+            }
+        }
+
+        // the fractions of a second have more digits
+        for (String number : new String[] {
+            "9223372036854775807", "-9223372036854775808"
+        }) {
+            for (int i = 1; i < 3; i++) {
+                for (String e : add(units[i], number,
+                                    "TIMESTAMP '2020-01-31 10:20:30'")) {
+                    assertRange("VALUES " + e);
+                }
+            }
+        }
+
+        assertEquals("2312-04-11 23:47:16.854775807",
+                     value("TIMESTAMPADD(NANOSECOND, 9223372036854775807,"
+                           + " TIMESTAMP '2020-01-01 00:00:00')"));
+        assertEquals("1727-09-22 00:12:43.145224192",
+                     value("TIMESTAMPADD(NANOSECOND, -9223372036854775808,"
+                           + " TIMESTAMP '2020-01-01 00:00:00')"));
+
+        // the largest numbers that fit
+        assertEquals("9999-12-31", value("DATEADD('day', 2914603,"
+                                         + " DATE '2020-02-01')"));
+        assertEquals("9999-12-25 00:00:00",
+                     value("CAST(DATEADD('week', 416371,"
+                           + " DATE '2020-02-01') AS TIMESTAMP(0))"));
+        assertEquals("0001-01-01", value("DATEADD('month', -24228,"
+                                         + " DATE '2020-01-01')"));
+        assertFails("22008", "VALUES DATEADD('month', -24229,"
+                    + " DATE '2020-01-01')");
+    }
+
+    public void testLargeDifference() throws Exception {
+
+        for (String e : diff(units[0], "TIMESTAMP '1700-01-01 00:00:00'",
+                             "TIMESTAMP '2020-01-01 00:00:00'")) {
+            assertRange("VALUES " + e);
+        }
+
+        for (String e : diff(units[0], "TIMESTAMP '9999-01-01 00:00:00'",
+                             "TIMESTAMP '0001-01-01 00:00:00'")) {
+            assertRange("VALUES " + e);
+        }
+
+        assertEquals("9223286400000000000",
+                     value("TIMESTAMPDIFF(NANOSECOND,"
+                           + " TIMESTAMP '1727-09-23 00:00:00',"
+                           + " TIMESTAMP '2020-01-01 00:00:00')"));
+        assertEquals("9223372036854775807",
+                     value("TIMESTAMPDIFF(NANOSECOND,"
+                           + " TIMESTAMP '2020-01-01 00:00:00',"
+                           + " TIMESTAMP '2312-04-11 23:47:16.854775807')"));
+        assertRange("VALUES TIMESTAMPDIFF(NANOSECOND,"
+                    + " TIMESTAMP '2020-01-01 00:00:00',"
+                    + " TIMESTAMP '2312-04-11 23:47:16.854775808')");
+
+        // the other units have no limit in the years 1 to 9999
+        String[] expected = {
+            "315537984000000000", "315537984000000", "315537984000",
+            "5258966400", "87649440", "3652060", "521723", "119987", "39995",
+            "9998"
+        };
+
+        for (int i = 0; i < expected.length; i++) {
+            for (String e : diff(units[i + 1],
+                                 "TIMESTAMP '0001-01-01 00:00:00'",
+                                 "TIMESTAMP '9999-12-31 00:00:00'")) {
+                assertEquals(e, expected[i], value(e));
+            }
+        }
+    }
+
+    public void testAddMonths() throws Exception {
+
+        assertEquals("2020-02-29 00:00:00",
+                     value("ADD_MONTHS(DATE '2020-01-31', 1)"));
+        assertEquals("2020-03-31 00:00:00",
+                     value("ADD_MONTHS(DATE '2020-02-29', 1.9)"));
+        assertNull(value("ADD_MONTHS(DATE '2020-01-31', NULL)"));
+        assertNull(value("ADD_MONTHS(NULL, 1)"));
+
+        // one month was added
+        assertRange("VALUES ADD_MONTHS(DATE '2020-01-31', 4294967297)");
+
+        for (String number : new String[] {
+            "2147483647", "-2147483648", "9223372036854775807", "1E30",
+            "-1E300", "-4294967295"
+        }) {
+            assertRange("VALUES ADD_MONTHS(DATE '2020-01-31', " + number
+                        + ")");
+        }
+
+        for (String number : new String[] {
+            "'1'", "INTERVAL '1' MONTH", "TRUE", "DATE '2020-01-31'"
+        }) {
+            assertFails("42563", "VALUES ADD_MONTHS(DATE '2020-01-31', "
+                        + number + ")");
+        }
+    }
+
+    /** a value or an interval that is out of the range */
+    private void assertRange(String sql) {
+
+        try {
+            ResultSet rs = st.executeQuery(sql);
+
+            rs.next();
+            fail(sql + " " + rs.getString(1));
+        } catch (SQLException e) {
+            assertTrue(sql + " " + e,
+                       "22003 22008 22015".contains(e.getSQLState()));
+        }
+    }
+
     private String value(String expression) throws SQLException {
 
         ResultSet rs = st.executeQuery("VALUES " + expression);

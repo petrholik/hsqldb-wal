@@ -1141,49 +1141,55 @@ public class FunctionCustom extends FunctionSQL {
 
                     case Tokens.SQL_TSI_SECOND :
                         t = Type.SQL_INTERVAL_SECOND_MAX_FRACTION_MAX_PRECISION;
-                        o = IntervalSecondData.newIntervalSeconds(units, t);
+                        o = t.convertToType(session, data[1], Type.SQL_BIGINT);
 
                         break;
 
                     case Tokens.SQL_TSI_MINUTE :
                         t = Type.SQL_INTERVAL_MINUTE.getLargestType();
-                        o = IntervalSecondData.newIntervalMinute(units, t);
+                        o = t.convertToType(session, data[1], Type.SQL_BIGINT);
 
                         break;
 
                     case Tokens.SQL_TSI_HOUR :
                         t = Type.SQL_INTERVAL_HOUR_MAX_PRECISION;
-                        o = IntervalSecondData.newIntervalHour(units, t);
+                        o = t.convertToType(session, data[1], Type.SQL_BIGINT);
 
                         break;
 
                     case Tokens.SQL_TSI_DAY :
                         t = Type.SQL_INTERVAL_DAY_MAX_PRECISION;
-                        o = IntervalSecondData.newIntervalDay(units, t);
+                        o = t.convertToType(session, data[1], Type.SQL_BIGINT);
 
                         break;
 
                     case Tokens.SQL_TSI_WEEK :
                         t = Type.SQL_INTERVAL_DAY_MAX_PRECISION;
-                        o = IntervalSecondData.newIntervalDay(units * 7, t);
+                        o = t.convertToType(
+                            session,
+                            multiplyUnits(units, 7, 0),
+                            Type.SQL_BIGINT);
 
                         break;
 
                     case Tokens.SQL_TSI_MONTH :
                         t = Type.SQL_INTERVAL_MONTH_MAX_PRECISION;
-                        o = IntervalMonthData.newIntervalMonth(units, t);
+                        o = t.convertToType(session, data[1], Type.SQL_BIGINT);
 
                         break;
 
                     case Tokens.SQL_TSI_QUARTER :
                         t = Type.SQL_INTERVAL_MONTH_MAX_PRECISION;
-                        o = IntervalMonthData.newIntervalMonth(units * 3, t);
+                        o = t.convertToType(
+                            session,
+                            multiplyUnits(units, 3, 0),
+                            Type.SQL_BIGINT);
 
                         break;
 
                     case Tokens.SQL_TSI_YEAR :
                         t = Type.SQL_INTERVAL_YEAR_MAX_PRECISION;
-                        o = IntervalMonthData.newIntervalMonth(units * 12, t);
+                        o = t.convertToType(session, data[1], Type.SQL_BIGINT);
 
                         break;
 
@@ -1219,9 +1225,10 @@ public class FunctionCustom extends FunctionSQL {
                                 b,
                                 null);
 
-                        return Long.valueOf(
-                            DTIType.limitNanoseconds * interval.getSeconds()
-                            + interval.getNanos());
+                        return multiplyUnits(
+                            interval.getSeconds(),
+                            DTIType.limitNanoseconds,
+                            interval.getNanos());
                     }
 
                     case Tokens.SQL_TSI_MICRO_SECOND : {
@@ -2582,8 +2589,11 @@ public class FunctionCustom extends FunctionSQL {
                     return null;
                 }
 
-                TimestampData ts     = (TimestampData) data[0];
-                int           months = ((Number) data[1]).intValue();
+                TimestampData ts = (TimestampData) data[0];
+                int months = ((Number) Type.SQL_INTEGER.convertToType(
+                    session,
+                    data[1],
+                    nodes[1].dataType)).intValue();
 
                 return DateTimeType.checkEpoch(
                     (TimestampData) Type.SQL_TIMESTAMP_NO_FRACTION.addMonthsSpecial(
@@ -4190,7 +4200,12 @@ public class FunctionCustom extends FunctionSQL {
                     nodes[0].dataType = Type.SQL_TIMESTAMP_NO_FRACTION;
                 }
 
-                if (!nodes[0].dataType.isDateOrTimestampType()) {
+                if (nodes[1].dataType == null) {
+                    nodes[1].dataType = Type.SQL_INTEGER;
+                }
+
+                if (!nodes[0].dataType.isDateOrTimestampType()
+                        || !nodes[1].dataType.isNumberType()) {
                     throw Error.error(ErrorCode.X_42563);
                 }
 
@@ -4786,6 +4801,16 @@ public class FunctionCustom extends FunctionSQL {
         }
 
         return part;
+    }
+
+    private static Long multiplyUnits(long units, long factor, long rest) {
+
+        try {
+            return Long.valueOf(
+                Math.addExact(Math.multiplyExact(units, factor), rest));
+        } catch (ArithmeticException e) {
+            throw Error.error(ErrorCode.X_22003);
+        }
     }
 
     /**
