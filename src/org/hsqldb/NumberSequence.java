@@ -75,6 +75,9 @@ public final class NumberSequence implements SchemaObject {
     private boolean isAlways;
     private boolean restartValueDefault;
 
+    // the present value is set by the statement
+    private boolean isRestarted;
+
     public NumberSequence(HsqlName name, Type type) {
         setDefaults(name, type);
     }
@@ -449,6 +452,7 @@ public final class NumberSequence implements SchemaObject {
 
         currValue    = lastValue = value;
         limitReached = false;
+        isRestarted  = true;
     }
 
     /**
@@ -473,6 +477,7 @@ public final class NumberSequence implements SchemaObject {
                                    ? value.longValue()
                                    : limit;
         limitReached = true;
+        isRestarted  = true;
     }
 
     /**
@@ -494,6 +499,7 @@ public final class NumberSequence implements SchemaObject {
         startValue   = value;
         currValue    = lastValue = startValue;
         limitReached = false;
+        isRestarted  = true;
     }
 
     synchronized void setStartValueDefault() {
@@ -596,12 +602,20 @@ public final class NumberSequence implements SchemaObject {
         }
     }
 
-    synchronized void checkValues() {
+    /**
+     * Checks the values after a change of the options.
+     *
+     * The values used by a transaction that was not finished are not in the
+     * log. When a statement is read from the log, the present value may
+     * therefore not have reached the new limits, and is moved.
+     */
+    synchronized void checkValues(boolean isLog) {
 
         if (restartValueDefault) {
             currValue           = lastValue = startValue;
             restartValueDefault = false;
             limitReached        = false;
+            isRestarted         = true;
         }
 
         if (minValue >= maxValue
@@ -619,7 +633,13 @@ public final class NumberSequence implements SchemaObject {
         }
 
         if (currValue < minValue || currValue > maxValue) {
-            throw Error.error(ErrorCode.X_42597);
+            if (!isLog) {
+                throw Error.error(ErrorCode.X_42597);
+            }
+
+            currValue = lastValue = currValue < minValue
+                                    ? minValue
+                                    : maxValue;
         }
     }
 
@@ -702,25 +722,36 @@ public final class NumberSequence implements SchemaObject {
             copy.limitReached = true;
         }
 
-        copy.checkValues();
+        copy.checkValues(false);
 
         return copy;
     }
 
-    synchronized void reset(NumberSequence other) {
+    /**
+     * Changes the options to those of a copy made when the statement was
+     * compiled. The present value is kept unless the statement sets it, as
+     * other sessions can use the sequence before the statement is executed.
+     */
+    synchronized void alter(NumberSequence settings, boolean isLog) {
 
-        name       = other.name;
-        startValue = other.startValue;
-        currValue  = other.currValue;
-        lastValue  = other.lastValue;
-        increment  = other.increment;
-        dataType   = other.dataType;
-        minValue   = other.minValue;
-        maxValue   = other.maxValue;
-        isCycle    = other.isCycle;
-        isAlways   = other.isAlways;
+        NumberSequence copy = settings.duplicate();
 
-        limitReached = other.limitReached;
+        if (!settings.isRestarted) {
+            copy.currValue    = currValue;
+            copy.lastValue    = lastValue;
+            copy.limitReached = limitReached;
+
+            copy.checkValues(isLog);
+        }
+
+        startValue   = copy.startValue;
+        currValue    = copy.currValue;
+        lastValue    = copy.lastValue;
+        increment    = copy.increment;
+        minValue     = copy.minValue;
+        maxValue     = copy.maxValue;
+        isCycle      = copy.isCycle;
+        limitReached = copy.limitReached;
     }
 
     /**
@@ -813,6 +844,7 @@ public final class NumberSequence implements SchemaObject {
         // no change if called before getValue() or called twice
         lastValue    = currValue = startValue;
         limitReached = false;
+        isRestarted  = true;
     }
 
     /**

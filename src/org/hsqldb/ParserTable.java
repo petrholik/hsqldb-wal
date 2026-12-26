@@ -2458,7 +2458,7 @@ public class ParserTable extends ParserDML {
             }
         }
 
-        sequence.checkValues();
+        sequence.checkValues(session.isProcessingLog());
     }
 
     /**

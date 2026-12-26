@@ -581,7 +581,7 @@ public class StatementSchema extends Statement {
                     checkSchemaUpdateAuthorisation(
                         session,
                         sequence.getSchemaName());
-                    sequence.reset(settings);
+                    sequence.alter(settings, session.isProcessingLog());
                     break;
                 } catch (HsqlException e) {
                     return Result.newErrorResult(e, sql);
@@ -902,7 +902,10 @@ public class StatementSchema extends Statement {
                             if (column.isIdentity()
                                     && column.getIdentitySequence().getName()
                                        == sequence.getName()) {
-                                column.getIdentitySequence().reset(sequence);
+                                column.getIdentitySequence()
+                                      .alter(
+                                          sequence,
+                                          session.isProcessingLog());
                             } else {
                                 TableWorks tw = new TableWorks(session, table);
 

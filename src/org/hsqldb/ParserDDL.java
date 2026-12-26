@@ -3162,7 +3162,7 @@ public class ParserDDL extends ParserRoutine {
                 readThis(Tokens.CLOSEBRACKET);
             }
 
-            sequence.checkValues();
+            sequence.checkValues(false);
         }
 
         return sequence;
@@ -3285,7 +3285,7 @@ public class ParserDDL extends ParserRoutine {
             }
         }
 
-        sequence.checkValues();
+        sequence.checkValues(session.isProcessingLog());
 
         String sql = getLastPart();
         Object[] args = new Object[]{ StatementTypes.ALTER_COLUMN_SEQUENCE,
