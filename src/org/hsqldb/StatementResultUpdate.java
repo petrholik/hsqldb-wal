@@ -38,6 +38,7 @@ import org.hsqldb.error.HsqlException;
 import org.hsqldb.lib.ArrayUtil;
 import org.hsqldb.lib.HsqlArrayList;
 import org.hsqldb.lib.OrderedHashSet;
+import org.hsqldb.navigator.RangeIterator;
 import org.hsqldb.navigator.RowSetNavigatorData;
 import org.hsqldb.navigator.RowSetNavigatorDataChange;
 import org.hsqldb.persist.PersistentStore;
@@ -427,6 +428,15 @@ public class StatementResultUpdate extends StatementDML {
 
         filterRange = targetTable.getDefaultRanges()[0];
 
+        if (targetTable != baseTable) {
+            filterRange = new RangeVariable(targetTable, 0);
+
+            filterRange.setMerged(
+                targetTable.getQueryExpression().getMainSelect());
+
+            rangeIteratorCount = filterRange.getRowRange().rangePosition + 1;
+        }
+
         Expression selectFilter = getSelectFilter(session);
 
         switch (actionType) {
@@ -524,20 +534,10 @@ public class StatementResultUpdate extends StatementDML {
             return true;
         }
 
-        if (targetTable != baseTable) {
-            int[]    map      = targetTable.getBaseTableColumnMap();
-            Object[] viewData = new Object[map.length];
+        RangeIterator it = session.sessionContext.getCheckIterator(
+            filterRange.getRowRange());
 
-            for (int i = 0; i < map.length; i++) {
-                if (map[i] != -1) {
-                    viewData[i] = data[map[i]];
-                }
-            }
-
-            data = viewData;
-        }
-
-        session.sessionContext.getCheckIterator(filterRange).setCurrent(data);
+        it.setCurrent(data);
 
         return filter.testCondition(session);
     }

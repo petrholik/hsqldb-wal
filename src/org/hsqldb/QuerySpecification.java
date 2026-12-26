@@ -2843,6 +2843,8 @@ public class QuerySpecification extends QueryExpression {
         if (isBaseMerged(table)) {
             QuerySpecification baseSelect = baseQueryExpression.getMainSelect();
 
+            rangeVar.setMerged(baseSelect);
+
             rangeVariables[0] = baseSelect.rangeVariables[0];
 
             rangeVariables[0].resetConditions();

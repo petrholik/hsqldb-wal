@@ -435,6 +435,10 @@ public abstract class StatementDMQL extends Statement {
         }
 
         for (int i = 0; i < rangeVariables.length; i++) {
+            rangeVariables[i].getRowRange().filterCondition = null;
+        }
+
+        for (int i = 0; i < rangeVariables.length; i++) {
             RangeVariable range = rangeVariables[i];
 
             if (range.isViewSubquery) {
@@ -458,7 +462,6 @@ public abstract class StatementDMQL extends Statement {
                                .isAccessible(
                                    range.rangeTable.getName(),
                                    GrantConstants.SELECT)) {
-                range.filterCondition = null;
                 continue;
             }
 
@@ -467,12 +470,17 @@ public abstract class StatementDMQL extends Statement {
                                      range.rangeTable,
                                      range.usedColumns);
 
-            range.filterCondition = getFilter(
-                session,
-                right,
-                GrantConstants.SELECT,
-                range.usedColumns,
-                range);
+            // several views may be merged into one range
+            RangeVariable rowRange = range.getRowRange();
+
+            rowRange.filterCondition = ExpressionLogical.andExpressions(
+                rowRange.filterCondition,
+                getFilter(
+                    session,
+                    right,
+                    GrantConstants.SELECT,
+                    range.usedColumns,
+                    range));
         }
     }
 
@@ -480,7 +488,8 @@ public abstract class StatementDMQL extends Statement {
      * Returns the FILTER of a right for the rows of the range, or null. It is
      * compiled for each statement, because its range variables need positions
      * that the statement does not use, and because the objects it uses may
-     * have changed since the GRANT.
+     * have changed since the GRANT. The FILTER of a view that is merged uses
+     * the columns of its row range.
      *
      * @param checkList the columns that are used, null for DELETE
      */
@@ -507,6 +516,16 @@ public abstract class StatementDMQL extends Statement {
             }
 
             filter = ExpressionLogical.andExpressions(filter, condition);
+        }
+
+        if (filter != null && range.mergedColumns != null) {
+            filter = filter.replaceColumnReferences(
+                session,
+                range,
+                range.mergedColumns);
+
+            // a column of the view may be a subquery
+            addSubqueries(filter, Routine.emptyArray);
         }
 
         return filter;

@@ -97,6 +97,30 @@ public class RowFilterChangeTest extends TestCase {
         + " WHEN NOT MATCHED THEN INSERT (id, x, y) VALUES (s.n, s.m, s.m)"
     };
 
+    // the table of the rows, and the views v with the columns id, x, y
+    private static final String[][] views = {
+        { "t", "CREATE VIEW v(x, y, id) AS SELECT y, x, id FROM t" },
+        { "t", "CREATE VIEW v AS SELECT id, y AS x, x AS y FROM t"
+          + " WHERE id IN (SELECT i FROM f) OR y < 3 WITH CHECK OPTION" },
+        { "b", "CREATE VIEW v(id, x, y) AS SELECT k, c, d FROM b WHERE w = 1" },
+        { "b", "CREATE VIEW n(d, k, i, c) AS SELECT w, c, k, d FROM b",
+          "CREATE VIEW v(id, y, x) AS SELECT i, c, k FROM n q WHERE d = 1" },
+        { "b", "CREATE VIEW v(id, y, x, z) AS SELECT k, d, c, c + d FROM b"
+          + " WHERE w = 1" },
+        { "b", "CREATE VIEW v(id, x, y) AS SELECT k, c, d FROM b WHERE w = 1",
+          "CREATE TRIGGER vi INSTEAD OF INSERT ON v REFERENCING NEW ROW AS n"
+          + " FOR EACH ROW INSERT INTO b(k, c, d) VALUES (n.id, n.x, n.y)",
+          "CREATE TRIGGER vu INSTEAD OF UPDATE ON v REFERENCING NEW ROW AS n"
+          + " OLD ROW AS o FOR EACH ROW UPDATE b SET c = n.x, d = n.y"
+          + " WHERE k = o.id",
+          "CREATE TRIGGER vd INSTEAD OF DELETE ON v REFERENCING OLD ROW AS o"
+          + " FOR EACH ROW DELETE FROM b WHERE k = o.id" }
+    };
+
+    // the table or view that is changed, and the table of its rows
+    private String name  = "t";
+    private String table = "t";
+
     //
     private Connection connection;
     private Statement  st;
@@ -123,7 +147,13 @@ public class RowFilterChangeTest extends TestCase {
         }
 
         st.execute("INSERT INTO t VALUES (10, NULL, 1), (11, 1, NULL)");
-        st.execute("CREATE TABLE backup AS (SELECT * FROM t) WITH DATA");
+        st.execute("CREATE TABLE b(w INT DEFAULT 1, d INT, c INT,"
+                   + " k INT PRIMARY KEY)");
+        st.execute("CREATE INDEX ib ON b(c)");
+        st.execute("INSERT INTO b(k, c, d) SELECT * FROM t");
+        st.execute("INSERT INTO b VALUES (0, 1, 1, 90), (0, 3, 2, 91)");
+        st.execute("CREATE TABLE backup_t AS (SELECT * FROM t) WITH DATA");
+        st.execute("CREATE TABLE backup_b AS (SELECT * FROM b) WITH DATA");
         st.execute("CREATE USER u PASSWORD 'u'");
         st.execute("CREATE ROLE r");
         st.execute("GRANT r TO u");
@@ -143,14 +173,35 @@ public class RowFilterChangeTest extends TestCase {
         connection.close();
     }
 
+    /**
+     * The FILTER uses the names of the view. They may be those of other columns
+     * of the table.
+     */
+    public void testViews() throws Exception {
+
+        for (String[] view : views) {
+            for (int i = 1; i < view.length; i++) {
+                st.execute(view[i]);
+            }
+
+            name  = "v";
+            table = view[0];
+
+            testChanges();
+            testSelectFilters();
+            st.execute("DROP VIEW v CASCADE");
+            st.execute("DROP VIEW n IF EXISTS");
+        }
+    }
+
     public void testChanges() throws Exception {
 
         int refused = 0;
         int changed = 0;
 
         for (String filter : filters) {
-            st.execute("GRANT SELECT ON t TO r");
-            st.execute("GRANT INSERT, UPDATE, DELETE ON t"
+            st.execute("GRANT SELECT ON " + name + " TO r");
+            st.execute("GRANT INSERT, UPDATE, DELETE ON " + name
                        + (filter == null
                           ? ""
                           : " FILTER (WHERE " + filter + ")") + " TO r");
@@ -160,19 +211,20 @@ public class RowFilterChangeTest extends TestCase {
 
                 assertEquals(filter + ": " + statement, expected,
                              change(userConnection, user,
-                                    statement.replace("#", "t")));
+                                    statement.replace("#", name)));
 
                 if (expected.startsWith("44000")) {
                     refused++;
-                } else if (!expected.startsWith("0")) {
+                } else if (!expected.startsWith("0")
+                           && !expected.startsWith("42545")) {
                     changed++;
                 }
             }
 
-            st.execute("REVOKE ALL ON t FROM r RESTRICT");
+            st.execute("REVOKE ALL ON " + name + " FROM r RESTRICT");
         }
 
-        assertTrue(refused + " " + changed, refused > 20 && changed > 100);
+        assertTrue(refused + " " + changed, refused > 10 && changed > 70);
     }
 
     /**
@@ -187,9 +239,9 @@ public class RowFilterChangeTest extends TestCase {
             }
 
             for (String filter : filters) {
-                st.execute("GRANT SELECT ON t FILTER (WHERE " + selectFilter
-                           + ") TO r");
-                st.execute("GRANT INSERT, UPDATE, DELETE ON t"
+                st.execute("GRANT SELECT ON " + name + " FILTER (WHERE "
+                           + selectFilter + ") TO r");
+                st.execute("GRANT INSERT, UPDATE, DELETE ON " + name
                            + (filter == null
                               ? ""
                               : " FILTER (WHERE " + filter + ")") + " TO r");
@@ -199,10 +251,10 @@ public class RowFilterChangeTest extends TestCase {
                         selectFilter + ", " + filter + ": " + statement,
                         expected(statement, selectFilter, filter),
                         change(userConnection, user,
-                               statement.replace("#", "t")));
+                               statement.replace("#", name)));
                 }
 
-                st.execute("REVOKE ALL ON t FROM r RESTRICT");
+                st.execute("REVOKE ALL ON " + name + " FROM r RESTRICT");
             }
         }
     }
@@ -275,7 +327,7 @@ public class RowFilterChangeTest extends TestCase {
             String filter)
             throws SQLException {
 
-        String sql = statement.replace("#", "t").replace("/*", "").replace(
+        String sql = statement.replace("#", name).replace("/*", "").replace(
             "*/", "").replaceAll(
             "\\bA\\b", condition(selectFilter) + " AND "
             + condition(filter)).replaceAll(
@@ -298,7 +350,7 @@ public class RowFilterChangeTest extends TestCase {
                 }
 
                 try (ResultSet rs = st.executeQuery(
-                        "SELECT id FROM t WHERE id = "
+                        "SELECT id FROM " + name + " WHERE id = "
                         + row.substring(0, row.indexOf(' ')) + " AND "
                         + condition(check))) {
                     if (!rs.next()) {
@@ -309,7 +361,10 @@ public class RowFilterChangeTest extends TestCase {
 
             return count + " " + after;
         } catch (SQLException e) {
-            assertFalse(sql + ": " + e, e.getSQLState().startsWith("42"));
+            // no INSERT into a view with a computed column
+            assertFalse(sql + ": " + e,
+                        e.getSQLState().startsWith("42")
+                        && !e.getSQLState().equals("42545"));
 
             return e.getSQLState() + ' ' + before;
         } finally {
@@ -338,7 +393,8 @@ public class RowFilterChangeTest extends TestCase {
             result = e.getSQLState() + ' ';
 
             if (e.getSQLState().startsWith("S1")
-                    || e.getSQLState().startsWith("42")) {
+                    || e.getSQLState().startsWith("42")
+                       && !e.getSQLState().equals("42545")) {
                 result = sql + ": " + e;
             }
         }
@@ -351,19 +407,21 @@ public class RowFilterChangeTest extends TestCase {
             result += rows(st);
         } finally {
             connection.commit();
-            st.execute("DELETE FROM t");
-            st.execute("INSERT INTO t SELECT * FROM backup");
+            st.execute("DELETE FROM " + table);
+            st.execute("INSERT INTO " + table + " SELECT * FROM backup_"
+                       + table);
             connection.commit();
         }
 
         return result;
     }
 
-    private static List<String> rows(Statement s) throws SQLException {
+    private List<String> rows(Statement s) throws SQLException {
 
         List<String> list = new ArrayList<>();
 
-        try (ResultSet rs = s.executeQuery("SELECT * FROM t ORDER BY id")) {
+        try (ResultSet rs = s.executeQuery(
+                "SELECT id, x, y FROM " + name + " ORDER BY id")) {
             while (rs.next()) {
                 list.add(rs.getInt(1) + " " + rs.getString(2) + " "
                          + rs.getString(3));

@@ -98,6 +98,11 @@ public class RangeVariable {
     // role based condition
     Expression filterCondition;
 
+    // the range and the columns of the query of a view that is merged into the
+    // query with this range
+    RangeVariable mergedRange;
+    Expression[]  mergedColumns;
+
     //
     boolean isLateral;
     boolean isLeftJoin;     // table joined with LEFT / FULL OUTER JOIN
@@ -217,6 +222,23 @@ public class RangeVariable {
             new RangeVariableConditions(
                 this,
                 false) };
+    }
+
+    /**
+     * The rows of this range are those of the range of the given query.
+     */
+    void setMerged(QuerySpecification select) {
+        mergedRange   = select.rangeVariables[0];
+        mergedColumns = select.exprColumns;
+    }
+
+    /**
+     * Returns the range that is used for the rows of this range.
+     */
+    RangeVariable getRowRange() {
+        return mergedRange == null
+               ? this
+               : mergedRange;
     }
 
     public void setRangeTableVariables() {

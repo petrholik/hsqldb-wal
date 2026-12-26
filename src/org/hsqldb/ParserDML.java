@@ -115,6 +115,10 @@ public class ParserDML extends ParserDQL {
                           ? table
                           : table.getBaseTable();
 
+        if (table != baseTable) {
+            targetRange.setMerged(table.getQueryExpression().getMainSelect());
+        }
+
         switch (token.tokenType) {
 
             case Tokens.DEFAULT : {
@@ -731,6 +735,8 @@ public class ParserDML extends ParserDQL {
             QuerySpecification baseSelect = table.getQueryExpression()
                     .getMainSelect();
 
+            targetRange.setMerged(baseSelect);
+
             if (condition != null) {
                 condition = condition.replaceColumnReferences(
                     session,
@@ -861,6 +867,8 @@ public class ParserDML extends ParserDQL {
         if (table != baseTable) {
             QuerySpecification baseSelect = table.getQueryExpression()
                     .getMainSelect();
+
+            targetRange.setMerged(baseSelect);
 
             if (condition != null) {
                 condition = condition.replaceColumnReferences(
@@ -1457,6 +1465,8 @@ public class ParserDML extends ParserDQL {
             // the rows of the base table are changed, not those of the view
             QuerySpecification baseSelect = table.getQueryExpression()
                     .getMainSelect();
+
+            targetRange.setMerged(baseSelect);
 
             mergeCondition = ExpressionLogical.andExpressions(
                 baseSelect.queryCondition,

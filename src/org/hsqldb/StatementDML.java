@@ -335,7 +335,18 @@ public class StatementDML extends StatementDMQL {
      * values of IN conditions are before it.
      */
     private RangeVariable getChangedRange() {
-        return targetRangeVariables[targetRangeVariables.length - 1];
+        return targetRangeVariables[targetRangeVariables.length - 1]
+            .getRowRange();
+    }
+
+    /**
+     * Returns the range of the table or view of the statement, for the names in
+     * a FILTER.
+     */
+    private RangeVariable getFilterRange() {
+        return targetRange.mergedRange == null
+               ? getChangedRange()
+               : targetRange;
     }
 
     private Expression getInsertFilter(Session session) {
@@ -344,7 +355,7 @@ public class StatementDML extends StatementDMQL {
             session.getGrantee().checkInsert(targetTable, insertCheckColumns),
             GrantConstants.INSERT,
             insertCheckColumns,
-            getChangedRange());
+            getFilterRange());
     }
 
     private Expression getUpdateFilter(Session session) {
@@ -353,7 +364,7 @@ public class StatementDML extends StatementDMQL {
             session.getGrantee().checkUpdate(targetTable, updateCheckColumns),
             GrantConstants.UPDATE,
             updateCheckColumns,
-            getChangedRange());
+            getFilterRange());
     }
 
     private Expression getDeleteFilter(Session session) {
@@ -362,7 +373,7 @@ public class StatementDML extends StatementDMQL {
             session.getGrantee().checkDelete(targetTable),
             GrantConstants.DELETE,
             null,
-            getChangedRange());
+            getFilterRange());
     }
 
     Result getResult(Session session) {
@@ -1442,6 +1453,16 @@ public class StatementDML extends StatementDMQL {
         }
 
         if (table.isView) {
+            navigator.beforeFirst();
+
+            while (navigator.next()) {
+                Object[] data = navigator.getCurrentChangedData();
+
+                if (data != null) {
+                    checkRowFilter(session, data, false);
+                }
+            }
+
             return mainRowCount;
         }
 
