@@ -511,17 +511,26 @@ public abstract class StatementDMQL extends Statement {
         }
 
         if (right != null) {
-            Expression filter = getFilter(
+            RangeVariable range  = getChangedRange();
+            Expression    filter = getFilter(
                 session,
                 right,
                 action,
                 checkList,
-                targetRangeVariables[0]);
+                range);
 
             if (filter != null) {
-                targetRangeVariables[0].filterCondition = filter;
+                range.filterCondition = filter;
             }
         }
+    }
+
+    /**
+     * Returns the range of the rows that are changed. The ranges for the
+     * values of IN conditions are before it.
+     */
+    RangeVariable getChangedRange() {
+        return targetRangeVariables[targetRangeVariables.length - 1];
     }
 
     /**

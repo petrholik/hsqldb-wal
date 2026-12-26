@@ -266,9 +266,8 @@ public class StatementDML extends StatementDMQL {
             return;
         }
 
-        Grantee       grantee     = session.getGrantee();
-        RangeVariable targetRange =
-            targetRangeVariables[targetRangeVariables.length - 1];
+        Grantee       grantee = session.getGrantee();
+        RangeVariable range   = getChangedRange();
 
         if (insertExpression != null) {
             mergeInsertFilter = getFilter(
@@ -276,7 +275,7 @@ public class StatementDML extends StatementDMQL {
                 grantee.checkInsert(targetTable, insertCheckColumns),
                 GrantConstants.INSERT,
                 insertCheckColumns,
-                targetRange);
+                range);
         }
 
         if (updateExpressions.length != 0) {
@@ -285,7 +284,7 @@ public class StatementDML extends StatementDMQL {
                 grantee.checkUpdate(targetTable, updateCheckColumns),
                 GrantConstants.UPDATE,
                 updateCheckColumns,
-                targetRange);
+                range);
             mergeUpdateCondition = ExpressionLogical.andExpressions(
                 mergeUpdateCondition,
                 mergeUpdateFilter);
@@ -299,7 +298,7 @@ public class StatementDML extends StatementDMQL {
                     grantee.checkDelete(targetTable),
                     GrantConstants.DELETE,
                     null,
-                    targetRange));
+                    range));
         }
     }
 
@@ -2082,7 +2081,7 @@ public class StatementDML extends StatementDMQL {
         // the filter is for the rows of the target, not for those of the
         // tables that reference it
         if (table == baseTable) {
-            checkFilter(session, rangeVariables[0].filterCondition, newData);
+            checkFilter(session, getChangedRange().filterCondition, newData);
             checkFilter(
                 session,
                 oldData == null
@@ -2134,7 +2133,7 @@ public class StatementDML extends StatementDMQL {
         }
 
         RangeIterator it = session.sessionContext.getCheckIterator(
-            rangeVariables[0]);
+            getChangedRange());
 
         it.setCurrent(data);
 
