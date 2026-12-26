@@ -1546,16 +1546,17 @@ public class TableWorks {
             }
 
             case SchemaObject.ConstraintTypes.CHECK :
-                database.schemaManager.removeSchemaObject(constraint.getName());
-
                 if (constraint.isNotNull()) {
-                    ColumnSchema column = table.getColumn(
-                        constraint.notNullColumnIndex);
+                    int          colIndex = constraint.notNullColumnIndex;
+                    ColumnSchema column   = table.getColumn(colIndex);
 
-                    column.setNullable(false);
-                    table.setColumnTypeVars(constraint.notNullColumnIndex);
+                    // a column can have more than one of them
+                    if (countNotNullConstraints(colIndex) == 1) {
+                        checkColumnNullable(column, colIndex);
+                    }
                 }
 
+                database.schemaManager.removeSchemaObject(constraint.getName());
                 break;
         }
     }
@@ -2060,6 +2061,21 @@ public class TableWorks {
         if (i != -1) {
             database.schemaManager.setTable(i, newTable);
         }
+    }
+
+    private int countNotNullConstraints(int colIndex) {
+
+        int count = 0;
+
+        for (int i = 0; i < table.constraintList.length; i++) {
+            Constraint c = table.constraintList[i];
+
+            if (c.isNotNull() && c.notNullColumnIndex == colIndex) {
+                count++;
+            }
+        }
+
+        return count;
     }
 
     void removeColumnNotNullConstraints(int colIndex) {
