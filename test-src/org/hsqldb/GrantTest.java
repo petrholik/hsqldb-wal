@@ -774,6 +774,54 @@ public class GrantTest extends TestCase {
         }
     }
 
+    /** a user finds the keys with all columns that the user can access */
+    public void testKeyMetaData() throws Exception {
+
+        path = dir + "/db";
+
+        // the rights, then the names of the constraints
+        String[][] tests = {
+            { "" }, { "SELECT(b)" }, { "SELECT(id)", "PK" },
+            { "SELECT(c)", "FK" }, { "SELECT(b, c)", "FK", "UQ" },
+            { "SELECT(b), INSERT(c)", "FK", "UQ" },
+            { "UPDATE(c), REFERENCES(b), INSERT(id)", "FK", "PK", "UQ" },
+            { "REFERENCES(b)" }, { "SELECT", "FK", "PK", "UQ" },
+            { "SELECT(b), UPDATE", "FK", "PK", "UQ" },
+            { "SELECT(d, b)" }, { "SELECT(d), INSERT(id)", "PK" },
+            { "DELETE", "FK", "PK", "UQ" }, { "ALL", "FK", "PK", "UQ" }
+        };
+
+        try (Connection c = connect("SA"); Statement s = c.createStatement()) {
+            create(s, 1);
+            s.execute("CREATE TABLE k(d INT, id INT CONSTRAINT pk PRIMARY KEY,"
+                      + " b INT, c INT, CONSTRAINT uq UNIQUE(b, c),"
+                      + " CONSTRAINT fk FOREIGN KEY (c) REFERENCES t0)");
+
+            for (String[] test : tests) {
+                if (!test[0].isEmpty()) {
+                    s.execute("GRANT " + test[0] + " ON k TO r");
+                }
+
+                String expected = String.join(
+                    ", ", Arrays.copyOfRange(test, 1, test.length));
+
+                try (Connection cu = connect("U");
+                        Statement su = cu.createStatement()) {
+                    for (String view : new String[] {
+                        "KEY_COLUMN_USAGE", "SYSTEM_KEY_INDEX_USAGE"
+                    }) {
+                        assertEquals(test[0] + ", " + view, expected,
+                                     list(su.executeQuery(
+                                         "SELECT * FROM INFORMATION_SCHEMA."
+                                         + view), "CONSTRAINT_NAME"));
+                    }
+                }
+
+                s.execute("REVOKE ALL ON k FROM r RESTRICT");
+            }
+        }
+    }
+
     private static String list(ResultSet rs,
                                String... columns) throws SQLException {
 

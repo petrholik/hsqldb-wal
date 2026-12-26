@@ -39,7 +39,6 @@ import org.hsqldb.Table;
 import org.hsqldb.Tokens;
 import org.hsqldb.error.Error;
 import org.hsqldb.error.ErrorCode;
-import org.hsqldb.lib.HashSet;
 import org.hsqldb.lib.HsqlArrayList;
 import org.hsqldb.lib.IntKeyHashMap;
 import org.hsqldb.lib.OrderedHashSet;
@@ -1056,28 +1055,10 @@ public final class Right {
             return true;
         }
 
-        boolean result = false;
-
-        result |= (selectColumnSet != null && !selectColumnSet.isEmpty());
-        result |= (insertColumnSet != null && !insertColumnSet.isEmpty());
-        result |= (updateColumnSet != null && !updateColumnSet.isEmpty());
-        result |= referencesColumnSet != null && !referencesColumnSet.isEmpty();
-        result |= triggerColumnSet != null && !triggerColumnSet.isEmpty();
-
-        if (!result) {
-            return false;
-        }
-
-        HashSet<HsqlName> set = new HashSet<>();
-
-        set.addAll(selectColumnSet);
-        set.addAll(insertColumnSet);
-        set.addAll(updateColumnSet);
-        set.addAll(referencesColumnSet);
-        set.addAll(triggerColumnSet);
+        OrderedHashSet<HsqlName> set = getColumnsForAllRights(table);
 
         for (int i = 0; i < columnMap.length; i++) {
-            if (!set.contains(table.getColumn(i).getName())) {
+            if (!set.contains(table.getColumn(columnMap[i]).getName())) {
                 return false;
             }
         }
