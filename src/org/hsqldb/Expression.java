@@ -1170,9 +1170,18 @@ public class Expression implements Cloneable {
         }
     }
 
+    /**
+     * Returns the type of a column of a row, or of a subquery with one row.
+     */
+    private Type getColumnType(int index) {
+        return opType == OpTypes.ROW
+               ? nodes[index].dataType
+               : nodeDataTypes[index];
+    }
+
     private boolean isBinaryColumn(Expression row, int index) {
 
-        Type type = row.nodes[index].dataType;
+        Type type = row.getColumnType(index);
 
         if (type != null && type.typeCode == Types.SQL_BINARY) {
             return true;
@@ -1215,9 +1224,11 @@ public class Expression implements Cloneable {
         for (int j = 0; j < degree; j++) {
             Type type = row == null
                         ? null
-                        : row.nodes[j].dataType;
-            boolean hasUresolvedParameter = row != null
-                                            && row.nodes[j].isUnresolvedParam();
+                        : row.getColumnType(j);
+            boolean isRowParameter = row != null
+                                     && row.opType == OpTypes.ROW
+                                     && row.nodes[j].isUnresolvedParam();
+            boolean hasUresolvedParameter = isRowParameter;
 
             for (int i = 0; i < nodes.length; i++) {
                 type = Type.getAggregateType(nodes[i].nodes[j].dataType, type);
@@ -1243,7 +1254,7 @@ public class Expression implements Cloneable {
 
             nodeDataTypes[j] = type;
 
-            if (row != null && row.nodes[j].isUnresolvedParam()) {
+            if (isRowParameter) {
                 row.nodes[j].dataType = type;
             }
 

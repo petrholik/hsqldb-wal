@@ -1198,6 +1198,10 @@ public class ExpressionLogical extends Expression {
 
     private void resolveRowTypes() {
 
+        if (nodes[LEFT].getDegree() != nodes[RIGHT].getDegree()) {
+            throw Error.error(ErrorCode.X_42564);
+        }
+
         for (int i = 0; i < nodes[LEFT].nodeDataTypes.length; i++) {
             Type leftType  = nodes[LEFT].nodeDataTypes[i];
             Type rightType = nodes[RIGHT].nodeDataTypes[i];
@@ -1217,10 +1221,17 @@ public class ExpressionLogical extends Expression {
             } else if (leftType.isDateTimeType()) {
                 if (leftType.isDateTimeTypeWithZone()
                         ^ rightType.isDateTimeTypeWithZone()) {
-                    nodes[LEFT].nodes[i] = new ExpressionOp(
-                        nodes[LEFT].nodes[i]);
-                    nodes[LEFT].nodeDataTypes[i] =
-                        nodes[LEFT].nodes[i].dataType;
+                    Expression row = nodes[LEFT].opType == OpTypes.ROW
+                                     ? nodes[LEFT]
+                                     : nodes[RIGHT];
+
+                    // the columns of two subqueries are not converted
+                    if (row.opType != OpTypes.ROW) {
+                        throw Error.error(ErrorCode.X_42562);
+                    }
+
+                    row.nodes[i]         = new ExpressionOp(row.nodes[i]);
+                    row.nodeDataTypes[i] = row.nodes[i].dataType;
                 }
             }
         }
@@ -1370,8 +1381,12 @@ public class ExpressionLogical extends Expression {
             nodes[LEFT].nodeDataTypes = new Type[nodes[LEFT].nodes.length];
         }
 
+        boolean isRow = nodes[LEFT].opType == OpTypes.ROW;
+
         for (int i = 0; i < nodes[LEFT].nodeDataTypes.length; i++) {
-            Type type = nodes[LEFT].nodes[i].dataType;
+            Type type = isRow
+                        ? nodes[LEFT].nodes[i].dataType
+                        : nodes[LEFT].nodeDataTypes[i];
 
             if (type == null) {
                 type = nodes[RIGHT].nodeDataTypes[i];
@@ -1386,8 +1401,11 @@ public class ExpressionLogical extends Expression {
                 throw Error.error(ErrorCode.X_42563);
             }
 
-            nodes[LEFT].nodeDataTypes[i]  = type;
-            nodes[LEFT].nodes[i].dataType = type;
+            nodes[LEFT].nodeDataTypes[i] = type;
+
+            if (isRow) {
+                nodes[LEFT].nodes[i].dataType = type;
+            }
 
             if (nodes[RIGHT].table != null
                     && hasOtherComparison(
@@ -1777,6 +1795,7 @@ public class ExpressionLogical extends Expression {
             Object[] rightData) {
 
         int result = 0;
+        int degree = nodes[LEFT].getDegree();
 
         switch (opType) {
 
@@ -1787,7 +1806,7 @@ public class ExpressionLogical extends Expression {
             case OpTypes.MATCH_FULL :
             case OpTypes.MATCH_UNIQUE_FULL :
             case OpTypes.NOT_DISTINCT :
-                for (int i = 0; i < nodes[LEFT].nodes.length; i++) {
+                for (int i = 0; i < degree; i++) {
                     Object leftValue  = leftData[i];
                     Object rightValue = rightData[i];
 
@@ -1831,7 +1850,10 @@ public class ExpressionLogical extends Expression {
             return null;
         }
 
-        for (int i = 0; i < nodes[LEFT].nodes.length; i++) {
+        // a subquery has no nodes
+        int degree = nodes[LEFT].getDegree();
+
+        for (int i = 0; i < degree; i++) {
             Object leftValue  = leftData[i];
             Object rightValue = rightData[i];
 
