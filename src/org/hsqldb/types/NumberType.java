@@ -1935,7 +1935,7 @@ public final class NumberType extends Type {
             return 0;
         }
 
-        value = value.setScale(0, RoundingMode.FLOOR);
+        value = value.setScale(0, RoundingMode.DOWN);
         value = ((BigDecimal) a).subtract(value);
 
         return value.movePointRight(scale).longValue();

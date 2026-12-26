@@ -171,7 +171,7 @@ public abstract class DTIType extends Type {
 
         StringBuilder sb = new StringBuilder(64);
 
-        if (seconds < 0) {
+        if (seconds < 0 || nanos < 0) {
             seconds = -seconds;
 
             sb.append('-');
