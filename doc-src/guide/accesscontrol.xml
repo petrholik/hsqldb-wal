@@ -535,8 +535,8 @@ GRANT SELECT FILTER (WHERE EXTRACT(HOUR FROM CURRENT_TIMESTAMP) BETWEEN 9 AND 17
       referenced is removed, you need to REVOKE the filtered rights.</para>
 
       <para>With a MERGE statement, which may contain INSERT, UPDATE, and
-      DELETE clauses, the UPDATE filter is used when selecting the rows to
-      UPDATE, as well as rows to DELETE.</para>
+      DELETE clauses, each clause needs the right of the statement that does
+      the same and uses the filter of that right.</para>
     </section>
   </section>
 

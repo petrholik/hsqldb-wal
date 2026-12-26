@@ -33,6 +33,7 @@ package org.hsqldb;
 
 import org.hsqldb.HsqlNameManager.HsqlName;
 import org.hsqldb.ParserDQL.CompileContext;
+import org.hsqldb.RangeGroup.RangeGroupSimple;
 import org.hsqldb.error.Error;
 import org.hsqldb.error.ErrorCode;
 import org.hsqldb.error.HsqlException;
@@ -48,6 +49,9 @@ import org.hsqldb.persist.PersistentStore;
 import org.hsqldb.result.Result;
 import org.hsqldb.result.ResultConstants;
 import org.hsqldb.result.ResultMetaData;
+import org.hsqldb.rights.GrantConstants;
+import org.hsqldb.rights.Grantee;
+import org.hsqldb.rights.Right;
 import org.hsqldb.trigger.Trigger;
 import org.hsqldb.types.Type;
 import org.hsqldb.types.Types;
@@ -71,6 +75,10 @@ public class StatementDML extends StatementDMQL {
     Expression mergeInsertCondition;
     Expression mergeUpdateCondition;
     Expression mergeDeleteCondition;
+
+    // the FILTER of the rights to insert and update with MERGE
+    private Expression mergeInsertFilter;
+    private Expression mergeUpdateFilter;
 
     //
     boolean        isSimpleInsert;
@@ -198,6 +206,10 @@ public class StatementDML extends StatementDMQL {
         this.insertCheckColumns   = checkColumns;
         this.insertColumnMap      = insertColMap;
         this.updateColumnMap      = updateColMap;
+        this.updateCheckColumns   = updateColMap == null
+                                    ? targetTable.getNewColumnCheckList()
+                                    : targetTable.getColumnCheckList(
+                                        updateColMap);
         this.insertExpression     = insertExpr;
         this.updateExpressions    = updateExpr;
         this.targetRangeVariables = rangeVars;
@@ -233,6 +245,69 @@ public class StatementDML extends StatementDMQL {
             this.checkRangeVariable =
                 select.rangeVariables[select.rangeVariables.length - 1];
         }
+    }
+
+    /**
+     * Each part of a MERGE needs the right of the statement that does the same.
+     */
+    void checkAccessRights(Session session) {
+
+        super.checkAccessRights(session);
+
+        if (type != StatementTypes.MERGE) {
+            return;
+        }
+
+        Grantee grantee = session.getGrantee();
+
+        if (insertExpression != null) {
+            mergeInsertFilter = getFilter(
+                session,
+                grantee.checkInsert(targetTable, insertCheckColumns),
+                GrantConstants.INSERT);
+        }
+
+        if (updateExpressions.length != 0) {
+            mergeUpdateFilter = getFilter(
+                session,
+                grantee.checkUpdate(targetTable, updateCheckColumns),
+                GrantConstants.UPDATE);
+            mergeUpdateCondition = ExpressionLogical.andExpressions(
+                mergeUpdateCondition,
+                mergeUpdateFilter);
+        }
+
+        if (mergeDeleteCondition != null) {
+            mergeDeleteCondition = ExpressionLogical.andExpressions(
+                mergeDeleteCondition,
+                getFilter(
+                    session,
+                    grantee.checkDelete(targetTable),
+                    GrantConstants.DELETE));
+        }
+    }
+
+    private Expression getFilter(Session session, Right right, int action) {
+
+        Expression filter = right.getFilterExpression(action);
+
+        if (filter == null) {
+            return null;
+        }
+
+        filter = filter.duplicate();
+
+        filter.resolveColumnReferences(
+            session,
+            new RangeGroupSimple(
+                new RangeVariable[]{ targetRangeVariables[1] },
+                false),
+            RangeGroup.emptyArray,
+            null);
+        filter.resolveTypes(session, null);
+        addSubqueries(filter);
+
+        return filter;
     }
 
     Result getResult(Session session) {
@@ -1893,17 +1968,16 @@ public class StatementDML extends StatementDMQL {
             return;
         }
 
-        Expression filter = rangeVariables[0].filterCondition;
-
-        if (filter != null) {
-            RangeIterator it = session.sessionContext.getCheckIterator(
-                rangeVariables[0]);
-
-            it.setCurrent(newData);
-
-            if (!filter.testCondition(session)) {
-                throw Error.error(ErrorCode.X_44000);
-            }
+        // the filter is for the rows of the target, not for those of the
+        // tables that reference it
+        if (table == baseTable) {
+            checkFilter(session, rangeVariables[0].filterCondition, newData);
+            checkFilter(
+                session,
+                oldData == null
+                ? mergeInsertFilter
+                : mergeUpdateFilter,
+                newData);
         }
 
         for (int i = 0, size = table.checkConstraints.length; i < size; i++) {
@@ -1930,6 +2004,25 @@ public class StatementDML extends StatementDMQL {
             if (check) {
                 c.checkInsert(session, table, newData, oldData);
             }
+        }
+    }
+
+    private void checkFilter(
+            Session session,
+            Expression filter,
+            Object[] data) {
+
+        if (filter == null) {
+            return;
+        }
+
+        RangeIterator it = session.sessionContext.getCheckIterator(
+            rangeVariables[0]);
+
+        it.setCurrent(data);
+
+        if (!filter.testCondition(session)) {
+            throw Error.error(ErrorCode.X_44000);
         }
     }
 

@@ -440,21 +440,7 @@ public abstract class StatementDMQL extends Statement {
                 expr = expr.duplicate();
 
                 range.setFilterExpression(session, expr);
-
-                OrderedHashSet<TableDerived> set = expr.collectAllSubqueries(
-                    null);
-
-                if (set != null && set.size() > 0) {
-                    for (int j = 0; j < set.size(); j++) {
-                        TableDerived subquery = set.get(j);
-
-                        subqueries = (TableDerived[]) ArrayUtil.toAdjustedArray(
-                            subqueries,
-                            subquery,
-                            subqueries.length,
-                            1);
-                    }
-                }
+                addSubqueries(expr);
             }
         }
 
@@ -490,35 +476,37 @@ public abstract class StatementDMQL extends Statement {
                 break;
             }
 
-            case StatementTypes.MERGE : {
-                session.getGrantee()
-                       .checkInsert(targetTable, insertCheckColumns);
+            case StatementTypes.MERGE :
 
-                right = session.getGrantee()
-                               .checkUpdate(targetTable, updateCheckColumns);
-                expr = right.getFilterExpression(GrantConstants.UPDATE);
+                // checked for each part of the statement
                 break;
-            }
         }
 
         if (expr != null) {
             expr = expr.duplicate();
 
             targetRangeVariables[0].setFilterExpression(session, expr);
+            addSubqueries(expr);
+        }
+    }
 
-            OrderedHashSet<TableDerived> set = expr.collectAllSubqueries(null);
+    /**
+     * The subqueries of a FILTER are materialised with those of the statement.
+     */
+    void addSubqueries(Expression expr) {
 
-            if (set != null && set.size() > 0) {
-                for (int j = 0; j < set.size(); j++) {
-                    TableDerived subquery = set.get(j);
+        OrderedHashSet<TableDerived> set = expr.collectAllSubqueries(null);
 
-                    subqueries = (TableDerived[]) ArrayUtil.toAdjustedArray(
-                        subqueries,
-                        subquery,
-                        subqueries.length,
-                        1);
-                }
-            }
+        if (set == null) {
+            return;
+        }
+
+        for (int i = 0; i < set.size(); i++) {
+            subqueries = (TableDerived[]) ArrayUtil.toAdjustedArray(
+                subqueries,
+                set.get(i),
+                subqueries.length,
+                1);
         }
     }
 

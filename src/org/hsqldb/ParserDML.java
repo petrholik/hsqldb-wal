@@ -1370,6 +1370,8 @@ public class ParserDML extends ParserDQL {
                 insertColumnMap = table.getColumnIndexes(insertColNames);
                 insertColumnCheckList = table.getColumnCheckList(
                     insertColumnMap);
+            } else {
+                ArrayUtil.fillArray(insertColumnCheckList, true);
             }
 
             insertExpression = insertList.get(0);
