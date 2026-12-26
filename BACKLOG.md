@@ -149,6 +149,11 @@ Candidates to report to HSQLDB, each with its test:
 - `JDBCXAResource.getTransactionTimeout` throws an XAException, although
   `setTransactionTimeout` correctly tells that there is no timeout. It
   returns 0 now (`JDBCXAResourceTest`).
+- `JDBCDataSourceFactory` makes a `JDBCDataSource` of every reference, also
+  of those of `JDBCPool`, `JDBCPooledDataSource` and `JDBCXADataSource`, and
+  ignores the pool size (`JDBCDataSourceFactoryTest`, `JDBCPoolTest`). The 9
+  failing tests of `JDBCPoolTest` were unfinished: they expected empty
+  strings from all getters.
 
 ## Known upstream behaviour
 

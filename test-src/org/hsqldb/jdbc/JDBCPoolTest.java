@@ -158,52 +158,36 @@ public class JDBCPoolTest extends BaseJdbcTestCase {
      * Test of getDataSourceName method, of class JDBCPool.
      */
     public void testGetDataSourceName() {
-        System.out.println("getDataSourceName");
-        JDBCPool instance = new JDBCPool();
-        String expResult = "";
-        String result = instance.getDataSourceName();
-        assertEquals(expResult, result);
-        // TODO review the generated test code and remove the default call to fail.
-        stubTestResult("The test case is a prototype.");
+        assertEquals("org.hsqldb.jdbc.JDBCPool", new JDBCPool().getDataSourceName());
     }
 
     /**
      * Test of getDatabase method, of class JDBCPool.
      */
     public void testGetDatabase() {
-        System.out.println("getDatabase");
         JDBCPool instance = new JDBCPool();
-        String expResult = "";
-        String result = instance.getDatabase();
-        assertEquals(expResult, result);
-        // TODO review the generated test code and remove the default call to fail.
-        stubTestResult("The test case is a prototype.");
+
+        assertNull(instance.getDatabase());
+        instance.setDatabase("jdbc:hsqldb:mem:pooltest");
+        assertEquals("jdbc:hsqldb:mem:pooltest", instance.getDatabase());
     }
 
     /**
      * Test of getDatabaseName method, of class JDBCPool.
      */
     public void testGetDatabaseName() {
-        System.out.println("getDatabaseName");
         JDBCPool instance = new JDBCPool();
-        String expResult = "";
-        String result = instance.getDatabaseName();
-        assertEquals(expResult, result);
-        // TODO review the generated test code and remove the default call to fail.
-        stubTestResult("The test case is a prototype.");
+
+        assertNull(instance.getDatabaseName());
+        instance.setDatabaseName("jdbc:hsqldb:mem:pooltest");
+        assertEquals("jdbc:hsqldb:mem:pooltest", instance.getDatabaseName());
     }
 
     /**
      * Test of getDescription method, of class JDBCPool.
      */
     public void testGetDescription() {
-        System.out.println("getDescription");
-        JDBCPool instance = new JDBCPool();
-        String expResult = "";
-        String result = instance.getDescription();
-        assertEquals(expResult, result);
-        // TODO review the generated test code and remove the default call to fail.
-        stubTestResult("The test case is a prototype.");
+        assertEquals("org.hsqldb.jdbc.JDBCPool max size 7", new JDBCPool(7).getDescription());
     }
 
     /**
@@ -249,52 +233,63 @@ public class JDBCPoolTest extends BaseJdbcTestCase {
      * Test of getReference method, of class JDBCPool.
      */
     public void testGetReference() throws Exception {
-        System.out.println("getReference");
-        JDBCPool instance = new JDBCPool();
-        Reference expResult = null;
-        Reference result = instance.getReference();
-        assertEquals(expResult, result);
-        // TODO review the generated test code and remove the default call to fail.
-        stubTestResult("The test case is a prototype.");
+        JDBCPool instance = new JDBCPool(7);
+
+        instance.setUrl("jdbc:hsqldb:mem:pooltest");
+        instance.setUser("SA");
+        instance.setPassword("secret");
+        instance.setLoginTimeout(5);
+
+        Reference reference = instance.getReference();
+
+        assertEquals("org.hsqldb.jdbc.JDBCPool", reference.getClassName());
+        assertEquals("jdbc:hsqldb:mem:pooltest", reference.get("database").getContent());
+        assertEquals("SA", reference.get("user").getContent());
+        assertEquals("secret", reference.get("password").getContent());
+        assertEquals("5", reference.get("loginTimeout").getContent());
+        assertEquals("7", reference.get("poolSize").getContent());
+
+        // a naming service makes an equal pool of the reference
+        JDBCPool copy = (JDBCPool) new JDBCDataSourceFactory().getObjectInstance(
+                reference, null, null, null);
+
+        assertEquals("jdbc:hsqldb:mem:pooltest", copy.getUrl());
+        assertEquals("SA", copy.getUser());
+        assertEquals(5, copy.getLoginTimeout());
+        assertEquals(instance.getDescription(), copy.getDescription());
     }
 
     /**
      * Test of getURL method, of class JDBCPool.
      */
     public void testGetURL() {
-        System.out.println("getURL");
         JDBCPool instance = new JDBCPool();
-        String expResult = "";
-        String result = instance.getURL();
-        assertEquals(expResult, result);
-        // TODO review the generated test code and remove the default call to fail.
-        stubTestResult("The test case is a prototype.");
+
+        assertNull(instance.getURL());
+        instance.setURL("jdbc:hsqldb:mem:pooltest");
+        assertEquals("jdbc:hsqldb:mem:pooltest", instance.getURL());
     }
 
     /**
      * Test of getUrl method, of class JDBCPool.
      */
     public void testGetUrl() {
-        System.out.println("getUrl");
         JDBCPool instance = new JDBCPool();
-        String expResult = "";
-        String result = instance.getUrl();
-        assertEquals(expResult, result);
-        // TODO review the generated test code and remove the default call to fail.
-        stubTestResult("The test case is a prototype.");
+
+        assertNull(instance.getUrl());
+        instance.setUrl("jdbc:hsqldb:mem:pooltest");
+        assertEquals("jdbc:hsqldb:mem:pooltest", instance.getUrl());
     }
 
     /**
      * Test of getUser method, of class JDBCPool.
      */
     public void testGetUser() {
-        System.out.println("getUser");
         JDBCPool instance = new JDBCPool();
-        String expResult = "";
-        String result = instance.getUser();
-        assertEquals(expResult, result);
-        // TODO review the generated test code and remove the default call to fail.
-        stubTestResult("The test case is a prototype.");
+
+        assertNull(instance.getUser());
+        instance.setUser("SA");
+        assertEquals("SA", instance.getUser());
     }
 
     /**
@@ -498,7 +493,8 @@ public class JDBCPoolTest extends BaseJdbcTestCase {
             
             assertEquals(SqlState.Constant.SqlStateCategory.Exception, sqlstate.Category);
             assertEquals(SqlState.Constant.SqlStateClass.ODBC2.GeneralError, sqlstate.Class);
-            assertTrue(sqlstate.ClassIsStandardDefined);
+            // the standard leaves the classes from I to Z to implementations
+            assertTrue(sqlstate.ClassIsImplemenationDefined);
         }
 
     }

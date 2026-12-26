@@ -117,7 +117,8 @@ public class JDBCDataSourceFactory implements ObjectFactory {
      *
      * The Reference object's class name should be one of the four supported
      * data source class names and it must support the properties, database,
-     * user and password. It may optionally support the loginTimeout property.
+     * user and password. It may optionally support the loginTimeout property,
+     * and poolSize for JDBCPool.
      *
      * HyperSQL's JDBCPooledDataSource and JDBCXADataSource object are intended
      * as factories used by a connection pooling DataSource.<p>
@@ -130,8 +131,8 @@ public class JDBCDataSourceFactory implements ObjectFactory {
      * @param name ignored
      * @param nameCtx ignored
      * @param environment ignored
-     * @return A newly created JDBCDataSource object; null if an object
-     *      cannot be created.
+     * @return A newly created object of the class of the reference; null if an
+     *      object cannot be created.
      * @throws Exception is thrown if database or user is null or invalid
      */
     public Object getObjectInstance(
@@ -152,12 +153,12 @@ public class JDBCDataSourceFactory implements ObjectFactory {
                 || poolClassName.equals(className)
                 || pdsClassName.equals(className)
                 || xdsClassName.equals(className)) {
-            RefAddr  refAddr;
-            Object   value;
-            Class<?> cl = Class.forName(bdsClassName);
-            JDBCCommonDataSource ds =
-                (JDBCDataSource) cl.getDeclaredConstructor()
-                                   .newInstance();
+            RefAddr refAddr;
+            Object  value;
+            String  database;
+            String  user;
+            String  password;
+            int     loginTimeout;
 
             refAddr = ref.get("database");
 
@@ -171,7 +172,7 @@ public class JDBCDataSourceFactory implements ObjectFactory {
                 throw new Exception(className + ": invalid RefAddr: database");
             }
 
-            ds.setDatabase((String) value);
+            database = (String) value;
 
             refAddr = ref.get("user");
 
@@ -185,7 +186,7 @@ public class JDBCDataSourceFactory implements ObjectFactory {
                 throw new Exception(className + ": invalid RefAddr: user");
             }
 
-            ds.setUser((String) value);
+            user = (String) value;
 
             refAddr = ref.get("password");
 
@@ -200,29 +201,53 @@ public class JDBCDataSourceFactory implements ObjectFactory {
                 }
             }
 
-            ds.setPassword((String) value);
+            password     = (String) value;
+            loginTimeout = getInteger(ref, loginTimeoutName, 0);
 
-            refAddr = ref.get("loginTimeout");
+            if (poolClassName.equals(className)) {
+                int      size = getInteger(ref, poolSizeName, 0);
+                JDBCPool pool = size > 0
+                                ? new JDBCPool(size)
+                                : new JDBCPool();
 
-            if (refAddr != null) {
-                value = refAddr.getContent();
+                pool.setDatabase(database);
+                pool.setUser(user);
+                pool.setPassword(password);
+                pool.setLoginTimeout(loginTimeout);
 
-                if (value instanceof String) {
-                    String loginTimeoutContent = ((String) value).trim();
-
-                    if (loginTimeoutContent.length() > 0) {
-                        try {
-                            ds.setLoginTimeout(
-                                Integer.parseInt(loginTimeoutContent));
-                        } catch (NumberFormatException nfe) {}
-                    }
-                }
+                return pool;
             }
+
+            JDBCCommonDataSource ds =
+                (JDBCCommonDataSource) Class.forName(className)
+                                            .getDeclaredConstructor()
+                                            .newInstance();
+
+            ds.setDatabase(database);
+            ds.setUser(user);
+            ds.setPassword(password);
+            ds.setLoginTimeout(loginTimeout);
 
             return ds;
         } else {
             return null;
         }
+    }
+
+    private static int getInteger(
+            Reference ref,
+            String name,
+            int defaultValue) {
+
+        RefAddr refAddr = ref.get(name);
+
+        if (refAddr != null && refAddr.getContent() instanceof String) {
+            try {
+                return Integer.parseInt(((String) refAddr.getContent()).trim());
+            } catch (NumberFormatException nfe) {}
+        }
+
+        return defaultValue;
     }
 
     /**
@@ -234,6 +259,7 @@ public class JDBCDataSourceFactory implements ObjectFactory {
     private static final String userNameName     = "username";
     private static final String passwordName     = "password";
     private static final String loginTimeoutName = "loginTimeout";
+    private static final String poolSizeName     = "poolSize";
 
     /**
      * class names

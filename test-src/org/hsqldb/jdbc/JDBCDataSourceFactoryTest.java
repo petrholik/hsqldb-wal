@@ -104,6 +104,33 @@ public class JDBCDataSourceFactoryTest extends BaseJdbcTestCase {
         }
     }
 
+    /**
+     * The object is of the class that the reference was made of.
+     */
+    public void testClassOfReference() throws Exception {
+        String[] names = {
+            "org.hsqldb.jdbc.JDBCDataSource", "org.hsqldb.jdbc.JDBCPool",
+            "org.hsqldb.jdbc.pool.JDBCPooledDataSource",
+            "org.hsqldb.jdbc.pool.JDBCXADataSource"
+        };
+
+        for (String name : names) {
+            Reference ref = new Reference(name, null, null);
+
+            ref.add(new StringRefAddr("database", getUrl()));
+            ref.add(new StringRefAddr("user", getUser()));
+            ref.add(new StringRefAddr("password", getPassword()));
+            ref.add(new StringRefAddr("loginTimeout", "30"));
+
+            javax.sql.CommonDataSource ds = (javax.sql.CommonDataSource)
+                    new JDBCDataSourceFactory().getObjectInstance(ref, null,
+                            null, null);
+
+            assertEquals(name, ds.getClass().getName());
+            assertEquals(30, ds.getLoginTimeout());
+        }
+    }
+
     public static void main(java.lang.String[] argList) {
 
         junit.textui.TestRunner.run(suite());

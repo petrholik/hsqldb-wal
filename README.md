@@ -195,6 +195,8 @@ with `hsqldb.nio_data_file=false`.
 - A statement with `TYPE_SCROLL_SENSITIVE` got insensitive results without the warning
   that the documentation promises.
 - `XAResource.getTransactionTimeout` threw an exception instead of returning 0.
+- A `JDBCPool` bound to JNDI came back as a `JDBCDataSource` without a pool, and so did
+  the pooled and XA data sources.
 
 ## Changes from the original HSQLDB
 
@@ -210,7 +212,7 @@ file. The price is a warning about `sun.misc.Unsafe` on recent Java versions.
 
 ## How it is tested
 
-I added a lot of tests: 150 JUnit tests of the log, crash recovery, checkpoints,
+I added a lot of tests: 151 JUnit tests of the log, crash recovery, checkpoints,
 defragmentation, backups and `ALTER TABLE`, and a round trip that runs all of
 HSQLDB's own SQL scripts, stops the database without a checkpoint, opens it again
 from the log and compares the content.

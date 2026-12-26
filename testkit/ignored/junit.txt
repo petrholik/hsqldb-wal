@@ -1,12 +1,3 @@
-org.hsqldb.jdbc.JDBCPoolTest#testGetDataSourceName
-org.hsqldb.jdbc.JDBCPoolTest#testGetDatabase
-org.hsqldb.jdbc.JDBCPoolTest#testGetDatabaseName
-org.hsqldb.jdbc.JDBCPoolTest#testGetDescription
-org.hsqldb.jdbc.JDBCPoolTest#testGetReference
-org.hsqldb.jdbc.JDBCPoolTest#testGetURL
-org.hsqldb.jdbc.JDBCPoolTest#testGetUrl
-org.hsqldb.jdbc.JDBCPoolTest#testGetUser
-org.hsqldb.jdbc.JDBCPoolTest#testUnwrap
 org.hsqldb.jdbc.JDBCSQLXMLTest#testGetBinaryStream
 org.hsqldb.jdbc.JDBCSQLXMLTest#testGetCharacterStream
 org.hsqldb.jdbc.JDBCSQLXMLTest#testGetString
