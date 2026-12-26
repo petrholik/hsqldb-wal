@@ -896,15 +896,12 @@ public class StatementDML extends StatementDMQL {
             Row row = it.getCurrentRow();
 
             if (row == null) {
-                Object[] data = getInsertData(
-                    session,
-                    colTypes,
-                    insertExpression.nodes[0].nodes);
-
-                if (data != null) {
-                    if (mergeInsertCondition.testCondition(session)) {
-                        newData.add(data);
-                    }
+                if (mergeInsertCondition.testCondition(session)) {
+                    newData.add(
+                        getInsertData(
+                            session,
+                            colTypes,
+                            insertExpression.nodes[0].nodes));
                 }
 
                 continue;
