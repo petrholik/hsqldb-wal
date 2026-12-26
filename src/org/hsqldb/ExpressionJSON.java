@@ -34,7 +34,6 @@ package org.hsqldb;
 import org.hsqldb.error.Error;
 import org.hsqldb.error.ErrorCode;
 import org.hsqldb.lib.HsqlArrayList;
-import org.hsqldb.lib.OrderedHashMap;
 import org.hsqldb.lib.OrderedHashSet;
 import org.hsqldb.lib.StringConverter;
 import org.hsqldb.types.BlobData;
@@ -402,7 +401,7 @@ public interface ExpressionJSON {
         final boolean[] isJSON;
 
         public ExpressionJSONObject(
-                OrderedHashMap<Expression, Expression> exprMap,
+                HsqlArrayList<Expression> expressionList,
                 boolean nullOnNull,
                 boolean uniqueKeys,
                 Type dataType) {
@@ -410,13 +409,13 @@ public interface ExpressionJSON {
             super(nullOnNull, dataType);
 
             this.uniqueKeys = uniqueKeys;
-            nodes           = new Expression[exprMap.size() * 2];
-            isJSON          = new boolean[exprMap.size()];
+            nodes           = new Expression[expressionList.size()];
+            isJSON          = new boolean[nodes.length / 2];
 
-            for (int i = 0; i < exprMap.size(); i++) {
-                nodes[i * 2]     = exprMap.getKeyAt(i);
-                nodes[i * 2 + 1] = exprMap.get(i);
-                isJSON[i]        = isJSON(nodes[i * 2 + 1]);
+            expressionList.toArray(nodes);
+
+            for (int i = 0; i < isJSON.length; i++) {
+                isJSON[i] = isJSON(nodes[i * 2 + 1]);
             }
         }
 

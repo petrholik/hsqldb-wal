@@ -3576,11 +3576,11 @@ public class ParserDQL extends ParserBase {
 
     Expression readJSONObject() {
 
-        OrderedHashMap<Expression, Expression> map = new OrderedHashMap<>();
-        boolean                                nullOnNull   = true;
-        boolean                                uniqueKeys   = false;
-        Type                                   dataType = Type.SQL_VARCHAR_LONG;
-        boolean                                hasDuplicate = false;
+        // names and values
+        HsqlArrayList<Expression> list       = new HsqlArrayList<>();
+        boolean                   nullOnNull = true;
+        boolean                   uniqueKeys = false;
+        Type                      dataType   = Type.SQL_VARCHAR_LONG;
 
         readThis(Tokens.OPENBRACKET);
         loop:
@@ -3599,7 +3599,7 @@ public class ParserDQL extends ParserBase {
                     break loop;
 
                 case Tokens.COMMA :
-                    if (map.isEmpty()) {
+                    if (list.isEmpty()) {
                         throw unexpectedToken();
                     }
 
@@ -3612,7 +3612,7 @@ public class ParserDQL extends ParserBase {
 
             int position = getPosition();
 
-            nameExpr = XreadCharacterValueExpression();
+            nameExpr = XreadValueExpression();
 
             if (nameExpr.opType == OpTypes.JSON_FUNCTION) {
                 rewind(position);
@@ -3636,19 +3636,12 @@ public class ParserDQL extends ParserBase {
                 valueExpr = new ExpressionJSON.ExpressionJSONWrapper(valueExpr);
             }
 
-            Object e = map.put(nameExpr, valueExpr);
-
-            if (e != null) {
-                hasDuplicate = true;
-            }
+            list.add(nameExpr);
+            list.add(valueExpr);
         }
 
         nullOnNull = readJSONNullClause(nullOnNull);
         uniqueKeys = readJSONUniqueClause(uniqueKeys);
-
-        if (uniqueKeys && hasDuplicate) {
-            throw Error.error(ErrorCode.X_23505);
-        }
 
         if (readIfThis(Tokens.RETURNING)) {
             dataType = readJSONReturningClause();
@@ -3657,7 +3650,7 @@ public class ParserDQL extends ParserBase {
         readThis(Tokens.CLOSEBRACKET);
 
         return new ExpressionJSON.ExpressionJSONObject(
-            map,
+            list,
             nullOnNull,
             uniqueKeys,
             dataType);
@@ -3682,7 +3675,7 @@ public class ParserDQL extends ParserBase {
             isKey = true;
         }
 
-        nameExpr = XreadCharacterValueExpression();
+        nameExpr = XreadValueExpression();
 
         if (nameExpr.opType == OpTypes.JSON_FUNCTION) {
             rewind(position);
