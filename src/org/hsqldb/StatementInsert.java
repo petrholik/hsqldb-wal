@@ -157,6 +157,7 @@ public class StatementInsert extends StatementDML {
         PersistentStore store     = baseTable.getRowStore(session);
         int             count     = 0;
 
+        checkTableReadOnly();
         session.getTransactionUTC();
 
         if (isSimpleInsert) {

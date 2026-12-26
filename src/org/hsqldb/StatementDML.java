@@ -363,6 +363,7 @@ public class StatementDML extends StatementDMQL {
         Result result = null;
         int    limit  = Integer.MAX_VALUE;
 
+        checkTableReadOnly();
         session.getTransactionUTC();
 
         if (sortAndSlice != null) {
@@ -411,6 +412,16 @@ public class StatementDML extends StatementDMQL {
      */
     int getChangeType() {
         return type;
+    }
+
+    /**
+     * The table may have been set read only after the statement of a trigger
+     * was compiled.
+     */
+    void checkTableReadOnly() {
+        if (!baseTable.isTemp()) {
+            baseTable.checkDataReadOnly();
+        }
     }
 
     void collectTableNamesForRead(OrderedHashSet<HsqlName> set) {
@@ -2332,6 +2343,8 @@ public class StatementDML extends StatementDMQL {
                 if (!refRow.isCurrentSystemVersion()) {
                     continue;
                 }
+
+                c.core.refTable.checkDataReadOnly();
 
                 switch (action) {
 

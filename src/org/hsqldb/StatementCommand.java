@@ -1797,6 +1797,14 @@ public class StatementCommand extends Statement {
         }
     }
 
+    private static void checkDataReadOnly(Session session, Table table) {
+
+        // the log may have the statement from a version without this check
+        if (!session.isProcessingLog()) {
+            table.checkDataReadOnly();
+        }
+    }
+
     Result getTruncateResult(Session session) {
 
         try {
@@ -1812,6 +1820,7 @@ public class StatementCommand extends Statement {
                 tables = new Table[]{ table };
 
                 session.getGrantee().checkDeleteAll(table);
+                checkDataReadOnly(session, table);
 
                 if (timestamp != null) {
                     TablePeriodWorks works = new TablePeriodWorks(
@@ -1853,6 +1862,12 @@ public class StatementCommand extends Statement {
 
                 list.valuesToArray(tables);
                 StatementSchema.checkSchemaUpdateAuthorisation(session, name);
+
+                for (Table table : tables) {
+                    if (!table.isView()) {
+                        checkDataReadOnly(session, table);
+                    }
+                }
 
                 if (!noCheck) {
                     OrderedHashSet<HsqlName> set = new OrderedHashSet<>();

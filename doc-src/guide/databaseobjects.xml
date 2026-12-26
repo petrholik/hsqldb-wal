@@ -1829,7 +1829,9 @@
       <simpara>Set the writability property of a table. Tables are writable by
       default. This statement can be used to change the property between
       <literal>READ ONLY</literal> and <literal>READ WRITE</literal>. This is
-      a feature of HyperSQL.</simpara>
+      a feature of HyperSQL. The rows of a read only table cannot be changed by
+      any statement, trigger or referential action, but the table can be
+      dropped.</simpara>
 
       <indexterm significance="preferred" type="sql">
         <primary>SET TABLE SOURCE</primary>
