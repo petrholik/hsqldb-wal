@@ -872,9 +872,7 @@ public class FunctionCustom extends FunctionSQL {
                 newNodes[0] = new ExpressionValue(
                     ValuePool.getInt(extractSpec),
                     Type.SQL_INTEGER);
-                newNodes[1] = nodes[1] == null
-                              ? new ExpressionValue(" ", Type.SQL_CHAR)
-                              : nodes[1];
+                newNodes[1] = nodes[1];
                 newNodes[2] = nodes[0];
                 nodes       = newNodes;
             }
@@ -908,9 +906,12 @@ public class FunctionCustom extends FunctionSQL {
                 return "Error";
 
             case FUNC_POSITION_CHAR :
+            case FUNC_POSITION_BINARY :
             case FUNC_EXTRACT :
             case FUNC_TRIM_CHAR :
+            case FUNC_TRIM_BINARY :
             case FUNC_OVERLAY_CHAR :
+            case FUNC_OVERLAY_BINARY :
                 return super.getValue(session, data);
 
             case FUNC_DATABASE :
@@ -2868,9 +2869,12 @@ public class FunctionCustom extends FunctionSQL {
                 return;
 
             case FUNC_POSITION_CHAR :
+            case FUNC_POSITION_BINARY :
             case FUNC_EXTRACT :
             case FUNC_TRIM_CHAR :
+            case FUNC_TRIM_BINARY :
             case FUNC_OVERLAY_CHAR :
+            case FUNC_OVERLAY_BINARY :
                 super.resolveTypes(session, parent);
 
                 return;
@@ -4440,7 +4444,8 @@ public class FunctionCustom extends FunctionSQL {
 
         switch (funcType) {
 
-            case FUNC_POSITION_CHAR : {
+            case FUNC_POSITION_CHAR :
+            case FUNC_POSITION_BINARY : {
 
                 // LOCATE
                 StringBuilder sb = new StringBuilder(64);
@@ -4481,7 +4486,9 @@ public class FunctionCustom extends FunctionSQL {
 
             case FUNC_EXTRACT :
             case FUNC_TRIM_CHAR :
+            case FUNC_TRIM_BINARY :
             case FUNC_OVERLAY_CHAR :
+            case FUNC_OVERLAY_BINARY :
                 return super.getSQL();
 
             case FUNC_POSITION_ARRAY : {

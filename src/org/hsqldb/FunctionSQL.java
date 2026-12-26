@@ -59,7 +59,7 @@ import org.hsqldb.types.Types;
 public class FunctionSQL extends Expression {
 
     protected static final int FUNC_POSITION_CHAR                    = 1;
-    private static final int   FUNC_POSITION_BINARY                  = 2;
+    protected static final int FUNC_POSITION_BINARY                  = 2;
     private static final int   FUNC_OCCURENCES_REGEX                 = 3;
     private static final int   FUNC_POSITION_REGEX                   = 4;
     protected static final int FUNC_EXTRACT                          = 5;
@@ -90,8 +90,8 @@ public class FunctionSQL extends Expression {
     static final int           FUNC_OVERLAY_CHAR                     = 32;
     private static final int   FUNC_CHAR_NORMALIZE                   = 33;
     private static final int   FUNC_SUBSTRING_BINARY                 = 40;
-    private static final int   FUNC_TRIM_BINARY                      = 41;
-    private static final int   FUNC_OVERLAY_BINARY                   = 42;
+    protected static final int FUNC_TRIM_BINARY                      = 41;
+    protected static final int FUNC_OVERLAY_BINARY                   = 42;
     protected static final int FUNC_CURRENT_DATE                     = 43;
     protected static final int FUNC_CURRENT_TIME                     = 44;
     protected static final int FUNC_CURRENT_TIMESTAMP                = 50;
@@ -653,13 +653,23 @@ public class FunctionSQL extends Expression {
                     return null;
                 }
 
+                long offset = 0;
+
+                if (nodes.length > 3 && nodes[3] != null) {
+                    if (data[3] == null) {
+                        return null;
+                    }
+
+                    offset = Math.max(getOffset(session, data, 3), 0);
+                }
+
                 BinaryType type = (BinaryType) nodes[1].dataType;
                 long result = type.position(
                     session,
                     (BlobData) data[1],
                     (BlobData) data[0],
                     nodes[0].dataType,
-                    0) + 1;
+                    offset) + 1;
 
                 return ValuePool.getLong(result);
             }
@@ -1121,7 +1131,10 @@ public class FunctionSQL extends Expression {
                             "FunctionSQL");
                 }
 
-                String string = (String) data[1];
+                String string = (String) Type.SQL_VARCHAR.convertToType(
+                    session,
+                    data[1],
+                    nodes[1].dataType);
 
                 if (string.length() != 1) {
                     throw Error.error(ErrorCode.X_22027);
@@ -1228,7 +1241,7 @@ public class FunctionSQL extends Expression {
                     throw Error.error(ErrorCode.X_22027);
                 }
 
-                byte[] bytes = string.getBytes();
+                byte[] bytes = string.getBytes(session, 0, 1);
 
                 return ((BinaryType) dataType).trim(
                     session,
@@ -1750,6 +1763,10 @@ public class FunctionSQL extends Expression {
 
                     if (nodes[1] == null) {
                         nodes[1] = new ExpressionValue(" ", Type.SQL_CHAR);
+                    } else if (nodes[1].dataType == null) {
+                        nodes[1].dataType = Type.SQL_VARCHAR_DEFAULT;
+                    } else if (!nodes[1].dataType.isCharacterType()) {
+                        throw Error.error(ErrorCode.X_42563);
                     }
                 } else if (dataType.isBinaryType()) {
                     boolean isBit = dataType.isBitType();
@@ -1765,8 +1782,12 @@ public class FunctionSQL extends Expression {
                                    : new ExpressionValue(
                                        new BinaryData(new byte[]{ 0 }, false),
                                        Type.SQL_BINARY);
-                    } else if (nodes[1].dataType != null
-                               && nodes[1].dataType.isBitType() != isBit) {
+                    } else if (nodes[1].dataType == null) {
+                        nodes[1].dataType = isBit
+                                            ? Type.SQL_BIT_VARYING_MAX_LENGTH
+                                            : Type.SQL_VARBINARY_DEFAULT;
+                    } else if (!nodes[1].dataType.isBinaryType()
+                               || nodes[1].dataType.isBitType() != isBit) {
                         throw Error.error(ErrorCode.X_42563);
                     }
                 } else {

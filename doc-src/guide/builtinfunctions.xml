@@ -303,13 +303,17 @@
     <para><literal>INSERT ( &lt;char value expr 1&gt;, &lt;offset&gt;,
     &lt;length&gt;, &lt;char value expr 2&gt; )</literal></para>
 
+    <para><literal>INSERT ( &lt;binary value expr 1&gt;, &lt;offset&gt;,
+    &lt;length&gt;, &lt;binary value expr 2&gt; )</literal></para>
+
     <para>Returns a character string based on <literal>&lt;char value expr
     1&gt;</literal> in which <literal>&lt;length&gt;</literal> characters have
     been removed from the <literal>&lt;offset&gt;</literal> position and in
     their place, the whole <literal>&lt;char value expr 2&gt;</literal> is
     copied. Equivalent to SQL/Foundation <literal>OVERLAY( &lt;char value
     expr1&gt; PLACING &lt; char value expr2&gt; FROM &lt;offset&gt; FOR
-    &lt;length&gt; )</literal> . (JDBC)</para>
+    &lt;length&gt; )</literal> . The binary version returns a binary string in
+    the same manner. (JDBC)</para>
 
     <indexterm significance="preferred" type="sql">
       <primary>INSTR function</primary>
@@ -318,6 +322,9 @@
     <simpara><emphasis role="bold">INSTR</emphasis></simpara>
 
     <para><literal>INSTR ( &lt;char value expr 1&gt;, &lt;char value expr
+    2&gt; [ , &lt;offset&gt; ] ) </literal></para>
+
+    <para><literal>INSTR ( &lt;binary value expr 1&gt;, &lt;binary value expr
     2&gt; [ , &lt;offset&gt; ] ) </literal></para>
 
     <para>Returns as a BIGINT value the starting position of the first
@@ -407,6 +414,9 @@
     <para><literal>LOCATE ( &lt;char value expr 1&gt;, &lt;char value expr
     2&gt; [ , &lt;offset&gt; ] ) </literal></para>
 
+    <para><literal>LOCATE ( &lt;binary value expr 1&gt;, &lt;binary value expr
+    2&gt; [ , &lt;offset&gt; ] ) </literal></para>
+
     <para>Returns as a BIGINT value the starting position of the first
     occurrence of <literal>&lt;char value expr 1&gt;</literal> within
     <literal>&lt;char value expr 2&gt;</literal>. If
@@ -455,12 +465,16 @@
     <para><literal>LTRIM ( &lt;char value expr 1&gt; [, &lt;char value expr
     2&gt; ] ) </literal></para>
 
+    <para><literal>LTRIM ( &lt;binary value expr 1&gt; [, &lt;binary value expr
+    2&gt; ] ) </literal></para>
+
     <para>When called with a single argument, returns a character string based
     on <literal>&lt;char value expr 1&gt;</literal> with the leading space
     characters removed. Equivalent to SQL/Foundation <literal>TRIM( LEADING '
     ' FROM &lt;char value expr1&gt; )</literal>. When called with two
     arguments, <literal>&lt;char value expr 2&gt;</literal> represents the
-    leading character to be removed. (SQL:2023)</para>
+    leading character to be removed. The binary version removes the leading
+    zero octets, or the octet in the second argument. (SQL:2023)</para>
 
     <indexterm significance="preferred" type="sql">
       <primary>OCTET_LENGTH function</primary>
@@ -741,12 +755,16 @@
     <para><literal>RTRIM ( &lt;char value expr 1&gt; [, &lt;char value expr
     2&gt; ] ) </literal></para>
 
+    <para><literal>RTRIM ( &lt;binary value expr 1&gt; [, &lt;binary value expr
+    2&gt; ] ) </literal></para>
+
     <para>When called with a single argument, returns a character string based
     on <literal>&lt;char value expr 1&gt;</literal> with the trailing space
     characters removed. Equivalent to SQL/Foundation <literal>TRIM(TRAILING '
     ' FROM &lt;character string&gt;)</literal>. When called with two
     arguments, <literal>&lt;char value expr 2&gt;</literal> represents the
-    trailing character to be removed. (SQL:2023)</para>
+    trailing character to be removed. The binary version removes the trailing
+    zero octets, or the octet in the second argument. (SQL:2023)</para>
 
     <indexterm significance="preferred" type="sql">
       <primary>SOUNDEX function</primary>
