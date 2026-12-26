@@ -146,6 +146,9 @@ Candidates to report to HSQLDB, each with its test:
   own tests failed for this. 12 more failed because they looked for a wrong
   code of the warning about `CONCUR_UPDATABLE`, which is issued
   (`ResultSetTypeWarningTest`).
+- `JDBCXAResource.getTransactionTimeout` throws an XAException, although
+  `setTransactionTimeout` correctly tells that there is no timeout. It
+  returns 0 now (`JDBCXAResourceTest`).
 
 ## Known upstream behaviour
 

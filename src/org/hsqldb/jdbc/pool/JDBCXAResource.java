@@ -275,12 +275,13 @@ public class JDBCXAResource implements XAResource {
     }
 
     /**
+     * Transactions have no time limit, setTransactionTimeout returns false.
      *
      * @throws XAException on error
-     * @return int
+     * @return 0, no limit
      */
     public int getTransactionTimeout() throws XAException {
-        throw new XAException("Transaction timeouts not implemented yet");
+        return 0;
     }
 
     /**

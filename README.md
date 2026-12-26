@@ -194,6 +194,7 @@ with `hsqldb.nio_data_file=false`.
   was wrong after `truncate`.
 - A statement with `TYPE_SCROLL_SENSITIVE` got insensitive results without the warning
   that the documentation promises.
+- `XAResource.getTransactionTimeout` threw an exception instead of returning 0.
 
 ## Changes from the original HSQLDB
 
