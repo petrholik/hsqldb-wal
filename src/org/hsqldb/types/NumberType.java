@@ -587,6 +587,7 @@ public final class NumberType extends Type {
      *  For ADD/SUBTRACT/DIVIDE, the scale is the larger of the two<br>
      *  TINYINT/SMALLINT/INTEGER divided by an integral type return INTEGER,
      *  BIGINT divided by an integral type returns BIGINT<br>
+     *  SUBTRACT with two integral types returns the wider one, or INTEGER<br>
      *  For MULTIPLY, the scale is the sum of the two scales<br>
      */
     public Type getCombinedType(Session session, Type other, int operation) {
@@ -611,7 +612,20 @@ public final class NumberType extends Type {
 
                 break;
 
-            case OpTypes.SUBTRACT :
+            case OpTypes.SUBTRACT : {
+                Type type = getAggregateType(other);
+
+                if (type.isDecimalType()) {
+                    break;
+                }
+
+                // the difference of integers is checked when it is computed
+                return type.isNumberType()
+                       && ((NumberType) type).typeWidth < INTEGER_WIDTH
+                       ? Type.SQL_INTEGER
+                       : type;
+            }
+
             default :
 
                 // all derivatives of equality ops or comparison ops
@@ -654,6 +668,7 @@ public final class NumberType extends Type {
         switch (operation) {
 
             case OpTypes.ADD :
+            case OpTypes.SUBTRACT :
                 newScale = Math.max(scale, other.scale);
                 newDigits = Math.max(
                     getDecimalPrecision() - scale,
@@ -1586,17 +1601,27 @@ public final class NumberType extends Type {
             case Types.TINYINT :
             case Types.SQL_SMALLINT :
             case Types.SQL_INTEGER : {
-                int ai = ((Number) a).intValue();
-                int bi = ((Number) b).intValue();
+                long value = ((Number) a).longValue()
+                             - ((Number) b).longValue();
 
-                return ValuePool.getInt(ai - bi);
+                if (value != (int) value) {
+                    throw Error.error(ErrorCode.X_22003);
+                }
+
+                return ValuePool.getInt((int) value);
             }
 
             case Types.SQL_BIGINT : {
                 long longa = ((Number) a).longValue();
                 long longb = ((Number) b).longValue();
+                long value = longa - longb;
 
-                return ValuePool.getLong(longa - longb);
+                // the sign of the result is not that of the first number
+                if (((longa ^ longb) & (longa ^ value)) < 0) {
+                    throw Error.error(ErrorCode.X_22003);
+                }
+
+                return ValuePool.getLong(value);
             }
 
             default :

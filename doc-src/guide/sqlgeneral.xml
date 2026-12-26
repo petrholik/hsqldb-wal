@@ -857,7 +857,10 @@
       <para>In expressions, values of TINYINT, SMALLINT, INTEGER, BIGINT,
       NUMERIC and DECIMAL (without a decimal point) types can be freely
       combined and no data narrowing takes place. The resulting value is of a
-      type that can support all possible values.</para>
+      type that can support all possible values. The only exception is the
+      difference of two TINYINT, SMALLINT, INTEGER or BIGINT values, which is
+      BIGINT if one of them is a BIGINT, otherwise INTEGER. An error is
+      returned when it does not fit in this type.</para>
 
       <para>If the SELECT statement refers to a simple column or function,
       then the return type is the type corresponding to the column or the
