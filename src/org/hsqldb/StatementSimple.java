@@ -57,24 +57,6 @@ public class StatementSimple extends Statement {
         this.label             = label;
     }
 
-    public String getSQL() {
-
-        StringBuilder sb = new StringBuilder();
-
-        switch (type) {
-
-            case StatementTypes.ITERATE :
-                sb.append(Tokens.T_ITERATE).append(' ').append(label);
-                break;
-
-            case StatementTypes.LEAVE :
-                sb.append(Tokens.T_LEAVE).append(' ').append(label);
-                break;
-        }
-
-        return sb.toString();
-    }
-
     protected String describe(Session session, int blanks) {
 
         StringBuilder sb = new StringBuilder();

@@ -59,36 +59,6 @@ public class StatementSignal extends Statement {
         this.messageExpression = message;
     }
 
-    public String getSQL() {
-
-        StringBuilder sb = new StringBuilder();
-
-        switch (type) {
-
-            case StatementTypes.SIGNAL :
-                sb.append(Tokens.T_SIGNAL)
-                  .append(' ')
-                  .append(Tokens.T_SQLSTATE)
-                  .append(' ')
-                  .append('\'')
-                  .append(sqlState)
-                  .append('\'');
-                break;
-
-            case StatementTypes.RESIGNAL :
-                sb.append(Tokens.T_RESIGNAL)
-                  .append(' ')
-                  .append(Tokens.T_SQLSTATE)
-                  .append(' ')
-                  .append('\'')
-                  .append(sqlState)
-                  .append('\'');
-                break;
-        }
-
-        return sb.toString();
-    }
-
     protected String describe(Session session, int blanks) {
 
         StringBuilder sb = new StringBuilder();

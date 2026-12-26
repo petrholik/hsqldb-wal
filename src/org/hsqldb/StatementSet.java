@@ -249,32 +249,6 @@ public class StatementSet extends StatementDMQL {
         }
     }
 
-    public String getSQL() {
-
-        StringBuilder sb = new StringBuilder();
-
-        switch (operationType) {
-
-            case StatementSet.TRIGGER_SET :
-                return sql;
-
-            case StatementSet.VARIABLE_SET : {
-
-                /* @todo - cover row assignment */
-                sb.append(Tokens.T_SET)
-                  .append(' ')
-                  .append(targets[0].getColumn().getName().statementName)
-                  .append(' ')
-                  .append('=')
-                  .append(' ')
-                  .append(expression.getSQL());
-                break;
-            }
-        }
-
-        return sb.toString();
-    }
-
     protected String describe(Session session, int blanks) {
 
         StringBuilder sb = new StringBuilder();
