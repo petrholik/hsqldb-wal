@@ -569,6 +569,13 @@ public class ExpressionArithmetic extends Expression {
                 nodes[RIGHT].dataType,
                 opType);
 
+            // strings, arrays and other types only have a common type
+            if (!dataType.isNumberType()
+                    && !dataType.isIntervalType()
+                    && !dataType.isDateTimeType()) {
+                throw Error.error(ErrorCode.X_42562);
+            }
+
             if (dataType.isDateTimeType()) {
                 if (nodes[LEFT].dataType.isIntervalType()) {
                     if (opType != OpTypes.ADD) {
@@ -684,6 +691,13 @@ public class ExpressionArithmetic extends Expression {
             session,
             nodes[RIGHT].dataType,
             OpTypes.CONCAT);
+
+        if (!dataType.isCharacterType()
+                && !dataType.isBinaryType()
+                && !dataType.isBitType()
+                && !dataType.isArrayType()) {
+            throw Error.error(ErrorCode.X_42562);
+        }
 
         if (nodes[LEFT].opType == OpTypes.VALUE
                 && nodes[RIGHT].opType == OpTypes.VALUE) {
