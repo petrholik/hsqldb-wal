@@ -2727,7 +2727,6 @@ public class ParserDDL extends ParserRoutine {
 
                     default :
                         rewind(position);
-                        read();
                         break;
                 }
 
