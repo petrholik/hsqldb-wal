@@ -56,6 +56,9 @@ public class ExpressionPeriodOp extends ExpressionLogical {
     // for SYSTEM_TIME
     final boolean isSystemVersionCondition;
 
+    // true for FROM TO and BETWEEN, several versions of a row can be returned
+    private boolean isSystemPeriodRange;
+
     //
     boolean transformed;
 
@@ -120,6 +123,11 @@ public class ExpressionPeriodOp extends ExpressionLogical {
 
         nodes                         = new Expression[]{ left, right };
         this.isSystemVersionCondition = true;
+        this.isSystemPeriodRange      = true;
+    }
+
+    boolean isSystemPeriodRange() {
+        return isSystemPeriodRange;
     }
 
     boolean isSystemVersionCondition() {

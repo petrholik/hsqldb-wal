@@ -3439,7 +3439,11 @@ SELECT firstname, lastname, a.c FROM customer, LATERAL(SELECT SUM(total) FROM in
       list&gt;</literal>, together with any <literal>&lt;aggregate
       function&gt;</literal> on other columns. In other words, the column
       names or expressions listed in the GROUP BY clause dictate what can be
-      used in the <literal>&lt;select list&gt;</literal>. After the rows of
+      used in the <literal>&lt;select list&gt;</literal>. When the columns of
+      the primary key of a table are listed (or the columns of a UNIQUE
+      constraint that are all NOT NULL), the other columns of the table can
+      also be used, as they have a single value in each group. This does not
+      apply to ROLLUP, CUBE and GROUPING SETS. After the rows of
       the table formed by the <literal>&lt;from clause&gt;</literal> and the
       <literal>&lt;where clause&gt;</literal> are finalised, the grouping
       operation groups together the rows that have the same values in the

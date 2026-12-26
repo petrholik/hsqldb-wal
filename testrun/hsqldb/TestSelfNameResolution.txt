@@ -62,7 +62,7 @@ create table test1 (idtest int,test varchar(100),primary key(idtest));
 create table test2 (idtest2 int,idtest int,test varchar(100),primary key(idtest2),foreign key (idtest) REFERENCES test1(idtest));
 INSERT INTO test1 (idtest, test) VALUES (1,'hello');
 INSERT INTO test2 (idtest2,idtest, test) VALUES(2,1,'world');
-/*e*/select idtest, idtest2 from test2 group by idtest, idtest2 order by test
+/*r1,2*/select idtest, idtest2 from test2 group by idtest, idtest2 order by test
 /*e*/select distinct idtest, idtest2 from test2 order by test
 /*e*/select distinct idtest from test2 group by idtest2, idtest order by idtest2
 /*r

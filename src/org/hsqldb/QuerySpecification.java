@@ -91,6 +91,7 @@ public class QuerySpecification extends QueryExpression {
     HsqlArrayList<Expression>            exprColumnList;
     GroupSet                             groupSet;
     private int                          groupByColumnCount;    // (0 or more)
+    private int                          keyedColumnCount;    // at the end of the group columns
     private int                          havingColumnCount;     // (0 or 1)
     public int                           indexLimitVisible;
     private int                          indexLimitRowId;
@@ -429,6 +430,7 @@ public class QuerySpecification extends QueryExpression {
         resolveColumnReferencesInGroupingSets(session, rangeGroups);
         setColumnIndexes();
         resolveColumnReferences(session, rangeGroups);
+        addKeyedColumns();
         finaliseColumns();
         setReferenceableColumns();
 
@@ -1225,7 +1227,7 @@ public class QuerySpecification extends QueryExpression {
             return;
         }
 
-        if (isAggregated || isGroupingSets) {
+        if (isAggregated || isGroupingSets || keyedColumnCount > 0) {
             return;
         }
 
@@ -1733,27 +1735,132 @@ public class QuerySpecification extends QueryExpression {
         }
     }
 
-    boolean resolveForGroupBy(List<Expression> unresolvedSet) {
+    /**
+     * With GROUP BY the key of a table, the other columns of the table can be
+     * used without an aggregate. These are added after the columns of GROUP
+     * BY and their values are available for each group, also in HAVING, ORDER
+     * BY, subqueries and expressions with aggregates.
+     */
+    private void addKeyedColumns() {
 
-        for (int i = indexLimitVisible;
-                i < indexLimitVisible + groupByColumnCount; i++) {
-            Expression e = exprColumns[i];
+        if (!isGrouped || isGroupingSets) {
+            return;
+        }
+
+        boolean hasKey = false;
+
+        for (int i = indexLimitVisible; i < indexStartHaving; i++) {
+            Expression e = exprColumnList.get(i);
 
             if (e.getType() == OpTypes.COLUMN) {
-                RangeVariable range    = e.getRangeVariable();
-                int           colIndex = e.getColumnIndex();
-
-                range.columnsInGroupBy[colIndex] = true;
+                e.getRangeVariable().columnsInGroupBy[e.getColumnIndex()] =
+                    true;
             }
         }
 
         for (int i = 0; i < rangeVariables.length; i++) {
             RangeVariable range = rangeVariables[i];
 
+            // several versions of a row have the same key
+            if (range.periodCondition != null
+                    && range.periodCondition.isSystemPeriodRange()) {
+                continue;
+            }
+
             range.hasKeyedColumnInGroupBy =
                 range.rangeTable.getUniqueNotNullColumnGroup(
                     range.columnsInGroupBy) != null;
+            hasKey |= range.hasKeyedColumnInGroupBy;
         }
+
+        if (!hasKey) {
+            return;
+        }
+
+        OrderedHashSet<Expression> set = new OrderedHashSet<>();
+
+        for (int i = 0; i < indexStartOrderBy; i++) {
+            if (i < indexLimitVisible || i >= indexStartHaving) {
+                collectKeyedColumns(exprColumnList.get(i), set);
+            }
+        }
+
+        for (int i = 0; i < sortAndSlice.getOrderLength(); i++) {
+            collectKeyedColumns(sortAndSlice.exprList.get(i), set);
+        }
+
+        for (int i = indexLimitVisible; i < indexStartHaving; i++) {
+            set.remove(exprColumnList.get(i));
+        }
+
+        if (set.isEmpty()) {
+            return;
+        }
+
+        for (int i = 0; i < set.size(); i++) {
+            Expression e = set.get(i);
+            Expression column = new ExpressionColumn(
+                e.getRangeVariable(),
+                e.getColumnIndex());
+
+            column.resultTableColumnIndex = indexStartHaving + i;
+
+            exprColumnList.add(column.resultTableColumnIndex, column);
+        }
+
+        keyedColumnCount   = set.size();
+        groupByColumnCount += keyedColumnCount;
+
+        setColumnIndexes();
+        sortAndSlice.prepare(indexStartOrderBy);
+    }
+
+    /**
+     * Collects the columns of the tables with the key in GROUP BY, except those
+     * in the aggregates of this query.
+     */
+    private void collectKeyedColumns(
+            Expression e,
+            OrderedHashSet<Expression> set) {
+
+        if (e == null || aggregateList != null && aggregateList.contains(e)) {
+            return;
+        }
+
+        addKeyedColumn(e, set);
+
+        for (int i = 0; i < e.nodes.length; i++) {
+            collectKeyedColumns(e.nodes[i], set);
+        }
+
+        if (e.table != null && e.table.queryExpression != null) {
+            List<Expression> list =
+                e.table.queryExpression.collectAllExpressions(
+                    new OrderedHashSet<Expression>(),
+                    OpTypes.columnExpressionSet,
+                    OpTypes.emptyExpressionSet);
+
+            for (int i = 0; i < list.size(); i++) {
+                addKeyedColumn(list.get(i), set);
+            }
+        }
+    }
+
+    private void addKeyedColumn(Expression e, OrderedHashSet<Expression> set) {
+
+        if (e.getType() != OpTypes.COLUMN) {
+            return;
+        }
+
+        for (int i = 0; i < rangeVariables.length; i++) {
+            if (rangeVariables[i] == e.getRangeVariable()
+                    && rangeVariables[i].hasKeyedColumnInGroupBy) {
+                set.add(e);
+            }
+        }
+    }
+
+    boolean resolveForGroupBy(List<Expression> unresolvedSet) {
 
         OrderedHashSet<Expression> set = null;
 
@@ -2368,9 +2475,9 @@ public class QuerySpecification extends QueryExpression {
         }
 
         if (isGrouped) {
-            int[] groupCols = new int[groupByColumnCount];
+            int[] groupCols = new int[groupByColumnCount - keyedColumnCount];
 
-            for (int i = 0; i < groupByColumnCount; i++) {
+            for (int i = 0; i < groupCols.length; i++) {
                 groupCols[i] = indexLimitRowId + i;
             }
 
