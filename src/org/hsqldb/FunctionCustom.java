@@ -3838,7 +3838,7 @@ public class FunctionCustom extends FunctionSQL {
                     throw Error.error(ErrorCode.X_42561);
                 }
 
-                dataType = nodes[0].dataType;
+                dataType = getVaryingType(nodes[0].dataType);
                 break;
             }
 
@@ -3976,8 +3976,7 @@ public class FunctionCustom extends FunctionSQL {
 
                 dataType = nodes[0].dataType.precision == 0
                            ? Type.SQL_VARCHAR_DEFAULT
-                           : ((CharacterType) nodes[0].dataType).getCharacterType(
-                               nodes[0].dataType.precision);
+                           : getVaryingType(nodes[0].dataType);
                 break;
             }
 
@@ -4401,7 +4400,7 @@ public class FunctionCustom extends FunctionSQL {
                         (String) nodes[2].valueData);
                 }
 
-                dataType = nodes[0].dataType;
+                dataType = getVaryingType(nodes[0].dataType);
                 break;
 
             default :
@@ -5021,6 +5020,19 @@ public class FunctionCustom extends FunctionSQL {
     /**
      * Returns a character argument as a string, also when it is a CLOB.
      */
+    /**
+     * The result of a function that can return less characters than its
+     * argument is not filled up to the length of CHAR(n).
+     */
+    private static Type getVaryingType(Type type) {
+        return type.typeCode == Types.SQL_CHAR
+               ? CharacterType.getCharacterType(
+                   Types.SQL_VARCHAR,
+                   type.precision,
+                   type.getCollation())
+               : type;
+    }
+
     private static String getStringArgument(
             Session session,
             Object[] data,
