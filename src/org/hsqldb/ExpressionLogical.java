@@ -42,6 +42,7 @@ import org.hsqldb.persist.PersistentStore;
 import org.hsqldb.types.ArrayType;
 import org.hsqldb.types.DTIType;
 import org.hsqldb.types.DateTimeType;
+import org.hsqldb.types.NumberType;
 import org.hsqldb.types.Type;
 import org.hsqldb.types.Types;
 
@@ -1669,20 +1670,38 @@ public class ExpressionLogical extends Expression {
         Type right = nodes[RIGHT].nodeDataTypes[index];
 
         return !isPaddedComparison(left, right)
-               && !isPaddedComparison(right, left);
+               && !hasEqualValues(right, left);
     }
 
     /**
-     * Returns true if two values that are equal to a third one are also equal
-     * to each other.
+     * Returns true if two values a and b that are equal to a value of the given
+     * type are also equal to each other.
      */
-    static boolean isTransitive(Type a, Type b, Type c) {
-        return !isPaddedComparison(a, b)
-               && !isPaddedComparison(b, a)
-               && !isPaddedComparison(b, c)
-               && !isPaddedComparison(c, b)
-               && !isPaddedComparison(a, c)
-               && !isPaddedComparison(c, a);
+    static boolean isTransitive(Type type, Type a, Type b) {
+
+        if (a == null || b == null) {
+            return true;
+        }
+
+        return a.typeCode == type.typeCode
+               || b.typeCode == type.typeCode
+               || !hasEqualValues(a, type) && !hasEqualValues(b, type);
+    }
+
+    /**
+     * Returns true if different values of the first type can be equal to the
+     * same value of the other type.
+     */
+    private static boolean hasEqualValues(Type type, Type other) {
+
+        if (isPaddedComparison(type, other)) {
+            return true;
+        }
+
+        return other != null
+               && other.typeCode == Types.SQL_DOUBLE
+               && type.isNumberType()
+               && ((NumberType) type).isWiderThanDouble();
     }
 
     /**

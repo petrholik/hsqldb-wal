@@ -925,7 +925,9 @@
       the type of the result is DOUBLE. DECIMAL values can be converted to
       DOUBLE unless they are beyond the <literal>Double.MIN_VALUE -
       Double.MAX_VALUE</literal> range. For example, A * B, A / B, A + B,
-      etc., will return a DOUBLE value if either A or B is a DOUBLE.</para>
+      etc., will return a DOUBLE value if either A or B is a DOUBLE. When an
+      exact value is compared with a DOUBLE value, it is also converted to
+      DOUBLE.</para>
 
       <para>Otherwise, when no DOUBLE value exists, if a DECIMAL or NUMERIC
       value is part an expression, the type of the result is DECIMAL or

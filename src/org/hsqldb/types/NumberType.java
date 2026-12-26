@@ -58,6 +58,7 @@ public final class NumberType extends Type {
     public static final int bigintPrecision              = 19;
     static final int        doublePrecision              = 0;
     public static final int defaultNumericPrecision      = 128;
+    static final int        doubleDecimalDigits          = 15;
     public static final int defaultNumericScale          = 32;
     public static final int maxNumericPrecision          = Integer.MAX_VALUE;
     static final int        bigintSquareNumericPrecision = 40;
@@ -710,14 +711,9 @@ public final class NumberType extends Type {
                               ? -1
                               : 0);
                 } else if (b instanceof Double) {
-                    double ai = ((Number) a).doubleValue();
-                    double bi = ((Number) b).doubleValue();
-
-                    return (ai > bi)
-                           ? 1
-                           : (bi > ai
-                              ? -1
-                              : 0);
+                    return compareDouble(
+                        ((Number) a).doubleValue(),
+                        ((Number) b).doubleValue());
                 } else if (b instanceof BigDecimal) {
                     BigDecimal ad = convertToDecimal(a);
 
@@ -737,12 +733,9 @@ public final class NumberType extends Type {
                               ? -1
                               : 0);
                 } else if (b instanceof Double) {
-                    BigDecimal ad = BigDecimal.valueOf(
-                        ((Number) a).longValue());
-                    BigDecimal bd = BigDecimal.valueOf(
-                        ((Double) b).doubleValue());
-
-                    return ad.compareTo(bd);
+                    return compareDouble(
+                        ((Number) a).doubleValue(),
+                        ((Number) b).doubleValue());
                 } else if (b instanceof BigDecimal) {
                     BigDecimal ad = convertToDecimal(a);
 
@@ -764,6 +757,14 @@ public final class NumberType extends Type {
 
             case Types.SQL_NUMERIC :
             case Types.SQL_DECIMAL : {
+
+                // the same result as with the DOUBLE value on the left side
+                if (b instanceof Double) {
+                    return compareDouble(
+                        ((Number) a).doubleValue(),
+                        ((Number) b).doubleValue());
+                }
+
                 BigDecimal bd = convertToDecimal(b);
 
                 return ((BigDecimal) a).compareTo(bd);
@@ -771,6 +772,26 @@ public final class NumberType extends Type {
 
             default :
                 throw Error.runtimeError(ErrorCode.U_S0500, "NumberType");
+        }
+    }
+
+    /**
+     * Returns true if different values of this type are converted to the same
+     * DOUBLE value.
+     */
+    public boolean isWiderThanDouble() {
+
+        switch (typeCode) {
+
+            case Types.SQL_BIGINT :
+                return true;
+
+            case Types.SQL_NUMERIC :
+            case Types.SQL_DECIMAL :
+                return precision > doubleDecimalDigits;
+
+            default :
+                return false;
         }
     }
 
