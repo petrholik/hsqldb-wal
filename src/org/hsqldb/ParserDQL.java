@@ -6699,7 +6699,8 @@ public class ParserDQL extends ParserBase {
             template = null;
         }
 
-        if (e.isUnresolvedParam()) {
+        // with a format the parameter has another type
+        if (e.isUnresolvedParam() && template == null) {
             e.setDataType(session, typeObject);
         } else {
             e = new ExpressionOp(e, typeObject, template);

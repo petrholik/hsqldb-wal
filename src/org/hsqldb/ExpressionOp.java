@@ -536,7 +536,7 @@ public class ExpressionOp extends Expression {
                     }
                 } else {
                     if (dataType.isCharacterType()) {
-                        if (node.opType == OpTypes.DYNAMIC_PARAM) {
+                        if (node.dataType == null) {
                             node.dataType = Type.SQL_TIMESTAMP;
                         }
 
@@ -548,7 +548,7 @@ public class ExpressionOp extends Expression {
                             template,
                             false);
                     } else if (dataType.isDateTimeType()) {
-                        if (node.opType == OpTypes.DYNAMIC_PARAM) {
+                        if (node.dataType == null) {
                             node.dataType = Type.SQL_VARCHAR_DEFAULT;
                         }
 
@@ -1192,27 +1192,32 @@ public class ExpressionOp extends Expression {
             }
 
             case OpTypes.CAST : {
-                Object value;
+                Object value = nodes[LEFT].getValue(session);
 
                 if (dateTimeFormatter == null) {
                     value = dataType.castToType(
                         session,
-                        nodes[LEFT].getValue(session),
+                        value,
                         nodes[LEFT].dataType);
-                } else {
+                } else if (value != null) {
                     if (dataType.isDateTimeType()) {
-                        String string = (String) nodes[LEFT].getValue(session);
-
+                        value = Type.SQL_VARCHAR.convertToType(
+                            session,
+                            value,
+                            nodes[LEFT].dataType);
                         value = DateFormat.toDate(
                             (DateTimeType) dataType,
-                            string,
+                            (String) value,
                             dateTimeFormatter);
                     } else {
-                        value = nodes[LEFT].getValue(session);
                         value = DateFormat.toFormattedDate(
                             (DateTimeType) nodes[LEFT].dataType,
                             value,
                             dateTimeFormatter);
+                        value = dataType.convertToType(
+                            session,
+                            value,
+                            Type.SQL_VARCHAR);
                     }
                 }
 
