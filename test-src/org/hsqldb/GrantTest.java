@@ -36,6 +36,7 @@ import java.io.File;
 import java.nio.file.Files;
 
 import java.sql.Connection;
+import java.sql.DatabaseMetaData;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -334,7 +335,8 @@ public class GrantTest extends TestCase {
         "GRANT ALL ON t0 TO r;"
         + " REVOKE SELECT(b), UPDATE(id, c) ON t0 FROM r RESTRICT",
         "GRANT ALL ON t0 TO r; REVOKE ALL ON t0 FROM r RESTRICT",
-        "GRANT SELECT(b) ON v TO r", "GRANT SELECT(\"a\"\"b\") ON \"q\"\"T\" TO r",
+        "GRANT SELECT(b) ON v TO r",
+        "GRANT SELECT(\"a\"\"b\") ON \"q\"\"T\" TO r",
         "GRANT USAGE ON SEQUENCE sq TO r", "GRANT USAGE ON DOMAIN dm TO r",
         "GRANT USAGE ON TYPE ty TO r", "GRANT EXECUTE ON FUNCTION fu TO r",
         "GRANT EXECUTE ON PROCEDURE pr TO r", "GRANT ALL ON FUNCTION fu TO r",
@@ -580,6 +582,181 @@ public class GrantTest extends TestCase {
                 }
             }
         }
+    }
+
+    /** the grant option for functions and procedures */
+    public void testRoutineGrantOption() throws Exception {
+
+        path = dir + "/db";
+
+        // granted to the role of the user, passed on by the user, allowed
+        String[][] rights = {
+            { "FUNCTION fu", "FUNCTION fu", "fu(1)", "fu(1, 2)" },
+            { "FUNCTION fu", "ROUTINE fu", "fu(1)", "fu(1, 2)" },
+            { "SPECIFIC FUNCTION fu_1", "SPECIFIC FUNCTION fu_1", "fu(1)" },
+            { "SPECIFIC FUNCTION fu_1", "FUNCTION fu", "fu(1)" },
+            { "FUNCTION fu", "SPECIFIC FUNCTION fu_2", "fu(1, 2)" },
+            { "SPECIFIC FUNCTION fu_1", "SPECIFIC FUNCTION fu_2" },
+            { "SPECIFIC FUNCTION fu_1", "PROCEDURE pr" },
+            { "PROCEDURE pr", "PROCEDURE pr", "pr()" },
+            { "ALL ROUTINES IN SCHEMA public", "FUNCTION fu", "fu(1)",
+              "fu(1, 2)" },
+            { "ALL ROUTINES IN SCHEMA public", "SPECIFIC FUNCTION fu_2",
+              "fu(1, 2)" },
+            { "ALL ROUTINES IN SCHEMA public", "PROCEDURE pr", "pr()" },
+
+            // only by the owner of the schema
+            { "ALL ROUTINES IN SCHEMA public",
+              "ALL ROUTINES IN SCHEMA public" }
+        };
+        String[] calls = { "fu(1)", "fu(1, 2)", "pr()" };
+
+        try (Connection c = connect("SA"); Statement s = c.createStatement()) {
+            create(s, 0);
+            s.execute("CREATE USER w PASSWORD ''");
+            s.execute("CREATE FUNCTION fu(i INT) RETURNS INT SPECIFIC fu_1"
+                      + " RETURN i");
+            s.execute("CREATE FUNCTION fu(i INT, j INT) RETURNS INT"
+                      + " SPECIFIC fu_2 RETURN i + j");
+            s.execute("CREATE TABLE t(i INT)");
+            s.execute("CREATE PROCEDURE pr() MODIFIES SQL DATA"
+                      + " INSERT INTO t VALUES (1)");
+
+            for (String[] right : rights) {
+                String message = right[0] + ", " + right[1];
+
+                // without the option, then with the option
+                for (int i = 0; i < 2; i++) {
+                    s.execute("GRANT EXECUTE ON " + right[0] + " TO r"
+                              + (i == 0 ? "" : " WITH GRANT OPTION"));
+
+                    try (Connection cu = connect("U");
+                            Statement su = cu.createStatement()) {
+                        su.execute("GRANT EXECUTE ON " + right[1] + " TO w");
+
+                        // for one routine there is only a warning
+                        assertEquals(message, i == 1 && right.length > 2,
+                                     su.getWarnings() == null);
+                    } catch (SQLException e) {
+
+                        // no right at all, or no right to pass on
+                        assertTrue(message + ' ' + e, i == 0
+                                   || right.length == 2);
+                        assertTrue(message + ' ' + e,
+                                   e.getSQLState().equals("0L000")
+                                   || e.getSQLState().equals("42501"));
+                    }
+
+                    try (Connection cw = connect("W");
+                            Statement sw = cw.createStatement()) {
+                        for (String call : calls) {
+                            assertEquals(message + ", " + call,
+                                         i == 1 && Arrays.asList(right)
+                                         .indexOf(call) > 0,
+                                         can(sw, "CALL " + call));
+                        }
+                    }
+                }
+
+                s.execute("DROP USER w");
+                s.execute("CREATE USER w PASSWORD ''");
+                s.execute("REVOKE EXECUTE ON " + right[0]
+                          + " FROM r RESTRICT");
+            }
+        }
+    }
+
+    /** a user finds the routines that the user can execute */
+    public void testRoutineMetaData() throws Exception {
+
+        path = dir + "/db";
+
+        String[][] tests = {
+            { "", "" }, { "SPECIFIC FUNCTION fu_1", "FU_1 A" },
+            { "SPECIFIC FUNCTION fu_2", "FU_2 B, FU_2 C" },
+            { "FUNCTION fu", "FU_1 A, FU_2 B, FU_2 C" },
+            { "PROCEDURE pr", "PR_1 D" },
+            { "ALL ROUTINES IN SCHEMA public",
+              "FU_1 A, FU_2 B, FU_2 C, PR_1 D" }
+        };
+
+        try (Connection c = connect("SA"); Statement s = c.createStatement()) {
+            create(s, 0);
+            s.execute("CREATE FUNCTION fu(a INT) RETURNS INT SPECIFIC fu_1"
+                      + " RETURN a");
+            s.execute("CREATE FUNCTION fu(b INT, c INT) RETURNS INT"
+                      + " SPECIFIC fu_2 RETURN b + c");
+            s.execute("CREATE PROCEDURE pr(OUT d INT) SPECIFIC pr_1"
+                      + " SET d = 1");
+            s.execute("COMMENT ON ROUTINE pr IS 'text'");
+
+            for (String[] test : tests) {
+                if (!test[0].isEmpty()) {
+                    s.execute("GRANT EXECUTE ON " + test[0] + " TO r");
+                }
+
+                TreeSet<String> names = new TreeSet<>();
+
+                for (String name : test[1].split(", ")) {
+                    names.add(name.split(" ")[0]);
+                }
+
+                String routines = String.join(", ", names);
+
+                try (Connection cu = connect("U");
+                        Statement su = cu.createStatement()) {
+                    DatabaseMetaData meta = cu.getMetaData();
+
+                    assertEquals(test[0], routines.replaceAll("(, )?PR_1", ""),
+                                 list(meta.getFunctions(null, null, "%"),
+                                      "SPECIFIC_NAME"));
+                    assertEquals(test[0], routines.replaceAll("FU_.(, )?", ""),
+                                 list(meta.getProcedures(null, null, "%"),
+                                      "SPECIFIC_NAME"));
+                    assertEquals(test[0], test[1].replaceAll("(, )?PR_1.*", ""),
+                                 list(meta.getFunctionColumns(null, null, "%",
+                                     "%"), "SPECIFIC_NAME", "COLUMN_NAME"));
+                    assertEquals(test[0], test[1],
+                                 list(su.executeQuery(
+                                     "SELECT * FROM"
+                                     + " INFORMATION_SCHEMA.PARAMETERS"),
+                                      "SPECIFIC_NAME", "PARAMETER_NAME"));
+                    assertEquals(test[0], routines,
+                                 list(su.executeQuery(
+                                     "SELECT * FROM"
+                                     + " INFORMATION_SCHEMA.ROUTINES"),
+                                      "SPECIFIC_NAME"));
+                    assertEquals(test[0], routines.contains("PR_1") ? "PR" : "",
+                                 list(su.executeQuery(
+                                     "SELECT * FROM"
+                                     + " INFORMATION_SCHEMA.SYSTEM_COMMENTS"),
+                                      "OBJECT_NAME"));
+                }
+
+                if (!test[0].isEmpty()) {
+                    s.execute("REVOKE EXECUTE ON " + test[0]
+                              + " FROM r RESTRICT");
+                }
+            }
+        }
+    }
+
+    private static String list(ResultSet rs,
+                               String... columns) throws SQLException {
+
+        TreeSet<String> set = new TreeSet<>();
+
+        while (rs.next()) {
+            StringBuilder sb = new StringBuilder();
+
+            for (String column : columns) {
+                sb.append(' ').append(rs.getString(column));
+            }
+
+            set.add(sb.substring(1));
+        }
+
+        return String.join(", ", set);
     }
 
     private static String allRights(Statement s, int i) throws SQLException {

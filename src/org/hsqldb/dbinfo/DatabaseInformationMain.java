@@ -1718,6 +1718,10 @@ class DatabaseInformationMain extends DatabaseInformation {
                 routine     = specifics[i];
                 columnCount = routine.getParameterCount();
 
+                if (!isAccessible(session, routine)) {
+                    continue;
+                }
+
                 for (int j = 0; j < columnCount; j++) {
                     ColumnSchema column = routine.getParameter(j);
 

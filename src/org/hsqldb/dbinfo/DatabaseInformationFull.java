@@ -5151,6 +5151,10 @@ final class DatabaseInformationFull
                 routine     = specifics[i];
                 columnCount = routine.getParameterCount();
 
+                if (!session.getGrantee().isAccessible(routine)) {
+                    continue;
+                }
+
                 for (int j = 0; j < columnCount; j++) {
                     ColumnSchema column = routine.getParameter(j);
 

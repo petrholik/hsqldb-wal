@@ -34,6 +34,7 @@ package org.hsqldb.rights;
 import org.hsqldb.HsqlNameManager.HsqlName;
 import org.hsqldb.NumberSequence;
 import org.hsqldb.Routine;
+import org.hsqldb.RoutineSchema;
 import org.hsqldb.SchemaObject;
 import org.hsqldb.Session;
 import org.hsqldb.Table;
@@ -248,7 +249,30 @@ public class Grantee implements SchemaObject {
      * returns true if grantee has any privilege (to any column) of the object
      */
     public boolean isAccessible(SchemaObject object) {
-        return isAccessible(object.getName());
+
+        if (object instanceof RoutineSchema) {
+            Routine[] routines =
+                ((RoutineSchema) object).getSpecificRoutines();
+
+            for (int i = 0; i < routines.length; i++) {
+                if (isAccessible(routines[i])) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        return isAccessible(getRightsName(object));
+    }
+
+    /**
+     * The rights to a routine are kept with its specific name.
+     */
+    private static HsqlName getRightsName(SchemaObject object) {
+        return object instanceof Routine
+               ? ((Routine) object).getSpecificName()
+               : object.getName();
     }
 
     public boolean isAccessible(HsqlName name) {
@@ -837,9 +861,7 @@ public class Grantee implements SchemaObject {
             return true;
         }
 
-        Right grantableRights = getAllGrantableRights(object.getName());
-
-        return grantableRights.contains(right);
+        return getAllGrantableRights(getRightsName(object)).contains(right);
     }
 
     public boolean isGrantable(Grantee role) {
