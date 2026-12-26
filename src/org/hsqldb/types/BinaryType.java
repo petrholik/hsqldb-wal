@@ -320,6 +320,14 @@ public class BinaryType extends Type {
             return 1;
         }
 
+        if (!(a instanceof BinaryData)) {
+            return compareLob(session, (BlobData) a, (BlobData) b);
+        }
+
+        if (!(b instanceof BinaryData)) {
+            return -compareLob(session, (BlobData) b, (BlobData) a);
+        }
+
         if (a instanceof BinaryData && b instanceof BinaryData) {
             byte[] data1  = ((BinaryData) a).getBytes();
             byte[] data2  = ((BinaryData) b).getBytes();
@@ -365,6 +373,49 @@ public class BinaryType extends Type {
         }
 
         throw Error.runtimeError(ErrorCode.U_S0500, "BinaryType");
+    }
+
+    /**
+     * Compares a BLOB with a binary string or a BLOB. The shorter one is
+     * extended with zeros if this type is BINARY.
+     */
+    private int compareLob(Session session, BlobData lob, BlobData other) {
+
+        if (typeCode != Types.SQL_BINARY || !(other instanceof BinaryData)) {
+            return Type.SQL_BLOB.compare(session, lob, other);
+        }
+
+        final int blockSize = 8192;
+        byte[]    bytes     = other.getBytes();
+        long      length    = lob.length(session);
+
+        for (long pos = 0; pos < length; pos += blockSize) {
+            byte[] block = lob.getBytes(
+                session,
+                pos,
+                (int) Math.min(blockSize, length - pos));
+
+            for (int i = 0; i < block.length; i++) {
+                int left  = block[i] & 0xff;
+                int right = pos + i < bytes.length
+                            ? bytes[(int) pos + i] & 0xff
+                            : 0;
+
+                if (left != right) {
+                    return left > right
+                           ? 1
+                           : -1;
+                }
+            }
+        }
+
+        for (long pos = length; pos < bytes.length; pos++) {
+            if (bytes[(int) pos] != 0) {
+                return -1;
+            }
+        }
+
+        return 0;
     }
 
     public Object convertToTypeLimits(SessionInterface session, Object a) {

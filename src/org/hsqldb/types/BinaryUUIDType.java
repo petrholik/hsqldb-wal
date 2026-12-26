@@ -182,6 +182,14 @@ public class BinaryUUIDType extends BinaryType {
             return 1;
         }
 
+        if (!(a instanceof BinaryData)) {
+            return Type.SQL_BLOB.compare(session, a, b);
+        }
+
+        if (!(b instanceof BinaryData)) {
+            return -Type.SQL_BLOB.compare(session, b, a);
+        }
+
         if (a instanceof BinaryData && b instanceof BinaryData) {
             byte[] data1  = ((BinaryData) a).getBytes();
             byte[] data2  = ((BinaryData) b).getBytes();

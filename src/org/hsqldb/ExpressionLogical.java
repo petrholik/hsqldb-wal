@@ -370,7 +370,9 @@ public class ExpressionLogical extends Expression {
         for (int j = 0; j < nodes[LEFT].nodes.length; j++) {
             int index = nodes[LEFT].nodes[j].getColumnIndex();
 
-            if (index < 0 || nodes[LEFT].nodes[j].getRangeVariable() != range) {
+            if (index < 0
+                    || nodes[LEFT].nodes[j].getRangeVariable() != range
+                    || !isIndexedInSubquery(j)) {
                 set.clear();
 
                 return;
@@ -1575,7 +1577,11 @@ public class ExpressionLogical extends Expression {
                    : Boolean.FALSE;
         }
 
-        result = nodes[LEFT].dataType.compare(session, left, right, opType);
+        Type type = getComparisonType(
+            nodes[LEFT].dataType,
+            nodes[RIGHT].dataType);
+
+        result = type.compare(session, left, right, opType);
 
         switch (opType) {
 
@@ -1618,6 +1624,67 @@ public class ExpressionLogical extends Expression {
     }
 
     /**
+     * Returns the type that compares two values. When one of the binary strings
+     * is BINARY, the shorter one is extended with zeros.
+     */
+    private static Type getComparisonType(Type left, Type right) {
+        return isPaddedComparison(left, right)
+               ? right
+               : left;
+    }
+
+    /**
+     * Returns the type that compares the values of a column of the two rows.
+     */
+    private Type getComparisonType(int index) {
+
+        Type[] types = nodes[RIGHT].nodeDataTypes;
+        Type   left  = nodes[LEFT].nodeDataTypes[index];
+
+        return types == null
+               ? left
+               : getComparisonType(left, types[index]);
+    }
+
+    /**
+     * Returns true if the values of the first type are padded only because they
+     * are compared with a value of type BINARY. An index on the first type does
+     * not find all values that are equal in this case.
+     */
+    private static boolean isPaddedComparison(Type type, Type other) {
+        return other != null
+               && other.typeCode == Types.SQL_BINARY
+               && (type.typeCode == Types.SQL_VARBINARY
+                   || type.typeCode == Types.SQL_BLOB);
+    }
+
+    /**
+     * Returns false if several different values of the subquery can be equal to
+     * the value of a column, or if an index on the column does not find it.
+     */
+    private boolean isIndexedInSubquery(int index) {
+
+        Type left  = nodes[LEFT].nodeDataTypes[index];
+        Type right = nodes[RIGHT].nodeDataTypes[index];
+
+        return !isPaddedComparison(left, right)
+               && !isPaddedComparison(right, left);
+    }
+
+    /**
+     * Returns true if two values that are equal to a third one are also equal
+     * to each other.
+     */
+    static boolean isTransitive(Type a, Type b, Type c) {
+        return !isPaddedComparison(a, b)
+               && !isPaddedComparison(b, a)
+               && !isPaddedComparison(b, c)
+               && !isPaddedComparison(c, b)
+               && !isPaddedComparison(a, c)
+               && !isPaddedComparison(c, a);
+    }
+
+    /**
      * For MATCH SIMPLE and FULL expressions, nulls in left are handled
      * prior to calling this method
      */
@@ -1626,8 +1693,7 @@ public class ExpressionLogical extends Expression {
             Object[] leftData,
             Object[] rightData) {
 
-        Type[] types  = nodes[LEFT].nodeDataTypes;
-        int    result = 0;
+        int result = 0;
 
         switch (opType) {
 
@@ -1649,7 +1715,10 @@ public class ExpressionLogical extends Expression {
                         }
                     }
 
-                    result = types[i].compare(session, leftValue, rightValue);
+                    result = getComparisonType(i).compare(
+                        session,
+                        leftValue,
+                        rightValue);
 
                     if (result != 0) {
                         break;
@@ -1672,7 +1741,6 @@ public class ExpressionLogical extends Expression {
             Object[] leftData,
             Object[] rightData) {
 
-        Type[]  types   = nodes[LEFT].nodeDataTypes;
         int     result  = 0;
         boolean hasNull = false;
 
@@ -1689,7 +1757,10 @@ public class ExpressionLogical extends Expression {
                 continue;
             }
 
-            result = types[i].compare(session, leftValue, rightValue);
+            result = getComparisonType(i).compare(
+                session,
+                leftValue,
+                rightValue);
 
             if (result != 0) {
                 break;
@@ -2007,10 +2078,14 @@ public class ExpressionLogical extends Expression {
         int             nullCount = countNulls(data);
         boolean         hasNulls  = false;
         boolean         comparedNull;
+        boolean         isIndexed = true;
         RowIterator     it;
 
         for (int i = 0; i < td.columnCount; i++) {
             hasNulls |= store.hasNull(i);
+            isIndexed &= !isPaddedComparison(
+                nodes[RIGHT].nodeDataTypes[i],
+                nodes[LEFT].nodeDataTypes[i]);
         }
 
         convertToType(
@@ -2047,6 +2122,10 @@ public class ExpressionLogical extends Expression {
                 switch (opType) {
 
                     case OpTypes.EQUAL :
+                        if (!isIndexed) {
+                            break;
+                        }
+
                         if (it.next()) {
                             if (nullCount == 0) {
                                 return Boolean.TRUE;
@@ -2110,7 +2189,7 @@ public class ExpressionLogical extends Expression {
                         break;
 
                     case OpTypes.NOT_EQUAL :
-                        if (!hasNulls) {
+                        if (!hasNulls && isIndexed) {
                             it = index.findFirstRow(session, store, data);
 
                             if (it.next()) {
@@ -2274,16 +2353,24 @@ public class ExpressionLogical extends Expression {
                         return null;
                     }
 
+                    boolean hasColumn = false;
+
                     for (int node = 0; node < nodes[LEFT].nodes.length;
                             node++) {
                         if (nodes[LEFT].nodes[node].opType == OpTypes.COLUMN
                                 && nodes[LEFT].nodes[node].isIndexable(
                                     rangeVar)) {
-                            return this;
+                            hasColumn = true;
+                        }
+
+                        if (!isIndexedInSubquery(node)) {
+                            return null;
                         }
                     }
 
-                    return null;
+                    return hasColumn
+                           ? this
+                           : null;
                 }
 
             // fall through
@@ -2302,7 +2389,10 @@ public class ExpressionLogical extends Expression {
 
                 if (nodes[LEFT].opType == OpTypes.COLUMN
                         && nodes[LEFT].isIndexable(rangeVar)) {
-                    if (nodes[RIGHT].hasReference(rangeVar)) {
+                    if (nodes[RIGHT].hasReference(rangeVar)
+                            || isPaddedComparison(
+                                nodes[LEFT].dataType,
+                                nodes[RIGHT].dataType)) {
                         return null;
                     }
 
@@ -2315,6 +2405,12 @@ public class ExpressionLogical extends Expression {
 
                 if (nodes[RIGHT].opType == OpTypes.COLUMN
                         && nodes[RIGHT].isIndexable(rangeVar)) {
+                    if (isPaddedComparison(
+                            nodes[RIGHT].dataType,
+                            nodes[LEFT].dataType)) {
+                        return null;
+                    }
+
                     swapCondition();
 
                     return this;

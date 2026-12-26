@@ -1170,6 +1170,25 @@ public class Expression implements Cloneable {
         }
     }
 
+    private boolean isBinaryColumn(Expression row, int index) {
+
+        Type type = row.nodes[index].dataType;
+
+        if (type != null && type.typeCode == Types.SQL_BINARY) {
+            return true;
+        }
+
+        for (int i = 0; i < nodes.length; i++) {
+            type = nodes[i].nodes[index].dataType;
+
+            if (type != null && type.typeCode == Types.SQL_BINARY) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     void prepareTable(Session session, Expression row, int degree) {
 
         if (nodeDataTypes != null) {
@@ -1207,6 +1226,15 @@ public class Expression implements Cloneable {
 
             if (type == null) {
                 type = Type.SQL_VARCHAR_DEFAULT;
+            }
+
+            // all values are padded when one of them is BINARY
+            if (row != null
+                    && type.typeCode == Types.SQL_VARBINARY
+                    && isBinaryColumn(row, j)) {
+                type = BinaryType.getBinaryType(
+                    Types.SQL_BINARY,
+                    type.precision);
             }
 
             if (hasUresolvedParameter) {

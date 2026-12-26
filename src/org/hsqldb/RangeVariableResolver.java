@@ -510,7 +510,12 @@ public class RangeVariableResolver {
                         for (int j = 0; j < tempExprSet.size(); j++) {
                             Expression e2 = tempExprSet.get(j);
 
-                            closeJoinChain(lists, e1, e2);
+                            if (ExpressionLogical.isTransitive(
+                                    key.getDataType(),
+                                    e1.getDataType(),
+                                    e2.getDataType())) {
+                                closeJoinChain(lists, e1, e2);
+                            }
                         }
                     }
                 }
@@ -530,7 +535,15 @@ public class RangeVariableResolver {
 
                         while (it.hasNext()) {
                             Expression e2 = it.next();
-                            Expression e  = new ExpressionLogical(e1, e2);
+
+                            if (!ExpressionLogical.isTransitive(
+                                    key.getDataType(),
+                                    e1.getDataType(),
+                                    e2.getDataType())) {
+                                continue;
+                            }
+
+                            Expression e = new ExpressionLogical(e1, e2);
                             int index = rangeVarSet.getIndex(
                                 e2.getRangeVariable());
 
