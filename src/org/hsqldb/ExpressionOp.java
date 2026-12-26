@@ -1205,11 +1205,17 @@ public class ExpressionOp extends Expression {
                             session,
                             value,
                             nodes[LEFT].dataType);
-                        value = DateFormat.toDate(
-                            session,
-                            (DateTimeType) dataType,
-                            (String) value,
-                            dateTimeFormatter);
+                        value = dataType.isDateOrTimestampType()
+                                ? DateFormat.toDate(
+                                    session,
+                                    (DateTimeType) dataType,
+                                    (String) value,
+                                    dateTimeFormatter)
+                                : DateFormat.toTime(
+                                    session,
+                                    (DateTimeType) dataType,
+                                    (String) value,
+                                    dateTimeFormatter);
                     } else {
                         value = DateFormat.toFormattedDate(
                             (DateTimeType) nodes[LEFT].dataType,

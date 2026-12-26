@@ -226,6 +226,51 @@ public class DateFormat {
     }
 
     /**
+     * Converts a formatted string to a TIME or TIME WITH TIME ZONE. A string
+     * without a time zone is a time in the time zone of the session.
+     */
+    public static TimeData toTime(
+            SessionInterface session,
+            DateTimeType dataType,
+            String string,
+            DateTimeFormatter formatter) {
+
+        try {
+            TemporalAccessor ta = formatter.parse(string, new ParsePosition(0));
+            LocalTime        lt = LocalTime.from(ta);
+
+            // hour 24 is the start of the next day
+            if (!ta.query(DateTimeFormatter.parsedExcessDays()).isZero()) {
+                throw Error.error(ErrorCode.X_22007);
+            }
+
+            int nanos = DTIType.normaliseFraction(
+                lt.getNano(),
+                dataType.scale);
+
+            if (dataType.isDateTimeTypeWithZone()) {
+                if (ta.isSupported(ChronoField.OFFSET_SECONDS)) {
+                    int zone = ta.get(ChronoField.OFFSET_SECONDS);
+
+                    return new TimeData(
+                        lt.toSecondOfDay() - zone,
+                        nanos,
+                        zone);
+                }
+
+                return (TimeData) dataType.convertToType(
+                    session,
+                    new TimeData(lt.toSecondOfDay(), nanos),
+                    Type.SQL_TIME_MAX);
+            }
+
+            return new TimeData(lt.toSecondOfDay(), nanos);
+        } catch (Exception e) {
+            throw Error.error(e, ErrorCode.X_22007, e.toString());
+        }
+    }
+
+    /**
      * The formatter returns the last day of the month for the 30 February or
      * the 31 April. Hour 24 of a day is the start of the next day.
      */

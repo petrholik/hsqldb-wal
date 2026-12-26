@@ -254,6 +254,89 @@ public class CastFormatTest extends TestCase {
         }
     }
 
+    public void testTime() throws SQLException {
+
+        String[][] rows = {
+            { "10:20", "TIME", "HH24:MI", "10:20:00" },
+            { "10:20:59", "TIME", "HH24:MI:SS", "10:20:59" },
+            { "00:00:00", "TIME", "HH24:MI:SS", "00:00:00" },
+            { "23:59:59", "TIME", "HH24:MI:SS", "23:59:59" },
+            { "102030", "TIME", "HH24MISS", "10:20:30" },
+            { "10", "TIME", "HH24", "10:00:00" },
+            { "10 PM", "TIME", "HH12 PM", "22:00:00" },
+            { "30/20/10", "TIME", "SS/MI/HH24", "10:20:30" },
+            { "31.01.2020 10:20", "TIME", "DD.MM.YYYY HH24:MI",
+              "10:20:00" },
+            { "10:20:30.123", "TIME", "HH24:MI:SS.FF", "10:20:30" },
+            { "10:20:30.123", "TIME(3)", "HH24:MI:SS.FF",
+              "10:20:30.123" },
+            { "10:20:30.129", "TIME(2)", "HH24:MI:SS.FF",
+              "10:20:30.12" },
+            { "10:20:30.123456789", "TIME(9)", "HH24:MI:SS.FF",
+              "10:20:30.123456789" },
+            { "10:20+05:30", "TIME", "HH24:MITZ", "10:20:00" },
+            { "10:20", "TIME WITH TIME ZONE", "HH24:MI",
+              "10:20:00+3:00" },
+            { "01:20", "TIME WITH TIME ZONE", "HH24:MI",
+              "01:20:00+3:00" },
+            { "10:20+05:30", "TIME WITH TIME ZONE", "HH24:MITZ",
+              "10:20:00+5:30" },
+            { "01:20+05:30", "TIME WITH TIME ZONE", "HH24:MITZ",
+              "01:20:00+5:30" },
+            { "23:20-05:30", "TIME WITH TIME ZONE", "HH24:MITZ",
+              "23:20:00-5:30" },
+            { "10:20:30.5-01:00", "TIME(1) WITH TIME ZONE",
+              "HH24:MI:SS.FFTZ", "10:20:30.5-1:00" },
+            { "24:00", "TIME", "HH24:MI", "22007" },
+            { "24:00", "TIME WITH TIME ZONE", "HH24:MI", "22007" },
+            { "25:00", "TIME", "HH24:MI", "22007" },
+            { "10:60", "TIME", "HH24:MI", "22007" },
+            { "10", "TIME", "HH24:MI", "22007" },
+            { "20", "TIME", "MI", "22007" },
+            { "31.01.2020", "TIME", "DD.MM.YYYY", "22007" },
+            { "", "TIME", "HH24:MI", "22007" },
+            { "x", "TIME", "HH24:MI", "22007" }
+        };
+
+        s.execute("SET TIME ZONE INTERVAL '3:00' HOUR TO MINUTE");
+        s.execute("CREATE TABLE y(k INT, x VARCHAR(30), y CLOB)");
+
+        for (String[] row : rows) {
+            String text = '\'' + row[0] + '\'';
+
+            s.execute("DELETE FROM y");
+            s.execute("INSERT INTO y VALUES (1, " + text + ", " + text + ')');
+
+            for (String source : new String[] {
+                text, "(SELECT x FROM y)", "(SELECT y FROM y)"
+            }) {
+                String cast = "CAST(" + source + " AS " + row[1] + " FORMAT '"
+                              + row[2] + "')";
+                String type = row[1].equals("TIME") ? "TIME(0)" : row[1];
+                String actual =
+                    getOrState("CAST(" + cast + " AS VARCHAR(40))");
+
+                // the hour has one digit in a text
+                assertEquals(cast, row[3].replaceFirst("^0", ""), actual);
+
+                if (row[3].length() > 5) {
+                    assertEquals(cast, "TRUE",
+                                 getOrState(cast + " = CAST('" + row[3]
+                                            + "' AS " + type + ')'));
+                    assertEquals(cast, row[3].substring(0, 5),
+                                 getOrState("CAST(" + cast
+                                            + " AS CHAR(5) FORMAT"
+                                            + " 'HH24:MI')"));
+                }
+            }
+        }
+
+        for (String type : new String[]{ "TIME", "TIME WITH TIME ZONE" }) {
+            assertNull(getOrState("CAST(NULL AS " + type
+                                  + " FORMAT 'HH24:MI')"));
+        }
+    }
+
     public void testRefused() {
 
         String[][] rows = {
