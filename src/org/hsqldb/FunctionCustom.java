@@ -3817,7 +3817,8 @@ public class FunctionCustom extends FunctionSQL {
                     throw Error.error(ErrorCode.X_42561);
                 }
 
-                dataType = Type.SQL_VARCHAR_DEFAULT;
+                // \XXXX for each character
+                dataType = getResultType(true, getMaxLength(nodes[0]) * 5);
                 break;
             }
 
@@ -3989,9 +3990,10 @@ public class FunctionCustom extends FunctionSQL {
                     throw Error.error(ErrorCode.X_42561);
                 }
 
-                dataType = isChar
-                           ? Type.SQL_VARCHAR_DEFAULT
-                           : Type.SQL_VARBINARY_DEFAULT;
+                dataType = getResultType(
+                    isChar,
+                    (double) getMaxLength(nodes[0])
+                    * getMaxNumber(session, nodes[1]));
                 break;
             }
 
@@ -4008,7 +4010,10 @@ public class FunctionCustom extends FunctionSQL {
                     }
                 }
 
-                dataType = Type.SQL_VARCHAR_DEFAULT;
+                dataType = getResultType(
+                    true,
+                    (double) getMaxLength(nodes[0])
+                    * Math.max(getMaxLength(nodes[2]), 1));
                 break;
             }
 
@@ -4045,7 +4050,9 @@ public class FunctionCustom extends FunctionSQL {
                     throw Error.error(ErrorCode.X_42561);
                 }
 
-                dataType = Type.SQL_VARCHAR_DEFAULT;
+                dataType = getResultType(
+                    true,
+                    getMaxNumber(session, nodes[0]));
                 break;
             }
 
@@ -4104,10 +4111,22 @@ public class FunctionCustom extends FunctionSQL {
                         dataType = Type.SQL_BOOLEAN;
                         break;
 
-                    case FUNC_REGEXP_REPLACE :
+                    case FUNC_REGEXP_REPLACE : {
+
+                        // an empty string can match between all characters
+                        double length = getMaxLength(nodes[0]);
+
+                        if (nodes[2] != null) {
+                            length += (length + 1) * getMaxLength(nodes[2]);
+                        }
+
+                        dataType = getResultType(true, length);
+                        break;
+                    }
+
                     case FUNC_REGEXP_SUBSTR :
                     case FUNC_REGEXP_SUBSTRING :
-                        dataType = Type.SQL_VARCHAR_DEFAULT;
+                        dataType = getResultType(true, getMaxLength(nodes[0]));
                         break;
 
                     case FUNC_REGEXP_SUBSTRING_ARRAY :
@@ -4186,7 +4205,9 @@ public class FunctionCustom extends FunctionSQL {
                 dataType = nodes[0].dataType;
 
                 if (dataType.typeCode != Types.SQL_CLOB) {
-                    dataType = Type.SQL_VARCHAR_DEFAULT;
+                    dataType = getResultType(
+                        true,
+                        getMaxNumber(session, nodes[1]));
                 }
 
                 if (nodes[1].opType == OpTypes.VALUE) {
@@ -5094,6 +5115,57 @@ public class FunctionCustom extends FunctionSQL {
                    type.precision,
                    type.getCollation())
                : type;
+    }
+
+    /**
+     * Returns the greatest length of the string value of an argument.
+     */
+    private static long getMaxLength(Expression e) {
+
+        if (e.opType == OpTypes.VALUE && e.valueData instanceof String) {
+            return ((String) e.valueData).length();
+        }
+
+        return e.dataType == null || e.dataType.precision == 0
+               ? Integer.MAX_VALUE
+               : e.dataType.precision;
+    }
+
+    /**
+     * Returns the value of an argument that is a number of characters, or the
+     * greatest number if it is not a constant.
+     */
+    private static long getMaxNumber(Session session, Expression e) {
+
+        if (e.opType == OpTypes.VALUE) {
+            Object value = e.getValue(session);
+
+            return value instanceof Number
+                   ? Math.max(((Number) value).longValue(), 0)
+                   : 0;
+        }
+
+        return Integer.MAX_VALUE;
+    }
+
+    /**
+     * Returns the type of the result of a function for strings that can have
+     * up to the given length.
+     */
+    private static Type getResultType(boolean isChar, double length) {
+
+        Type type      = isChar
+                         ? Type.SQL_VARCHAR_DEFAULT
+                         : Type.SQL_VARBINARY_DEFAULT;
+        long precision = (long) Math.min(length, Integer.MAX_VALUE);
+
+        if (precision <= type.precision) {
+            return type;
+        }
+
+        return isChar
+               ? CharacterType.getCharacterType(Types.SQL_VARCHAR, precision)
+               : BinaryType.getBinaryType(Types.SQL_VARBINARY, precision);
     }
 
     /**
