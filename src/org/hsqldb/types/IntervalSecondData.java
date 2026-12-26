@@ -31,6 +31,9 @@
 
 package org.hsqldb.types;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+
 import org.hsqldb.error.Error;
 import org.hsqldb.error.ErrorCode;
 
@@ -51,13 +54,48 @@ public class IntervalSecondData {
     final long units;
     final int  nanos;
 
-    public static IntervalSecondData newInterval(double value, int typeCode) {
+    /**
+     * Returns the given number of days, hours, minutes or seconds. The fraction
+     * of a second is rounded to nanoseconds.
+     */
+    public static IntervalSecondData newInterval(Number value, int typeCode) {
+
+        BigDecimal seconds;
+
+        if (value instanceof BigDecimal) {
+            seconds = (BigDecimal) value;
+        } else if (value instanceof Double) {
+            double d = value.doubleValue();
+
+            if (Double.isNaN(d) || Double.isInfinite(d)) {
+                throw Error.error(ErrorCode.X_22015);
+            }
+
+            seconds = BigDecimal.valueOf(d);
+        } else {
+            seconds = BigDecimal.valueOf(value.longValue());
+        }
 
         int index = DTIType.intervalIndexMap.get(typeCode);
 
-        value *= DTIType.yearToSecondFactors[index];
+        seconds = seconds.multiply(
+            BigDecimal.valueOf(DTIType.yearToSecondFactors[index]));
 
-        return new IntervalSecondData((long) value, 0);
+        IntervalType type = Type.SQL_INTERVAL_DAY_TO_SECOND_MAX_PRECISION;
+
+        if (seconds.abs().compareTo(
+                BigDecimal.valueOf(type.getIntervalValueLimit())) >= 0) {
+            throw Error.error(ErrorCode.X_22015);
+        }
+
+        seconds = seconds.setScale(9, RoundingMode.HALF_UP);
+
+        long units = seconds.longValue();
+        int nanos = seconds.subtract(BigDecimal.valueOf(units))
+                           .movePointRight(9)
+                           .intValue();
+
+        return new IntervalSecondData(units, nanos, type);
     }
 
     public static IntervalSecondData newIntervalDay(

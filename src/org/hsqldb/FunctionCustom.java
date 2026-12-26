@@ -2749,9 +2749,9 @@ public class FunctionCustom extends FunctionSQL {
                         throw Error.error(ErrorCode.X_42566);
                 }
 
-                double value = ((Number) data[0]).doubleValue();
-
-                return IntervalSecondData.newInterval(value, typeCode);
+                return IntervalSecondData.newInterval(
+                    (Number) data[0],
+                    typeCode);
             }
 
             case FUNC_NUMTOYMINTERVAL : {

@@ -49,6 +49,10 @@ public class IntervalMonthData {
 
         int index = DTIType.intervalIndexMap.get(typeCode);
 
+        if (Double.isNaN(value)) {
+            throw Error.error(ErrorCode.X_22015);
+        }
+
         value *= DTIType.yearToSecondFactors[index];
 
         return new IntervalMonthData((long) value);
