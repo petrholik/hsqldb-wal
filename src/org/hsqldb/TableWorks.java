@@ -1333,6 +1333,9 @@ public class TableWorks {
             constraintNameSet.add(c.getName());
         }
 
+        // a table that references itself is changed below
+        tableSet.remove(table);
+
         tableSet = dropConstraintsAndIndexes(
             tableSet,
             constraintNameSet,

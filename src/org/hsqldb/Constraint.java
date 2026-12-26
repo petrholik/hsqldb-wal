@@ -721,7 +721,11 @@ public final class Constraint implements SchemaObject {
                 return ArrayUtil.containsAll(colIndexes, core.mainCols);
 
             case SchemaObject.ConstraintTypes.MAIN :
-                return false;
+
+                // both sides of a reference to the same table are dropped
+                return core.mainTable == core.refTable
+                       && ArrayUtil.containsAll(colIndexes, core.mainCols)
+                       && ArrayUtil.containsAll(colIndexes, core.refCols);
 
             case SchemaObject.ConstraintTypes.FOREIGN_KEY :
                 return ArrayUtil.containsAll(colIndexes, core.refCols);
