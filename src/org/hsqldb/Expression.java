@@ -1077,15 +1077,14 @@ public class Expression implements Cloneable {
                 queryExpression.resolveTypes(session);
                 table.prepareTable(session);
 
-                nodeDataTypes = queryExpression.getColumnTypes();
-                dataType      = nodeDataTypes[0];
+                Type[] columnTypes = queryExpression.getColumnTypes();
 
-                if (nodeDataTypes.length > 1) {
+                if (columnTypes.length > 1) {
                     throw Error.error(ErrorCode.X_42564);
                 }
 
                 dataType = new ArrayType(
-                    dataType,
+                    columnTypes[0],
                     ArrayType.defaultLargeArrayCardinality);
                 break;
             }
@@ -1579,21 +1578,6 @@ public class Expression implements Cloneable {
     public Result getResult(Session session) {
 
         switch (opType) {
-
-            case OpTypes.ARRAY : {
-                RowSetNavigatorData navigator = table.getNavigator(session);
-                Object[]            array     = new Object[navigator.getSize()];
-
-                navigator.beforeFirst();
-
-                for (int i = 0; navigator.next(); i++) {
-                    Object[] data = navigator.getCurrent();
-
-                    array[i] = data[0];
-                }
-
-                return Result.newPSMResult(array);
-            }
 
             case OpTypes.TABLE_SUBQUERY : {
                 table.materialiseCorrelated(session);
