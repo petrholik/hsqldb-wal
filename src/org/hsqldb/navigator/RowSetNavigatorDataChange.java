@@ -94,9 +94,5 @@ public interface RowSetNavigatorDataChange extends RangeIterator {
      */
     int[] getChangedColumns(Row row);
 
-    boolean containsDeletedRow(Row row);
-
-    boolean containsUpdatedRow(Row row, Row refRow, int[] keys);
-
     RangeIterator getUpdateRowIterator();
 }

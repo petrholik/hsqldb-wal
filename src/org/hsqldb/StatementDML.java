@@ -37,6 +37,7 @@ import org.hsqldb.RangeGroup.RangeGroupSimple;
 import org.hsqldb.error.Error;
 import org.hsqldb.error.ErrorCode;
 import org.hsqldb.error.HsqlException;
+import org.hsqldb.index.Index;
 import org.hsqldb.lib.ArrayUtil;
 import org.hsqldb.lib.HsqlDeque;
 import org.hsqldb.lib.LongKeyHashMap;
@@ -2235,6 +2236,11 @@ public class StatementDML extends StatementDMQL {
                 continue;
             }
 
+            // checked by checkRemovedKeys() after the changes
+            if (action == SchemaObject.ReferentialAction.NO_ACTION) {
+                continue;
+            }
+
             if (!delete) {
                 if (!ArrayUtil.haveCommonElement(changedCols,
                                                  c.core.mainCols)) {
@@ -2354,20 +2360,6 @@ public class StatementDML extends StatementDMQL {
                         break;
                     }
 
-                    case SchemaObject.ReferentialAction.NO_ACTION :
-                        if (delete) {
-                            if (navigator.containsDeletedRow(refRow)) {
-                                continue;
-                            }
-                        } else {
-                            if (navigator.containsUpdatedRow(row,
-                                                             refRow,
-                                                             c.core.mainCols)) {
-                                continue;
-                            }
-                        }
-
-                    // fall through
                     case SchemaObject.ReferentialAction.RESTRICT : {
                         if (session.database.txManager.isChangedByOther(session,
                                 refRow)) {
@@ -2375,18 +2367,13 @@ public class StatementDML extends StatementDMQL {
                             continue;
                         }
 
-                        int errorCode =
-                            c.getDeleteAction()
-                            == SchemaObject.ReferentialAction.NO_ACTION
-                            ? ErrorCode.X_23504
-                            : ErrorCode.X_23001;
                         String[] info = getConstraintInfo(c);
 
                         refiterator.release();
 
                         throw Error.error(
                             null,
-                            errorCode,
+                            ErrorCode.X_23001,
                             ErrorCode.CONSTRAINT,
                             info);
                     }
@@ -2561,15 +2548,15 @@ public class StatementDML extends StatementDMQL {
     }
 
     /**
-     * Checks that no other transaction has added references to the keys that
-     * the statement has removed.
+     * Checks that there are no references to the keys that the statement has
+     * removed: neither those of a constraint without a referential action,
+     * nor those added by other transactions.
      */
     private static void checkRemovedKeys(
             Session session,
             RowSetNavigatorDataChange navigator) {
 
-        if (!session.database.txManager.isMVCC()
-                || !session.database.isReferentialIntegrity()) {
+        if (!session.database.isReferentialIntegrity()) {
             return;
         }
 
@@ -2589,6 +2576,14 @@ public class StatementDML extends StatementDMQL {
                             oldData,
                             data,
                             c.core.mainCols) != 0) {
+                    int action = data == null
+                                 ? c.getDeleteAction()
+                                 : c.getUpdateAction();
+
+                    if (action == SchemaObject.ReferentialAction.NO_ACTION) {
+                        checkNoReference(session, c, oldData);
+                    }
+
                     session.database.txManager.checkRemovedKey(
                         session,
                         c,
@@ -2598,6 +2593,84 @@ public class StatementDML extends StatementDMQL {
         }
 
         navigator.beforeFirst();
+    }
+
+    /**
+     * Checks that no row has a key that was removed from the referenced table.
+     */
+    private static void checkNoReference(
+            Session session,
+            Constraint c,
+            Object[] key) {
+
+        Row refRow = findCurrentRow(
+            session,
+            c.findFkRef(session, key),
+            c.core.refIndex,
+            key,
+            c.core.mainCols);
+
+        if (refRow == null) {
+            return;
+        }
+
+        // another row may have got the key in the same statement
+        Row mainRow = findCurrentRow(
+            session,
+            c.findUniqueRows(session, key),
+            c.core.mainIndex,
+            key,
+            c.core.mainCols);
+
+        if (mainRow != null) {
+            return;
+        }
+
+        if (session.database.txManager.isChangedByOther(session, refRow)) {
+            session.database.txManager.repeatAfterChange(session, refRow);
+        }
+
+        throw Error.error(
+            null,
+            ErrorCode.X_23504,
+            ErrorCode.CONSTRAINT,
+            getConstraintInfo(c));
+    }
+
+    private static Row findCurrentRow(
+            Session session,
+            RowIterator it,
+            Index index,
+            Object[] key,
+            int[] keyColumns) {
+
+        Row changedRow = null;
+
+        try {
+            while (it.next()) {
+                Row row = it.getCurrentRow();
+
+                if (index.compareRowNonUnique(session,
+                                              row.getData(),
+                                              key,
+                                              keyColumns) != 0) {
+                    break;
+                }
+
+                if (row.isCurrentSystemVersion()) {
+                    if (!session.database.txManager.isChangedByOther(session,
+                            row)) {
+                        return row;
+                    }
+
+                    changedRow = row;
+                }
+            }
+        } finally {
+            it.release();
+        }
+
+        return changedRow;
     }
 
     static String[] getConstraintInfo(Constraint c) {

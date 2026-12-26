@@ -248,59 +248,6 @@ public class RowSetNavigatorDataChangeMemory
                : (int[]) list.getThirdValueAt(lookup);
     }
 
-    public boolean containsDeletedRow(Row refRow) {
-
-        int lookup = list.getLookup(refRow.getId());
-
-        if (lookup == -1) {
-            return false;
-        }
-
-        Object[] currentData = (Object[]) list.getSecondValueAt(lookup);
-
-        return currentData == null;
-    }
-
-    public boolean containsUpdatedRow(Row row, Row refRow, int[] keys) {
-
-        int lookup = list.getLookup(refRow.getId());
-
-        if (lookup > -1) {
-            return true;
-        }
-
-        Object[] rowData = row.getData();
-
-        outerloop:
-        for (int i = 0; i < size; i++) {
-            Row oldRow = list.getValueAt(i);
-
-            if (oldRow.getTable() != row.getTable()) {
-                continue;
-            }
-
-            Type[]   types = row.getTable().getColumnTypes();
-            Object[] data  = (Object[]) list.getSecondValueAt(i);
-
-            // the row is deleted by the same MERGE
-            if (data == null) {
-                continue;
-            }
-
-            for (int j = 0; j < keys.length; j++) {
-                int pos = keys[j];
-
-                if (types[pos].compare(session, rowData[pos], data[pos]) != 0) {
-                    continue outerloop;
-                }
-            }
-
-            return true;
-        }
-
-        return false;
-    }
-
     public void removeCurrent() {}
 
     public long getRowId() {

@@ -1601,9 +1601,10 @@
       (the parent table) has referencing rows in the referencing table and it
       is deleted or modified with any SQL statement. The default is NO ACTION.
       This means the SQL statement that causes the DELETE or UPDATE is
-      terminated with an exception. The RESTRICT option is similar and works
-      exactly the same without deferrable constraints (which are not allowed
-      by HyperSQL). The other three options, CASCADE, SET NULL and SET DEFAULT
+      terminated with an exception, if a referencing row has no parent after
+      all the changes of the statement. The RESTRICT option is similar and
+      works exactly the same without deferrable constraints (which are not
+      allowed by HyperSQL). The other three options, CASCADE, SET NULL and SET DEFAULT
       all allow the DELETE or UPDATE statement to complete. With DELETE
       statements the CASCADE option results in the referencing rows to be
       deleted. With UPDATE statements, the changes to the values of the

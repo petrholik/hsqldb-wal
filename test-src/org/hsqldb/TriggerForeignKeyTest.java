@@ -221,14 +221,7 @@ public class TriggerForeignKeyTest extends TestCase {
                                 assertEquals(message, before, state(s));
                             }
 
-                            // a changed key of a referenced row in the same
-                            // table is not checked without an action
-                            if (!action.endsWith("ACTION")
-                                    && !action.equals("RESTRICT")
-                                    || !sql.contains(" s ")) {
-                                checkIntegrity(s, message);
-                            }
-
+                            checkIntegrity(s, message);
                             c.rollback();
                             assertEquals(message, before, state(s));
                         }
