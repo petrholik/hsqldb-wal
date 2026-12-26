@@ -1671,13 +1671,18 @@ public class LobManager {
                 return result;
             }
 
-            long newLength = ((ResultLob) result).getBlockLength();
+            // two bytes for each character
+            long newLength = ((ResultLob) result).getBlockLength() / 2;
 
             if (newLength < length) {
-                Result trunc = truncate(lobID, newLength);
+                Result actionResult = truncate(lobID, newLength);
+
+                if (actionResult.isError()) {
+                    return actionResult;
+                }
             }
 
-            return result;
+            return ResultLob.newLobSetResponse(lobID, newLength);
         } finally {
             writeLock.unlock();
         }

@@ -676,18 +676,21 @@ public class SessionData {
 
     ClobData createClobFromFile(String filename, String encoding) {
 
-        File        file       = getFile(filename);
-        long        fileLength = file.length();
-        InputStream is         = null;
+        File        file = getFile(filename);
+        InputStream is   = null;
 
         try {
-            ClobData clob = session.createClob(fileLength);
-
             is = new FileInputStream(file);
 
             Reader reader = new InputStreamReader(is, encoding);
 
-            allocateClobSegments(clob.getId(), 0, reader);
+            // the number of characters is not known before the file is read
+            ClobData clob   = session.createClob(0);
+            Result   result = allocateClobSegments(clob.getId(), 0, reader);
+
+            if (result.isError()) {
+                throw result.getException();
+            }
 
             return clob;
         } catch (IOException e) {
@@ -712,10 +715,14 @@ public class SessionData {
 
             is = new FileInputStream(file);
 
-            database.lobManager.setBytesForNewBlob(
+            Result result = database.lobManager.setBytesForNewBlob(
                 blob.getId(),
                 is,
                 fileLength);
+
+            if (result.isError()) {
+                throw result.getException();
+            }
 
             return blob;
         } catch (IOException e) {
