@@ -166,6 +166,9 @@ insert into tident values (12, default);
 */select * from tident order by cola
 -- SHUTDOWN is necessary for test1
 
+CREATE TABLE TEST_DATE_TABLE(ID INT PRIMARY KEY, TEST_TIME TIME);
+INSERT INTO TEST_DATE_TABLE VALUES (1, '09:15:00'), (2, '12:00:00'), (3, '17:20:00');
+
 /*r
  17:20:00
 */SELECT TEST_TIME FROM TEST_DATE_TABLE LIMIT 1 OFFSET 2

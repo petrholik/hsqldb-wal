@@ -228,8 +228,9 @@ LOBs included. The default run tries 250 such moments, a full run tries all of
 them.
 
 All these tests and HSQLDB's own tests run before each release. 71 of HSQLDB's own
-tests already failed before this fork changed anything. Those that still do are
-listed in [testkit/ignored](testkit/ignored) and do not stop the build.
+tests already failed before this fork changed anything. All of them pass now: some
+found bugs that are fixed here, the others were wrong themselves or were not set up
+properly.
 
 ## Moving from plain HSQLDB
 

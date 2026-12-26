@@ -124,7 +124,29 @@ public class JDBCSQLXMLTest extends BaseJdbcTestCase {
         Node expectedRoot = expectedResult.getNode();
         Node actualRoot = actualResult.getNode();
 
+        removeDtdComments(expectedRoot);
+        removeDtdComments(actualRoot);
+
         assertNodeEquals(expectedRoot, actualRoot);
+    }
+
+    /**
+     * The XML transformer of Java adds the comments of the external DTD to the
+     * document. The text of a document that was read once has them already, and
+     * gets them for the second time when it is read again.
+     */
+    private static void removeDtdComments(Node document) {
+        Node node = document.getFirstChild();
+
+        while (node != null) {
+            Node next = node.getNextSibling();
+
+            if (node.getNodeType() == Node.COMMENT_NODE) {
+                document.removeChild(node);
+            }
+
+            node = next;
+        }
     }
 
     protected void assertNodeEquals(Node n1, Node n2) {

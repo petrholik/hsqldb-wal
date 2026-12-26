@@ -1,4 +1,0 @@
-cached-locks script TestSelfCreate.txt
-cached-mvcc script TestSelfCreate.txt
-memory-locks script TestSelfCreate.txt
-memory-mvcc script TestSelfCreate.txt

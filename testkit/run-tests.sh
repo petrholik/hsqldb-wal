@@ -29,12 +29,12 @@
 # POSSIBILITY OF SUCH DAMAGE.
 #
 # Builds HSQLDB and its tests, runs the test suites and fails on every failing
-# test that testkit/ignored/<suite>.txt does not list: the failures of plain
-# HSQLDB's own tests, ignored for now. Ignored tests that pass again are
-# reported. testkit/ignored/flaky.txt lists the tests that fail only now and
-# then; they count neither way. Exit status 1 means a failing test that is not ignored or a suite
-# that did not finish. The Maven build runs this in its test phase, so a
-# failing test stops the build and the release.
+# test that testkit/ignored/<suite>.txt does not list. The lists are empty, all
+# tests pass. Ignored tests that pass again are reported. The tests listed in
+# testkit/ignored/flaky.txt, if there is one, count neither way. Exit status 1
+# means a failing test that is not ignored or a suite that did not finish. The
+# Maven build runs this in its test phase, so a failing test stops the build and
+# the release.
 #
 # usage: testkit/run-tests.sh [--update-ignored] [--coverage] [--suites a,b]
 #   --suites           selfscripts,roundtrip,alltests,junit (default: all)

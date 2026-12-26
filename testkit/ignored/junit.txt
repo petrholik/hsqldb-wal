@@ -1,3 +1,0 @@
-org.hsqldb.jdbc.JDBCSQLXMLTest#testGetBinaryStream
-org.hsqldb.jdbc.JDBCSQLXMLTest#testGetCharacterStream
-org.hsqldb.jdbc.JDBCSQLXMLTest#testGetString
