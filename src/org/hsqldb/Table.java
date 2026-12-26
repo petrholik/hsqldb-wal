@@ -2755,13 +2755,20 @@ public class Table extends TableBase implements SchemaObject {
      *  Enforce max field sizes according to SQL column definition.
      *  SQL92 13.8
      */
-    public void enforceTypeLimits(Session session, Object[] data) {
+    private void enforceTypeLimits(
+            Session session,
+            Object[] data,
+            boolean generated) {
 
         int i = 0;
 
         try {
             for (; i < columnCount; i++) {
-                data[i] = colTypes[i].convertToTypeLimits(session, data[i]);
+                if (colGenerated[i] == generated) {
+                    data[i] = colTypes[i].convertToTypeLimits(
+                        session,
+                        data[i]);
+                }
             }
         } catch (HsqlException e) {
             int code = e.getErrorCode();
@@ -3036,11 +3043,14 @@ public class Table extends TableBase implements SchemaObject {
 
     public void generateAndCheckData(Session session, Object[] data) {
 
-        if (hasGeneratedValues || systemPeriod != null) {
-            setGeneratedColumns(session, data);
-        }
+        setSystemPeriodColumns(session, data);
+        enforceTypeLimits(session, data, false);
 
-        enforceTypeLimits(session, data);
+        // from the values that are stored
+        if (hasGeneratedValues) {
+            setGeneratedValues(session, data, data);
+            enforceTypeLimits(session, data, true);
+        }
 
         if (hasDomainColumns || hasNotNullColumns) {
             enforceRowConstraints(session, data);
@@ -3310,21 +3320,52 @@ public class Table extends TableBase implements SchemaObject {
 
     public void setGeneratedColumns(Session session, Object[] data) {
 
+        setSystemPeriodColumns(session, data);
+
         if (hasGeneratedValues) {
-            for (int i = 0; i < colGenerated.length; i++) {
-                if (colGenerated[i]) {
-                    ColumnSchema column = getColumn(i);
-                    Expression   e      = column.getGeneratingExpression();
-                    RangeIterator range =
-                        session.sessionContext.getCheckIterator(
-                            getDefaultRanges()[0]);
+            Object[] values = data.clone();
 
-                    range.setCurrent(data);
+            for (int i = 0; i < columnCount; i++) {
+                if (!colGenerated[i]) {
+                    try {
+                        values[i] = colTypes[i].convertToTypeLimits(
+                            session,
+                            values[i]);
+                    } catch (HsqlException e) {
 
-                    data[i] = e.getValue(session, colTypes[i]);
+                        // refused later, unless a trigger changes the value
+                    }
                 }
             }
+
+            setGeneratedValues(session, values, data);
         }
+    }
+
+    /**
+     * Calculates the generated columns from the values, which must be within
+     * the limits of the types of the columns.
+     */
+    private void setGeneratedValues(
+            Session session,
+            Object[] values,
+            Object[] data) {
+
+        RangeIterator range = session.sessionContext.getCheckIterator(
+            getDefaultRanges()[0]);
+
+        for (int i = 0; i < colGenerated.length; i++) {
+            if (colGenerated[i]) {
+                Expression e = getColumn(i).getGeneratingExpression();
+
+                range.setCurrent(values);
+
+                data[i] = e.getValue(session, colTypes[i]);
+            }
+        }
+    }
+
+    private void setSystemPeriodColumns(Session session, Object[] data) {
 
         if (systemPeriod != null) {
             data[systemPeriodStartColumn] = session.getTransactionUTC();
