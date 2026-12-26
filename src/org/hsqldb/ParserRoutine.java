@@ -2650,6 +2650,20 @@ public class ParserRoutine extends ParserTable {
             }
         }
 
+        // they are here in the script, and they were accepted before WHEN
+        if (!hasQueueSize && Tokens.T_QUEUE.equals(token.tokenString)) {
+            read();
+
+            queueSize    = readInteger();
+            hasQueueSize = true;
+        }
+
+        if (!isNowait && Tokens.T_NOWAIT.equals(token.tokenString)) {
+            read();
+
+            isNowait = true;
+        }
+
         if (isForEachRow == null) {
             isForEachRow = Boolean.FALSE;
         }
