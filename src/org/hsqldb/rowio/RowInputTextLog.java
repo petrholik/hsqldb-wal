@@ -353,7 +353,7 @@ public class RowInputTextLog extends RowInputBase implements RowInputInterface {
 
         return (IntervalMonthData) scanner.newInterval(
             (String) value,
-            ((IntervalType) type).getStoredType());
+            ((IntervalType) type).getLargestType());
     }
 
     protected IntervalSecondData readDaySecondInterval(Type type) {
@@ -366,7 +366,7 @@ public class RowInputTextLog extends RowInputBase implements RowInputInterface {
 
         return (IntervalSecondData) scanner.newInterval(
             (String) value,
-            ((IntervalType) type).getStoredType());
+            ((IntervalType) type).getLargestType());
     }
 
     protected Boolean readBoole() {

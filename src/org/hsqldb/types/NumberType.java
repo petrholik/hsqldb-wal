@@ -857,8 +857,7 @@ public final class NumberType extends Type {
                 case Types.SQL_INTERVAL_MONTH :
                 case Types.SQL_INTERVAL_DAY :
                 case Types.SQL_INTERVAL_HOUR :
-                case Types.SQL_INTERVAL_MINUTE :
-                case Types.SQL_INTERVAL_SECOND : {
+                case Types.SQL_INTERVAL_MINUTE : {
                     double value =
                         ((IntervalType) otherType).convertToDoubleStartUnits(
                             a);
@@ -868,6 +867,11 @@ public final class NumberType extends Type {
                         Double.valueOf(value),
                         Type.SQL_DOUBLE);
                 }
+
+                case Types.SQL_INTERVAL_SECOND :
+                    a = ((IntervalType) otherType).getSecondPart(null, a);
+
+                    return convertToType(session, a, Type.SQL_DECIMAL_DEFAULT);
             }
         }
 

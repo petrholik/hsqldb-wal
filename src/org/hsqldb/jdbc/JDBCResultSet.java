@@ -7155,12 +7155,12 @@ public class JDBCResultSet implements ResultSet {
                 }
 
                 IntervalMonthData v      = (IntervalMonthData) source;
-                int               months = v.getMonths();
+                long              months = v.getMonths();
 
                 if (sourceType.typeCode == Types.SQL_INTERVAL_MONTH) {
-                    o = Period.ofMonths(months);
+                    o = Period.ofMonths((int) months);
                 } else {
-                    o = Period.of(months / 12, months % 12, 0);
+                    o = Period.of((int) (months / 12), (int) (months % 12), 0);
                 }
 
                 break;

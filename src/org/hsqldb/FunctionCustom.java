@@ -1151,7 +1151,7 @@ public class FunctionCustom extends FunctionSQL {
 
                     case Tokens.MINUTE :
                     case Tokens.SQL_TSI_MINUTE :
-                        t = Type.SQL_INTERVAL_MINUTE_MAX_PRECISION;
+                        t = Type.SQL_INTERVAL_MINUTE.getLargestType();
                         o = IntervalSecondData.newIntervalMinute(units, t);
 
                         return dataType.add(session, source, o, t);
@@ -1280,7 +1280,7 @@ public class FunctionCustom extends FunctionSQL {
 
                     case Tokens.MINUTE :
                     case Tokens.SQL_TSI_MINUTE :
-                        t = Type.SQL_INTERVAL_MINUTE_MAX_PRECISION;
+                        t = Type.SQL_INTERVAL_MINUTE.getLargestType();
 
                         return Long.valueOf(
                             t.convertToLongEndUnits(t.subtract(session,

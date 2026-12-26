@@ -431,7 +431,9 @@ public class ExpressionAggregate extends Expression {
                     case Types.SQL_INTERVAL_SECOND :
                         return IntervalType.newIntervalType(
                             dataType.typeCode,
-                            DTIType.maxIntervalPrecision,
+                            dataType.typeCode == Types.SQL_INTERVAL_SECOND
+                            ? DTIType.maxIntervalSecondPrecision
+                            : DTIType.maxIntervalPrecision,
                             dataType.scale);
 
                     default :

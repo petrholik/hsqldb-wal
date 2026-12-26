@@ -362,7 +362,8 @@ public final class IntervalType extends DTIType {
             return other.getAggregateType(this);
         }
 
-        if (!other.isIntervalType()) {
+        if (!other.isIntervalType()
+                || isYearMonth != ((IntervalType) other).isYearMonth) {
             throw Error.error(ErrorCode.X_42562);
         }
 
@@ -402,7 +403,7 @@ public final class IntervalType extends DTIType {
 
             case OpTypes.DIVIDE :
                 if (other.isNumberType()) {
-                    return this;
+                    return getIntervalType(this, maxIntervalPrecision, scale);
                 } else if (other.isIntervalType()) {
                     IntervalType otherType = (IntervalType) other;
 
@@ -419,20 +420,29 @@ public final class IntervalType extends DTIType {
                 if (other.isDateTimeType()) {
                     return other.getCombinedType(session, this, operation);
                 } else if (other.isIntervalType()) {
-                    IntervalType newType = (IntervalType) getAggregateType(
-                        other);
-
-                    return getIntervalType(newType, maxIntervalPrecision, 0);
+                    return getSumType(other);
                 }
 
                 break;
 
             case OpTypes.SUBTRACT :
+                if (other.isIntervalType()) {
+                    return getSumType(other);
+                }
+
+            // fall through
             default :
                 return getAggregateType(other);
         }
 
         throw Error.error(ErrorCode.X_42562);
+    }
+
+    private Type getSumType(Type other) {
+
+        IntervalType type = (IntervalType) getAggregateType(other);
+
+        return getIntervalType(type, maxIntervalPrecision, type.scale);
     }
 
     public int compare(Session session, Object a, Object b) {
@@ -697,9 +707,12 @@ public final class IntervalType extends DTIType {
             Period            v;
 
             if (typeCode == Types.SQL_INTERVAL_MONTH) {
-                v = Period.ofMonths(months.units);
+                v = Period.ofMonths((int) months.units);
             } else {
-                v = Period.of(months.units / 12, months.units % 12, 0);
+                v = Period.of(
+                    (int) (months.units / 12),
+                    (int) (months.units % 12),
+                    0);
             }
 
             return v;
@@ -1048,39 +1061,16 @@ public final class IntervalType extends DTIType {
             b = temp;
         }
 
-        boolean isNumberDiv = b instanceof Number;
+        boolean    isNumberDiv = b instanceof Number;
+        BigDecimal units       = getDecimalUnits(a);
+        BigDecimal factor      = isNumberDiv
+                                 ? (BigDecimal) factorType.convertToDefaultType(
+                                     null,
+                                     b)
+                                 : getDecimalUnits(b);
 
-        if (divide) {
-            if (isNumberDiv) {
-                if (NumberType.isZero(b)) {
-                    throw Error.error(ErrorCode.X_22012);
-                }
-            } else {
-                if (isYearMonth) {
-                    if (((IntervalMonthData) b).units == 0) {
-                        throw Error.error(ErrorCode.X_22012);
-                    }
-                } else {
-                    if (((IntervalSecondData) b).units == 0) {
-                        throw Error.error(ErrorCode.X_22012);
-                    }
-                }
-            }
-        }
-
-        BigDecimal factor = (BigDecimal) factorType.convertToDefaultType(
-            null,
-            b);
-        BigDecimal units;
-
-        if (isYearMonth) {
-            units = BigDecimal.valueOf(((IntervalMonthData) a).units);
-        } else {
-            long value =
-                ((IntervalSecondData) a).units * DTIType.nanoScaleFactors[0]
-                + ((IntervalSecondData) a).nanos;
-
-            units = BigDecimal.valueOf(value, 9);
+        if (divide && factor.signum() == 0) {
+            throw Error.error(ErrorCode.X_22012);
         }
 
         BigDecimal result = divide
@@ -1089,6 +1079,10 @@ public final class IntervalType extends DTIType {
                                 units,
                                 factor)
                             : (BigDecimal) factorType.multiply(units, factor);
+
+        if (!isNumberDiv && !isYearMonth) {
+            return result;
+        }
 
         if (NumberType.compareToLongLimits(result) != 0) {
             throw Error.error(ErrorCode.X_22015);
@@ -1109,12 +1103,21 @@ public final class IntervalType extends DTIType {
                 this,
                 true);
         } else {
-            if (isYearMonth) {
-                return Long.valueOf(result.longValue());
-            } else {
-                return result;
-            }
+            return Long.valueOf(result.longValue());
         }
+    }
+
+    /** the months or the seconds with their fraction */
+    private static BigDecimal getDecimalUnits(Object interval) {
+
+        if (interval instanceof IntervalMonthData) {
+            return BigDecimal.valueOf(((IntervalMonthData) interval).units);
+        }
+
+        IntervalSecondData data = (IntervalSecondData) interval;
+
+        return BigDecimal.valueOf(data.units).add(
+            BigDecimal.valueOf(data.nanos, DTIType.maxFractionPrecision));
     }
 
     String intervalMonthToString(Object a) {
@@ -1209,11 +1212,12 @@ public final class IntervalType extends DTIType {
     }
 
     /**
-     * Returns the type for reading the values of this type from the .script
-     * file. Those stored by the versions that did not check all the limits can
-     * be larger.
+     * Returns a type with the same fields for the largest values. It is used
+     * for the differences between datetime values and for reading the .script
+     * file, because the values stored by the versions that did not check all
+     * the limits can be larger than those of this type.
      */
-    public IntervalType getStoredType() {
+    public IntervalType getLargestType() {
         return getIntervalType(
             typeCode,
             startIntervalType,
@@ -1721,7 +1725,7 @@ public final class IntervalType extends DTIType {
         switch (part) {
 
             case Types.SQL_INTERVAL_YEAR :
-                return ((IntervalMonthData) interval).units / 12;
+                return (int) (((IntervalMonthData) interval).units / 12);
 
             case Types.SQL_INTERVAL_MONTH :
                 units = ((IntervalMonthData) interval).units;
@@ -1827,7 +1831,7 @@ public final class IntervalType extends DTIType {
             case Types.SQL_INTERVAL_HOUR :
             case Types.SQL_INTERVAL_MINUTE :
             case Types.SQL_INTERVAL_SECOND : {
-                double seconds = ((IntervalSecondData) interval).units;
+                double seconds = convertToDouble(interval);
 
                 return (seconds / DTIType.yearToSecondFactors[startPartIndex]);
             }

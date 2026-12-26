@@ -2862,17 +2862,21 @@ public final class DateTimeType extends DTIType {
         return new TimeData((int) seconds, nanos, source.zone);
     }
 
-    /* @todo - overflow */
     public static TimestampData addMonths(
             Session session,
             TimestampData source,
-            int months) {
+            long months) {
+
+        // more than the whole range of the years
+        if (months > 10000 * 12 || months < -10000 * 12) {
+            throw Error.error(ErrorCode.X_22008);
+        }
 
         int      n   = source.nanos;
         Calendar cal = session.getCalendarGMT();
 
         cal.setTimeInMillis(source.seconds * millisInSecond);
-        cal.add(Calendar.MONTH, months);
+        cal.add(Calendar.MONTH, (int) months);
 
         return new TimestampData(
             cal.getTimeInMillis() / millisInSecond,

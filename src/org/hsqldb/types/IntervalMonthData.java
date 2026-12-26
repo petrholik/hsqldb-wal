@@ -43,7 +43,7 @@ import org.hsqldb.error.ErrorCode;
  */
 public class IntervalMonthData {
 
-    public final int units;
+    public final long units;
 
     public static IntervalMonthData newInterval(double value, int typeCode) {
 
@@ -76,11 +76,11 @@ public class IntervalMonthData {
             months -= (months % 12);
         }
 
-        this.units = (int) months;
+        this.units = months;
     }
 
     public IntervalMonthData(long months) {
-        this.units = (int) months;
+        this.units = months;
     }
 
     public boolean equals(Object other) {
@@ -93,7 +93,7 @@ public class IntervalMonthData {
     }
 
     public int hashCode() {
-        return units;
+        return (int) units;
     }
 
     public int compareTo(IntervalMonthData b) {
@@ -107,7 +107,7 @@ public class IntervalMonthData {
         }
     }
 
-    public int getMonths() {
+    public long getMonths() {
         return units;
     }
 

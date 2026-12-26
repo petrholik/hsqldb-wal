@@ -290,7 +290,7 @@ public class ExpressionArithmetic extends Expression {
 
                 dataType = nodes[LEFT].dataType;
 
-                if (!dataType.isNumberType()) {
+                if (!dataType.isNumberType() && !dataType.isIntervalType()) {
                     throw Error.error(ErrorCode.X_42563);
                 }
 
@@ -719,6 +719,12 @@ public class ExpressionArithmetic extends Expression {
                 return dataType.multiply(a, b);
 
             case OpTypes.DIVIDE :
+                if (nodes[RIGHT].dataType.isIntervalType()) {
+
+                    // the result of the division by an interval is a number
+                    return nodes[LEFT].dataType.divide(session, a, b);
+                }
+
                 return dataType.divide(session, a, b);
 
             case OpTypes.CONCAT :

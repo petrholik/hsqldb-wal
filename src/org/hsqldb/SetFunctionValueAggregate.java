@@ -530,12 +530,12 @@ public class SetFunctionValueAggregate implements SetFunction {
                             return new IntervalSecondData(
                                 bi.longValue(),
                                 fraction,
-                                (IntervalType) type,
+                                (IntervalType) returnType,
                                 true);
                         } else {
                             return IntervalMonthData.newIntervalMonth(
                                 bi.longValue(),
-                                (IntervalType) type);
+                                (IntervalType) returnType);
                         }
                     }
 

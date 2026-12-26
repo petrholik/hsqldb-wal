@@ -502,9 +502,9 @@ public abstract class DTIType extends Type {
 
     BigDecimal getSecondPart(long seconds, long nanos) {
 
-        seconds *= DTIType.precisionLimits[scale];
-        seconds += nanos / DTIType.nanoScaleFactors[scale];
-
-        return BigDecimal.valueOf(seconds, scale);
+        return BigDecimal.valueOf(seconds).add(
+            BigDecimal.valueOf(
+                nanos / DTIType.nanoScaleFactors[scale],
+                scale));
     }
 }

@@ -1969,12 +1969,14 @@ SELECT obj FROM movies WHERE director LIKE 'Luc%'
     to single-field INTERVAL types, while HyperSQL allows casting to
     multi-field types as well.</para>
 
-    <para>An interval value can be cast to a numeric type. In this case the
-    interval value is first converted to a single-field INTERVAL type with the
-    same field as the least significant filed of the interval value. The value
-    is then converted to the target type. For example, CAST (INTERVAL '1-11'
-    YEAR TO MONTH AS INT) evaluates to INTERVAL '23' MONTH, and then
-    23.</para>
+    <para>An interval value can be cast to a numeric type. The result is the
+    number of the units of the most significant field of the interval type,
+    including the fraction for the other fields if the target type can store
+    it. For example, CAST (INTERVAL '90' MINUTE AS INT) evaluates to 90, CAST
+    (INTERVAL '1.5' SECOND AS DECIMAL(4,2)) to 1.50 and CAST (INTERVAL '1:30'
+    HOUR TO MINUTE AS DECIMAL(4,2)) also to 1.50. A value can be cast to the
+    type with the required field first: CAST (CAST (INTERVAL '1-11' YEAR TO
+    MONTH AS INTERVAL MONTH) AS INT) evaluates to 23.</para>
 
     <para>An interval value can be cast into a character type, which results
     in an INTERVAL literal. A character value can be cast into an INTERVAL
@@ -1990,7 +1992,11 @@ SELECT obj FROM movies WHERE director LIKE 'Luc%'
 
     <para>An interval value can be multiplied or divided by a numeric value.
     Again, the value is converted to a numeric, which is then multiplied or
-    divided, before converting back to the original interval type.</para>
+    divided, before converting back to the original interval type. An interval
+    value can also be divided by another interval value that is based on the
+    same field, MONTH or SECOND. The result is a number, a BIGINT for the
+    intervals that are based on MONTH and a DECIMAL for those that are based
+    on SECOND.</para>
 
     <para>An interval value is negated by simply prefixing with the minus
     sign.</para>
