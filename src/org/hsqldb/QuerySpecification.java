@@ -961,7 +961,12 @@ public class QuerySpecification extends QueryExpression {
                 } else if (rightRange.getColumnExpression(name) == null
                            && (!range.isLeftJoin || range.isRightJoin)) {
                     if (range.isLeftJoin && range.isRightJoin) {
-                        e = new ExpressionLogical(col, e.getRightNode());
+
+                        // the value of the tables on the left only, the column
+                        // of the right table is added to the other list below
+                        e = new ExpressionLogical(
+                            new ExpressionColumn(col.nodes, name),
+                            e.getRightNode());
                     }
 
                     col.nodes = (Expression[]) ArrayUtil.resizeArray(

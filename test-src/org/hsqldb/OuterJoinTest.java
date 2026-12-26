@@ -41,6 +41,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Random;
+import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.hsqldb.testbase.ForSubject;
@@ -174,6 +175,201 @@ public class OuterJoinTest extends TestCase {
         testRandom(6, 1000, "(SELECT MIN(id) id, x, MAX(y) y FROM # WHERE id"
                    + " <> o.k GROUP BY x, id)");
         testRandom(7, 500, "(SELECT * FROM # WHERE id <> o.k OFFSET 0 ROWS)");
+    }
+
+    /** a row without a key does not match when more tables are joined */
+    public void testUsing() throws Exception {
+
+        st.execute("CREATE TABLE a(k INT, x INT)");
+        st.execute("CREATE TABLE b(k INT, y INT)");
+        st.execute("CREATE TABLE c(k INT, z INT)");
+        st.execute("INSERT INTO a VALUES (2, 1)");
+        st.execute("INSERT INTO b VALUES (NULL, 10), (4, 11)");
+        st.execute("INSERT INTO c VALUES (4, 21), (5, 22), (NULL, 23)");
+        check("[[2, 1, null, null], [4, null, 11, 21], [5, null, null, 22],"
+              + " [null, null, 10, null], [null, null, null, 23]]",
+              "SELECT * FROM a FULL JOIN b USING (k) FULL JOIN c USING (k)");
+        check("[[2, 1, null, null], [4, null, 11, 21],"
+              + " [null, null, 10, null]]",
+              "SELECT * FROM a FULL JOIN b USING (k) LEFT JOIN c USING (k)");
+        check("[[4, null, 11, 21]]",
+              "SELECT * FROM a FULL JOIN b USING (k) JOIN c USING (k)");
+        check("[[4, null, 11, 21], [5, null, null, 22],"
+              + " [null, null, null, 23]]",
+              "SELECT * FROM a NATURAL FULL JOIN b NATURAL RIGHT JOIN c");
+        testRandomUsing(false);
+    }
+
+    private Integer[][][] usingTables;
+
+    private void testRandomUsing(boolean columnLists) throws SQLException {
+
+        Random random = new Random(1);
+        int[]  counts = new int[4];
+
+        for (int i = 0; i < 2000; i++) {
+            testRandomUsing(random, i, counts, columnLists);
+        }
+
+        for (int count : counts) {
+            assertTrue(Arrays.toString(counts), count > 200);
+        }
+    }
+
+    private void testRandomUsing(Random random, int i, int[] counts,
+                                 boolean columnLists) throws SQLException {
+
+        if (i % 50 == 0) {
+            usingTables = createTables(random);
+        }
+
+        String[]      types   = { "INNER", "LEFT", "RIGHT", "FULL" };
+        int           size    = 2 + random.nextInt(3);
+        int           keys    = 1 + random.nextInt(2);
+        String[][]    names   = new String[size][3];
+        StringBuilder sql     = new StringBuilder("SELECT * FROM ");
+        List<TreeMap<String, Integer>> rows = null;
+
+        // k0 and k1 are any of the columns, the names of the others differ
+        for (int t = 0; t < size; t++) {
+            int first = random.nextInt(3);
+
+            for (int j = 0; j < 3; j++) {
+                int n = (j + first) % 3;
+
+                names[t][j] = n < keys ? "K" + n : "C" + t + j;
+            }
+
+            String type = types[random.nextInt(4)];
+
+            if (t > 0) {
+                sql.append(' ');
+
+                if (random.nextInt(3) == 0) {
+                    sql.append("NATURAL ").append(type).append(" JOIN ");
+                } else {
+                    sql.append(type).append(" JOIN ");
+                    type += "USING";
+                }
+            }
+
+            String table = "t" + t % 3;
+
+            if (columnLists) {
+                sql.append(random.nextBoolean()
+                           ? table
+                           : "(SELECT * FROM " + table + ")");
+                sql.append(" r").append(t).append('(');
+                sql.append(String.join(", ", names[t])).append(')');
+            } else {
+                sql.append("(SELECT id AS ").append(names[t][0]);
+                sql.append(", x AS ").append(names[t][1]);
+                sql.append(", y AS ").append(names[t][2]);
+                sql.append(" FROM ").append(table).append(") r").append(t);
+            }
+
+            if (type.endsWith("USING")) {
+                sql.append(keys == 1 ? " USING (k0)" : " USING (k1, k0)");
+
+                type = type.replace("USING", "");
+            }
+
+            List<TreeMap<String, Integer>> right = new ArrayList<>();
+
+            for (Integer[] row : usingTables[t % 3]) {
+                TreeMap<String, Integer> map = new TreeMap<>();
+
+                for (int j = 0; j < 3; j++) {
+                    map.put(names[t][j], row[j]);
+                }
+
+                right.add(map);
+            }
+
+            if (t == 0) {
+                rows = right;
+            } else {
+                rows = joinUsing(rows, right, type, keys);
+
+                counts[Arrays.asList(types).indexOf(type)]++;
+            }
+        }
+
+        List<String> expected = new ArrayList<>();
+        List<String> result   = new ArrayList<>();
+
+        for (TreeMap<String, Integer> row : rows) {
+            row.values().removeIf(value -> value == null);
+            expected.add(row.toString());
+        }
+
+        try (ResultSet rs = st.executeQuery(sql.toString())) {
+            assertEquals(sql.toString(), size * 3 - (size - 1) * keys,
+                         rs.getMetaData().getColumnCount());
+
+            while (rs.next()) {
+                TreeMap<String, Integer> row = new TreeMap<>();
+
+                for (int j = rs.getMetaData().getColumnCount(); j > 0; j--) {
+                    if (rs.getObject(j) != null) {
+                        row.put(rs.getMetaData().getColumnLabel(j),
+                                rs.getInt(j));
+                    }
+                }
+
+                result.add(row.toString());
+            }
+        }
+
+        Collections.sort(expected);
+        Collections.sort(result);
+        assertEquals(sql + " of " + Arrays.deepToString(usingTables),
+                     expected.toString(), result.toString());
+    }
+
+    private static List<TreeMap<String, Integer>> joinUsing(
+            List<TreeMap<String, Integer>> left,
+            List<TreeMap<String, Integer>> right, String type, int keys) {
+
+        List<TreeMap<String, Integer>> result = new ArrayList<>();
+        boolean[]                      found  = new boolean[right.size()];
+
+        for (TreeMap<String, Integer> row : left) {
+            boolean match = false;
+
+            for (int i = 0; i < found.length; i++) {
+                boolean equal = true;
+
+                for (int k = 0; k < keys; k++) {
+                    Integer value = row.get("K" + k);
+
+                    equal &= value != null
+                             && value.equals(right.get(i).get("K" + k));
+                }
+
+                if (equal) {
+                    TreeMap<String, Integer> joined = new TreeMap<>(row);
+
+                    joined.putAll(right.get(i));
+                    result.add(joined);
+
+                    match    = true;
+                    found[i] = true;
+                }
+            }
+
+            if (!match && (type.equals("LEFT") || type.equals("FULL"))) {
+                result.add(new TreeMap<>(row));
+            }
+        }
+
+        for (int i = 0; i < found.length; i++) {
+            if (!found[i] && (type.equals("RIGHT") || type.equals("FULL"))) {
+                result.add(new TreeMap<>(right.get(i)));
+            }
+        }
+
+        return result;
     }
 
     /** the user has rights to some rows only */
