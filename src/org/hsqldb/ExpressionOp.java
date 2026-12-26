@@ -1206,6 +1206,7 @@ public class ExpressionOp extends Expression {
                             value,
                             nodes[LEFT].dataType);
                         value = DateFormat.toDate(
+                            session,
                             (DateTimeType) dataType,
                             (String) value,
                             dateTimeFormatter);

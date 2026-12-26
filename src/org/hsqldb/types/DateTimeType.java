@@ -3037,7 +3037,11 @@ public final class DateTimeType extends DTIType {
                         }
                     }
 
-                    return DateFormat.toDate(Type.SQL_TIMESTAMP, s, pattern);
+                    return DateFormat.toDate(
+                        session,
+                        Type.SQL_TIMESTAMP,
+                        s,
+                        pattern);
                 }
 
             // fall through

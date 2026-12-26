@@ -1592,11 +1592,13 @@ public class FunctionCustom extends FunctionSQL {
 
                 if (dateTimeFormatter == null) {
                     value = DateFormat.toDate(
+                        session,
                         (DateTimeType) dataType,
                         getStringArgument(session, data, 0),
                         getStringArgument(session, data, 1));
                 } else {
                     value = DateFormat.toDate(
+                        session,
                         (DateTimeType) dataType,
                         getStringArgument(session, data, 0),
                         dateTimeFormatter);

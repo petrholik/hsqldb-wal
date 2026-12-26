@@ -31,6 +31,7 @@
 
 package org.hsqldb.types;
 
+import org.hsqldb.SessionInterface;
 import org.hsqldb.error.Error;
 import org.hsqldb.error.ErrorCode;
 import org.hsqldb.lib.ArrayUtil;
@@ -150,14 +151,20 @@ public class DateFormat {
         }
     }
 
+    /**
+     * Converts a formatted string. A string without a time zone is a time in
+     * the time zone of the session.
+     */
     public static TimestampData toDate(
+            SessionInterface session,
             DateTimeType dataType,
             String string,
             DateTimeFormatter formatter) {
 
-        long seconds;
-        int  nanos = 0;
-        int  zone  = 0;
+        long    seconds;
+        int     nanos   = 0;
+        int     zone    = 0;
+        boolean hasZone = false;
 
         try {
             ParsePosition    ppos = new ParsePosition(0);
@@ -176,6 +183,7 @@ public class DateFormat {
                         zone    = odt.getOffset().getTotalSeconds();
                         seconds = getSeconds(odt.toLocalDateTime()) - zone;
                         nanos   = odt.getNano();
+                        hasZone = true;
                         break;
                     }
 
@@ -202,7 +210,16 @@ public class DateFormat {
 
             nanos = DTIType.normaliseFraction(nanos, dataType.scale);
 
-            return new TimestampData(seconds, nanos, zone);
+            TimestampData value = new TimestampData(seconds, nanos, zone);
+
+            if (dataType.isDateTimeTypeWithZone() && !hasZone) {
+                value = (TimestampData) dataType.convertToType(
+                    session,
+                    value,
+                    Type.SQL_TIMESTAMP);
+            }
+
+            return value;
         } catch (Exception e) {
             throw Error.error(e, ErrorCode.X_22007, e.toString());
         }
@@ -253,12 +270,13 @@ public class DateFormat {
     }
 
     public static TimestampData toDate(
+            SessionInterface session,
             DateTimeType dataType,
             String string,
             String pattern) {
         DateTimeFormatter dtf = toFormatter(pattern, true);
 
-        return toDate(dataType, string, dtf);
+        return toDate(session, dataType, string, dtf);
     }
 
     public static String toFormattedDate(

@@ -124,4 +124,93 @@ public class TimeZoneFormatTest extends TestCase {
                      get("TO_CHAR(TIME '01:30:00-2:00' - INTERVAL '3' HOUR,"
                          + " 'HH24:MI')"));
     }
+
+    /** a text without a zone is a time in the zone of the session */
+    public void testParseTimestamp() throws SQLException {
+
+        String[] times = {
+            "2020-01-31 10:20:30", "2020-07-31 00:00:00",
+            "2020-12-31 23:59:59", "1999-12-31 01:00:00",
+            "2020-03-29 01:59:59", "2020-03-29 03:00:00"
+        };
+
+        for (int i = -1; i < ZONE_MINUTES.length; i++) {
+            String zone = i < 0 ? "LOCAL"
+                                : "INTERVAL '" + zone(ZONE_MINUTES[i])
+                                                     .replace("+", "")
+                                  + "' HOUR TO MINUTE";
+
+            s.execute("SET TIME ZONE " + zone);
+
+            for (String time : times) {
+                String name     = zone + ' ' + time;
+                String expected = get("CAST(TIMESTAMP '" + time
+                                      + "' AS TIMESTAMP WITH TIME ZONE)");
+
+                assertTrue(name, expected.startsWith(time));
+                assertEquals(name, expected,
+                             get("TO_TIMESTAMP_TZ('" + time
+                                 + "', 'YYYY-MM-DD HH24:MI:SS')"));
+                assertEquals(name, expected,
+                             get("CAST('" + time + "' AS TIMESTAMP WITH TIME"
+                                 + " ZONE FORMAT 'YYYY-MM-DD HH24:MI:SS')"));
+
+                // the format may be computed
+                assertEquals(name, expected,
+                             get("TO_TIMESTAMP_TZ('" + time
+                                 + "', LOWER('YYYY-MM-DD HH24:MI:SS'))"));
+
+                // only a date
+                assertEquals(name,
+                             get("CAST(DATE '" + time.substring(0, 10)
+                                 + "' AS TIMESTAMP WITH TIME ZONE)"),
+                             get("TO_TIMESTAMP_TZ('" + time.substring(0, 10)
+                                 + "', 'YYYY-MM-DD')"));
+
+                // a zone in the text is kept
+                for (int minutes : ZONE_MINUTES) {
+                    String offset = zone(minutes).length() == 5
+                                    ? zone(minutes).substring(0, 1) + '0'
+                                      + zone(minutes).substring(1)
+                                    : zone(minutes);
+
+                    assertEquals(name + offset,
+                                 time + ".000000" + zone(minutes),
+                                 get("TO_TIMESTAMP_TZ('" + time + offset
+                                     + "', 'YYYY-MM-DD HH24:MI:SSTZ')"));
+                }
+
+                // types without a zone do not depend on the session
+                assertEquals(name, time + ".000000",
+                             get("TO_TIMESTAMP('" + time
+                                 + "', 'YYYY-MM-DD HH24:MI:SS')"));
+                assertEquals(name, time,
+                             get("TO_DATE('" + time
+                                 + "', 'YYYY-MM-DD HH24:MI:SS')"));
+                assertEquals(name, time.substring(0, 10),
+                             get("CAST('" + time
+                                 + "' AS DATE FORMAT 'YYYY-MM-DD')"));
+            }
+        }
+    }
+
+    /** a formatted value is read as the same value */
+    public void testRoundTrip() throws SQLException {
+
+        s.execute("SET TIME ZONE INTERVAL '5:30' HOUR TO MINUTE");
+
+        for (int minutes : ZONE_MINUTES) {
+            String value = "TIMESTAMP '2020-01-31 10:20:30.123456"
+                           + zone(minutes) + '\'';
+
+            assertEquals(value, "TRUE",
+                         get("TO_TIMESTAMP_TZ(TO_CHAR(" + value
+                             + ", 'DD.MM.YYYY HH24:MI:SS.FF TZ'),"
+                             + " 'DD.MM.YYYY HH24:MI:SS.FF TZ') = " + value));
+            assertEquals(value, "TRUE",
+                         get("TO_TIMESTAMP_TZ(TO_CHAR(" + value
+                             + " AT LOCAL, 'DD.MM.YYYY HH24:MI:SS.FF'),"
+                             + " 'DD.MM.YYYY HH24:MI:SS.FF') = " + value));
+        }
+    }
 }
