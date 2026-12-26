@@ -3011,8 +3011,11 @@ VALUES FROM_TZ(TIMESTAMP'2022-03-28 11:00:00','-5:00')
     sum of the previous element and the increment. If the increment is zero,
     only the first element is returned. When the increment is negative, the
     lower bound should be larger than the upper bound. The type of the
-    arguments can be all number types, or a datetime range and an interval for
-    the third argument (HyperSQL)</para>
+    arguments can be all number types, a datetime range and an interval for
+    the third argument, or all interval types. When the arguments are of
+    different number types, the elements have the type of their sum, for
+    example DECIMAL for <literal>SEQUENCE_ARRAY(1, 3, 0.5)</literal>
+    (HyperSQL)</para>
 
     <para>In the examples below, a number sequence and a date sequence are
     shown. The UNNEST table expression is used to form a table from the

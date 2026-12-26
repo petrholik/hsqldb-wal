@@ -1048,16 +1048,29 @@ public class FunctionCustom extends FunctionSQL {
                     }
                 }
 
-                HsqlArrayList<Object> list    = new HsqlArrayList<>();
-                Object                current = data[0];
-                Type                  type    = nodes[0].getDataType();
-                boolean ascending = type.compare(
+                HsqlArrayList<Object> list      = new HsqlArrayList<>();
+                Type                  type      = dataType.collectionBaseType();
+                Type                  otherType = nodes[2].getDataType();
+                Object                current   = type.convertToType(
+                    session,
+                    data[0],
+                    nodes[0].getDataType());
+                Object                last      = type.convertToType(
                     session,
                     data[1],
-                    data[0]) >= 0;
+                    nodes[1].getDataType());
+                boolean               ascending = type.compare(
+                    session,
+                    last,
+                    current) >= 0;
+
+                if (type.isNumberType()) {
+                    data[2] = type.convertToType(session, data[2], otherType);
+                    otherType = type;
+                }
 
                 while (true) {
-                    int compare = type.compare(session, current, data[1]);
+                    int compare = type.compare(session, current, last);
 
                     if (ascending) {
                         if (compare > 0) {
@@ -1069,11 +1082,23 @@ public class FunctionCustom extends FunctionSQL {
 
                     list.add(current);
 
-                    Object newValue = type.add(
-                        session,
-                        current,
-                        data[2],
-                        nodes[2].getDataType());
+                    Object newValue;
+
+                    try {
+                        newValue = type.add(
+                            session,
+                            current,
+                            data[2],
+                            otherType);
+                    } catch (HsqlException e) {
+
+                        // the next value is greater than all of the type
+                        if (e.getErrorCode() == -ErrorCode.X_22003) {
+                            break;
+                        }
+
+                        throw e;
+                    }
 
                     compare = type.compare(session, current, newValue);
 
@@ -2943,27 +2968,46 @@ public class FunctionCustom extends FunctionSQL {
                     nodes[1].dataType = Type.SQL_INTEGER;
                 }
 
-                if (nodes[0].dataType.isNumberType()) {
+                Type type = nodes[0].dataType;
+
+                if (type.isNumberType()) {
                     if (nodes[2].dataType == null) {
-                        nodes[2].dataType = nodes[0].dataType;
+                        nodes[2].dataType = type;
                     }
-                } else if (nodes[0].dataType.isDateTimeType()) {
-                    if (nodes[0].dataType.typeCode
-                            != nodes[1].dataType.typeCode) {
+
+                    if (!nodes[1].dataType.isNumberType()
+                            || !nodes[2].dataType.isNumberType()) {
+                        throw Error.error(ErrorCode.X_42563);
+                    }
+
+                    // the sums can have more digits than the first value
+                    type = type.getAggregateType(nodes[1].dataType)
+                               .getAggregateType(nodes[2].dataType);
+                } else if (type.isDateTimeType() || type.isIntervalType()) {
+                    if (type.isDateTimeType()
+                            ? type.typeCode != nodes[1].dataType.typeCode
+                            : !nodes[1].dataType.isIntervalType()
+                              || type.isIntervalYearMonthType()
+                                 != nodes[1].dataType.isIntervalYearMonthType()) {
                         throw Error.error(ErrorCode.X_42562);
                     }
 
-                    if (nodes[2].dataType == null) {
+                    if (nodes[2].dataType == null
+                            || !nodes[2].dataType.isIntervalType()) {
                         throw Error.error(ErrorCode.X_42563);
                     }
 
-                    if (!nodes[2].dataType.isIntervalType()) {
-                        throw Error.error(ErrorCode.X_42563);
-                    }
+                    type = type.getAggregateType(nodes[1].dataType)
+                               .getCombinedType(
+                                   session,
+                                   nodes[2].dataType,
+                                   OpTypes.ADD);
+                } else {
+                    throw Error.error(ErrorCode.X_42563);
                 }
 
                 dataType = new ArrayType(
-                    nodes[0].getDataType(),
+                    type,
                     ArrayType.defaultLargeArrayCardinality);
 
                 return;
