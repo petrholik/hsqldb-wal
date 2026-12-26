@@ -3507,7 +3507,7 @@ public class ParserDQL extends ParserBase {
         if (list.isEmpty()) {
             if (token.tokenType != Tokens.CLOSEBRACKET) {
                 TableDerived td = XreadSubqueryTableBody(
-                    OpTypes.TABLE_SUBQUERY);
+                    OpTypes.ARRAY_SUBQUERY);
 
                 qe = new Expression(OpTypes.ARRAY_SUBQUERY, td);
             }
@@ -5908,7 +5908,12 @@ public class ParserDQL extends ParserBase {
                 queryExpression.setAsExists();
             }
 
-            if (queryExpression.isValueList) {
+            // the table of the values is used without a query, if possible
+            if (queryExpression.isValueList
+                    && queryExpression.sortAndSlice == SortAndSlice.noSort
+                    && type != OpTypes.SCALAR_SUBQUERY
+                    && type != OpTypes.ROW_SUBQUERY
+                    && type != OpTypes.ARRAY_SUBQUERY) {
                 td = ((QuerySpecification) queryExpression).getValueListTable();
 
                 // without duplicates, because the rows can be joined
@@ -6300,7 +6305,7 @@ public class ParserDQL extends ParserBase {
 
         readThis(Tokens.OPENBRACKET);
 
-        TableDerived td = XreadSubqueryTableBody(OpTypes.TABLE_SUBQUERY);
+        TableDerived td = XreadSubqueryTableBody(OpTypes.ARRAY_SUBQUERY);
 
         readThis(Tokens.CLOSEBRACKET);
 
