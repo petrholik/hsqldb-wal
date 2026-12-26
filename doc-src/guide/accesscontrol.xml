@@ -927,7 +927,9 @@ GRANT SELECT FILTER (WHERE EXTRACT(HOUR FROM CURRENT_TIMESTAMP) BETWEEN 9 AND 17
     CASCADE</literal></simpara>
 
     <simpara>Revoke privileges from a user or role. The syntax elements are
-    similar to the GRANT statements.</simpara>
+    similar to the GRANT statements. The owner of the object revokes the
+    privileges granted by all users. A user who has granted privileges WITH
+    GRANT OPTION revokes only those granted by the same user.</simpara>
 
     <indexterm significance="preferred" type="sql">
       <primary>REVOKE ROLE</primary>

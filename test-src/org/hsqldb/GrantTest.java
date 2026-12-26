@@ -759,6 +759,130 @@ public class GrantTest extends TestCase {
         return String.join(", ", set);
     }
 
+    /** the rights granted by the owner and by other users */
+    public void testRevokeByGrantor() throws Exception {
+
+        path = dir + "/db";
+
+        // the steps of the administrator, of the owner and of two users, a
+        // minus when refused, then the rights of the role that remain
+        String[][] tests = {
+            { "U: GRANT SELECT", "U SELECT" },
+            { "U: GRANT SELECT; U: REVOKE SELECT", "" },
+            { "U: GRANT SELECT; U: REVOKE SELECT; -U: REVOKE SELECT", "" },
+            { "-U: REVOKE SELECT", "" }, { "-X: REVOKE SELECT", "" },
+            { "O: GRANT SELECT; -U: REVOKE SELECT", "O SELECT" },
+            { "O: GRANT SELECT; U: GRANT SELECT; U: REVOKE SELECT",
+              "O SELECT" },
+            { "U: GRANT SELECT; O: GRANT SELECT; U: REVOKE SELECT",
+              "O SELECT" },
+            { "U: GRANT SELECT; V: GRANT SELECT; U: REVOKE SELECT",
+              "V SELECT" },
+            { "U: GRANT SELECT; V: GRANT SELECT; V: REVOKE SELECT",
+              "U SELECT" },
+            { "U: GRANT SELECT; -X: REVOKE SELECT", "U SELECT" },
+
+            // those of all by the owner
+            { "U: GRANT SELECT; O: REVOKE SELECT", "" },
+            { "U: GRANT SELECT; SA: REVOKE SELECT", "" },
+            { "U: GRANT SELECT; V: GRANT SELECT; O: GRANT SELECT;"
+              + " SA: REVOKE SELECT", "" },
+            { "O: GRANT SELECT; U: GRANT SELECT; V: GRANT SELECT;"
+              + " O: REVOKE SELECT", "" },
+            { "V: GRANT SELECT; U: GRANT SELECT; SA: GRANT UPDATE;"
+              + " SA: REVOKE SELECT", "O UPDATE" },
+            { "SA: GRANT UPDATE; U: GRANT SELECT; SA: REVOKE SELECT",
+              "O UPDATE" },
+            { "SA: GRANT UPDATE; U: GRANT SELECT; SA: REVOKE UPDATE",
+              "U SELECT" },
+            { "U: GRANT SELECT, DELETE; SA: GRANT ALL; U: REVOKE DELETE;"
+              + " SA: REVOKE ALL", "" },
+            { "U: GRANT SELECT, DELETE; V: GRANT DELETE; U: REVOKE DELETE",
+              "U SELECT, V DELETE" },
+            { "U: GRANT SELECT(b), DELETE; O: GRANT SELECT(id);"
+              + " SA: REVOKE SELECT(b)", "O SELECT, U DELETE" },
+            { "U: GRANT SELECT, DELETE; U: REVOKE ALL", "" }
+        };
+
+        try (Connection c = connect("SA"); Statement s = c.createStatement()) {
+            for (String name : new String[]{ "u", "v", "x", "o", "w" }) {
+                s.execute("CREATE USER " + name + " PASSWORD ''");
+            }
+
+            s.execute("CREATE SCHEMA sx AUTHORIZATION o");
+            s.execute("CREATE TABLE sx.t(id INT, b INT)");
+            s.execute("GRANT SELECT, DELETE ON sx.t TO u WITH GRANT OPTION");
+            s.execute("GRANT SELECT, DELETE ON sx.t TO v WITH GRANT OPTION");
+            s.execute("GRANT SELECT, DELETE ON sx.t TO x");
+
+            for (String[] test : tests) {
+                for (String step : test[0].split("; ")) {
+                    boolean  refused = step.startsWith("-");
+                    String[] parts   = step.substring(refused ? 1 : 0)
+                                       .split(": ");
+                    String sql = parts[1] + " ON sx.t"
+                                 + (parts[1].startsWith("GRANT") ? " TO w"
+                                    : " FROM w RESTRICT");
+
+                    try (Connection cu = connect(parts[0]);
+                            Statement su = cu.createStatement()) {
+                        su.execute(sql);
+                        assertFalse(test[0] + ", " + step, refused);
+                        assertNull(test[0] + ", " + step, su.getWarnings());
+                    } catch (SQLException e) {
+                        assertTrue(test[0] + ", " + step + ' ' + e, refused);
+                        assertEquals("42501", e.getSQLState());
+                    }
+                }
+
+                try (Connection cw = connect("W");
+                        Statement sw = cw.createStatement()) {
+                    assertEquals(test[0], test[1],
+                                 list(sw.executeQuery(
+                                     "SELECT DISTINCT grantor, privilege_type"
+                                     + " FROM"
+                                     + " INFORMATION_SCHEMA.TABLE_PRIVILEGES"
+                                     + " WHERE grantee = 'W'"), "GRANTOR",
+                                     "PRIVILEGE_TYPE"));
+                    assertEquals(test[0], test[1].contains("SELECT"),
+                                 can(sw, "SELECT id FROM sx.t")
+                                 || can(sw, "SELECT b FROM sx.t"));
+                    assertEquals(test[0], test[1].contains("DELETE"),
+                                 can(sw, "DELETE FROM sx.t"));
+                    assertEquals(test[0], test[1].contains("UPDATE"),
+                                 can(sw, "UPDATE sx.t SET b = 1"));
+                }
+
+                s.execute("REVOKE ALL ON sx.t FROM w RESTRICT");
+            }
+
+            // some of the functions with the same name
+            s.execute("CREATE FUNCTION sx.fu(i INT) RETURNS INT SPECIFIC fu_1"
+                      + " RETURN i");
+            s.execute("CREATE FUNCTION sx.fu(i INT, j INT) RETURNS INT"
+                      + " SPECIFIC fu_2 RETURN i + j");
+            s.execute("GRANT EXECUTE ON SPECIFIC FUNCTION sx.fu_1 TO u"
+                      + " WITH GRANT OPTION");
+            s.execute("GRANT EXECUTE ON SPECIFIC FUNCTION sx.fu_2 TO w");
+
+            try (Connection cu = connect("U");
+                    Statement su = cu.createStatement();
+                    Connection cw = connect("W");
+                    Statement sw = cw.createStatement()) {
+                assertFalse(can(su, "REVOKE EXECUTE ON FUNCTION sx.fu FROM w"
+                                    + " RESTRICT"));
+                su.execute("GRANT EXECUTE ON FUNCTION sx.fu TO w");
+                assertTrue(can(sw, "CALL sx.fu(1)"));
+                assertTrue(can(sw, "CALL sx.fu(1, 2)"));
+                su.execute("REVOKE EXECUTE ON FUNCTION sx.fu FROM w RESTRICT");
+                assertFalse(can(sw, "CALL sx.fu(1)"));
+                assertTrue(can(sw, "CALL sx.fu(1, 2)"));
+                s.execute("REVOKE EXECUTE ON FUNCTION sx.fu FROM w RESTRICT");
+                assertFalse(can(sw, "CALL sx.fu(1, 2)"));
+            }
+        }
+    }
+
     private static String allRights(Statement s, int i) throws SQLException {
 
         StringBuilder sb = new StringBuilder();

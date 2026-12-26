@@ -515,12 +515,13 @@ public class GranteeManager {
             name = ((Routine) dbObject).getSpecificName();
         }
 
-        if (!grantor.isFullyAccessibleByRole(name)) {
+        if (!isRevocable(name, grantor)) {
             throw Error.error(ErrorCode.X_42501, dbObject.getName().name);
         }
 
-        if (grantor.isAdmin()) {
-            grantor = dbObject.getOwner();
+        // the owner can revoke the rights granted by others
+        if (grantor.isFullyAccessibleByRole(name)) {
+            grantor = null;
         }
 
         checkGranteeList(granteeList);
@@ -546,7 +547,15 @@ public class GranteeManager {
             boolean grantOption,
             boolean cascade) {
 
+        boolean revoked = false;
+
         for (int i = 0; i < routines.length; i++) {
+            HsqlName name = ((Routine) routines[i]).getSpecificName();
+
+            if (!isRevocable(name, grantor)) {
+                continue;
+            }
+
             revoke(
                 granteeList,
                 routines[i],
@@ -554,7 +563,22 @@ public class GranteeManager {
                 grantor,
                 grantOption,
                 cascade);
+
+            revoked = true;
         }
+
+        if (!revoked) {
+            throw Error.error(ErrorCode.X_42501, routines[0].getName().name);
+        }
+    }
+
+    /**
+     * The rights are revoked by the owner of the object or by a user who
+     * granted some.
+     */
+    private static boolean isRevocable(HsqlName name, Grantee grantor) {
+        return grantor.isFullyAccessibleByRole(name)
+               || grantor.hasGranted(name);
     }
 
     /**

@@ -457,6 +457,9 @@ public class Grantee implements SchemaObject {
      * If, after removing the specified rights, no rights remain on the
      * database object, then the key/value pair for that object is removed
      * from the rights map
+     *
+     * @param grantor only the rights granted by this one are revoked, those of
+     *   all grantors if null
      */
     void revoke(
             SchemaObject object,
@@ -476,45 +479,44 @@ public class Grantee implements SchemaObject {
             name = ((Routine) object).getSpecificName();
         }
 
-        Iterator<Right> it       = directRightsMap.getValuesIterator(name);
-        Right           existing = null;
+        HsqlArrayList<Right> rights = new HsqlArrayList<>();
+        Iterator<Right>      it     = directRightsMap.getValuesIterator(name);
 
         while (it.hasNext()) {
-            existing = it.next();
+            Right existing = it.next();
 
-            if (existing.grantor == grantor) {
-                break;
+            if (grantor == null || existing.grantor == grantor) {
+                rights.add(existing);
             }
         }
 
-        if (existing == null) {
-            return;
-        }
+        for (int i = 0; i < rights.size(); i++) {
+            Right existing = rights.get(i);
 
-        if (existing.grantableRights != null) {
-            existing.grantableRights.remove(object, right);
-        }
+            if (existing.grantableRights != null) {
+                existing.grantableRights.remove(object, right);
+            }
 
-        if (grantOption) {
-            return;
-        }
+            if (grantOption) {
+                continue;
+            }
 
-        if (right.isFull) {
-            directRightsMap.remove(name, existing);
-            grantor.grantedRightsMap.remove(name, existing);
-            updateAllRights();
+            existing.remove(object, right);
 
-            return;
-        }
-
-        existing.remove(object, right);
-
-        if (existing.isEmpty()) {
-            directRightsMap.remove(name, existing);
-            grantor.grantedRightsMap.remove(name, existing);
+            if (existing.isEmpty()) {
+                directRightsMap.remove(name, existing);
+                existing.grantor.grantedRightsMap.remove(name, existing);
+            }
         }
 
         updateAllRights();
+    }
+
+    /**
+     * Returns true if this grantee has granted a right on the object.
+     */
+    boolean hasGranted(HsqlName name) {
+        return grantedRightsMap.getValuesIterator(name).hasNext();
     }
 
     /**
