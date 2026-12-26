@@ -306,9 +306,9 @@ class TransactionManagerCommon {
         }
 
         try {
-            session.logSequences();
+            writeCommit |= session.logSequences();
 
-            if (limit > 0 && writeCommit) {
+            if (writeCommit) {
                 database.logger.writeCommitStatement(session);
             }
         } catch (HsqlException e) {

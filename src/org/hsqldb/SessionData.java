@@ -48,6 +48,7 @@ import org.hsqldb.lib.HsqlByteArrayOutputStream;
 import org.hsqldb.lib.Iterator;
 import org.hsqldb.lib.LongKeyHashMap;
 import org.hsqldb.lib.LongKeyLongValueHashMap;
+import org.hsqldb.lib.OrderedHashSet;
 import org.hsqldb.lib.ReaderInputStream;
 import org.hsqldb.navigator.RowSetNavigator;
 import org.hsqldb.navigator.RowSetNavigatorClient;
@@ -83,7 +84,10 @@ public class SessionData {
     Object currentValue;
 
     // SEQUENCE
-    HashMap<NumberSequence, Number> sequenceUpdateMap;
+    HashMap<NumberSequence, Number> sequenceCurrentMap;
+
+    // the sequences used after the last commit
+    OrderedHashSet<NumberSequence> updatedSequences;
 
     // lobs in results
     LongKeyLongValueHashMap resultLobs = new LongKeyLongValueHashMap();
@@ -776,8 +780,9 @@ public class SessionData {
             session.sessionContext.sequenceMap = sequenceMap;
         }
 
-        if (sequenceUpdateMap == null) {
-            sequenceUpdateMap = new HashMap<>();
+        if (sequenceCurrentMap == null) {
+            sequenceCurrentMap = new HashMap<>();
+            updatedSequences   = new OrderedHashSet<>();
         }
 
         HsqlName key   = sequence.getName();
@@ -787,15 +792,16 @@ public class SessionData {
             value = sequence.getValueObject();
 
             sequenceMap.put(key, value);
-            sequenceUpdateMap.put(sequence, value);
+            sequenceCurrentMap.put(sequence, value);
+            updatedSequences.add(sequence);
         }
 
         return value;
     }
 
     public Number getSequenceCurrent(NumberSequence sequence) {
-        return sequenceUpdateMap == null
+        return sequenceCurrentMap == null
                ? null
-               : sequenceUpdateMap.get(sequence);
+               : sequenceCurrentMap.get(sequence);
     }
 }

@@ -46,10 +46,8 @@ import org.hsqldb.jdbc.JDBCConnection;
 import org.hsqldb.jdbc.JDBCDriver;
 import org.hsqldb.lib.ArrayUtil;
 import org.hsqldb.lib.CountUpDownLatch;
-import org.hsqldb.lib.HashMap;
 import org.hsqldb.lib.HsqlArrayList;
 import org.hsqldb.lib.HsqlDeque;
-import org.hsqldb.lib.Iterator;
 import org.hsqldb.lib.OrderedHashSet;
 import org.hsqldb.lib.SimpleLog;
 import org.hsqldb.map.ValuePool;
@@ -630,8 +628,10 @@ public class Session implements SessionInterface {
 
                 throw Error.error(ErrorCode.X_40001);
             }
-        } else {
-            logSequences();
+        } else if (logSequences()) {
+            database.logger.writeCommitStatement(this);
+
+            commitLogFailure = database.logger.getLogFailure();
         }
 
         endTransaction(true, chain);
@@ -1445,6 +1445,20 @@ public class Session implements SessionInterface {
             abortAction                     = false;
 
             sessionData.persistentStoreCollection.clearStatementTables();
+
+            // the returned values of sequences must not be returned again
+            if (sessionContext.depth == 0
+                    && sessionContext.isAutoCommit
+                    && !isClosed
+                    && r.mode != ResultConstants.ERROR
+                    && sessionData.updatedSequences != null
+                    && !sessionData.updatedSequences.isEmpty()) {
+                try {
+                    commit(false);
+                } catch (Exception e) {
+                    return autoCommitErrorResult(e);
+                }
+            }
 
             return r;
         }
@@ -2429,24 +2443,26 @@ public class Session implements SessionInterface {
         return clientProperties;
     }
 
-    // logging and SEQUENCE current values
-    void logSequences() {
+    /**
+     * Logs the state of the sequences used after the last commit.
+     *
+     * @return true if there are any
+     */
+    boolean logSequences() {
 
-        HashMap<NumberSequence, Number> map = sessionData.sequenceUpdateMap;
+        OrderedHashSet<NumberSequence> set = sessionData.updatedSequences;
 
-        if (map == null || map.isEmpty()) {
-            return;
+        if (set == null || set.isEmpty()) {
+            return false;
         }
 
-        Iterator<NumberSequence> it = map.keySet().iterator();
-
-        for (int i = 0, size = map.size(); i < size; i++) {
-            NumberSequence sequence = it.next();
-
-            database.logger.writeSequenceStatement(this, sequence);
+        for (int i = 0; i < set.size(); i++) {
+            database.logger.writeSequenceStatement(this, set.get(i));
         }
 
-        sessionData.sequenceUpdateMap.clear();
+        set.clear();
+
+        return true;
     }
 
     String getStartTransactionSQL() {
