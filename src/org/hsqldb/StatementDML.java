@@ -804,7 +804,8 @@ public class StatementDML extends StatementDMQL {
 
         int rowCount = 0;
 
-        while (it.next()) {
+        // the limit can be zero
+        while (rowCount < limit && it.next()) {
             session.sessionData.startRowProcessing();
 
             Row      row     = it.getCurrentRow();
@@ -822,10 +823,6 @@ public class StatementDML extends StatementDMQL {
 
             session.sessionContext.rownum++;
             rowCount++;
-
-            if (rowCount == limit) {
-                break;
-            }
         }
 
         rowset.endMainDataSet();
@@ -1695,17 +1692,14 @@ public class StatementDML extends StatementDMQL {
 
         int rowCount = 0;
 
-        while (it.next()) {
+        // the limit can be zero
+        while (rowCount < limit && it.next()) {
             Row currentRow = it.getCurrentRow();
 
             rowset.addRow(currentRow);
 
             session.sessionContext.rownum++;
             rowCount++;
-
-            if (rowCount == limit) {
-                break;
-            }
         }
 
         it.release();

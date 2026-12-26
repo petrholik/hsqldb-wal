@@ -1926,14 +1926,46 @@ public class ParserDQL extends ParserBase {
     }
 
     /**
-     * Returns true for a name after a word that is LIMIT or an alias. A name
-     * cannot follow an alias.
+     * Returns true for the word LIMIT with a number, and false when it is the
+     * alias of a table.
      */
-    private boolean isLimitVariable() {
-        return isNonReservedIdentifier()
-               && token.tokenType != Tokens.LIMIT
-               && token.tokenType != Tokens.MINUS_EXCEPT
-               && !isJSONClause();
+    private boolean isLimitClause() {
+
+        if (token.tokenType != Tokens.LIMIT) {
+            return false;
+        }
+
+        int position = getPosition();
+
+        read();
+
+        boolean result = isLimitValue();
+
+        rewind(position);
+
+        return result;
+    }
+
+    /**
+     * Returns true for a number, a parameter or a name after a word that is
+     * LIMIT or an alias. None of them can follow an alias.
+     */
+    private boolean isLimitValue() {
+
+        switch (token.tokenType) {
+
+            case Tokens.COLON :
+            case Tokens.QUESTION :
+            case Tokens.X_VALUE :
+                return true;
+
+            case Tokens.LIMIT :
+            case Tokens.MINUS_EXCEPT :
+                return false;
+
+            default :
+                return isNonReservedIdentifier() && !isJSONClause();
+        }
     }
 
     private SortAndSlice XreadTopOrLimit() {
@@ -2221,6 +2253,11 @@ public class ParserDQL extends ParserBase {
                 // fall through
                 default :
                     if (isNonCoreReservedIdentifier()) {
+                        if (operation == StatementTypes.DELETE_WHERE
+                                && isLimitClause()) {
+                            break;
+                        }
+
                         if (!database.sqlSyntaxMys
                                 || operation != StatementTypes.INSERT) {
                             alias = HsqlNameManager.getSimpleName(
@@ -2457,10 +2494,7 @@ public class ParserDQL extends ParserBase {
                 columnList     = new OrderedHashSet<>();
                 columnNameList = readColumnNameList(columnList);
             } else if (!hasAs && limit) {
-                if (token.tokenType == Tokens.COLON
-                        || token.tokenType == Tokens.QUESTION
-                        || token.tokenType == Tokens.X_VALUE
-                        || isLimitVariable()) {
+                if (isLimitValue()) {
                     alias = null;
 
                     rewind(position);

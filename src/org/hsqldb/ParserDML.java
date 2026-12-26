@@ -792,6 +792,14 @@ public class ParserDML extends ParserDQL {
     private SortAndSlice readLimit(RangeGroup[] rangeGroups) {
 
         SortAndSlice sortAndSlice = XreadOrderByExpression();
+        Expression   offset       = sortAndSlice.limitCondition.getLeftNode();
+
+        // an older version ignored the offset
+        if (!Expression.isOpening(session)
+                && (offset.opType != OpTypes.VALUE
+                    || !ValuePool.INTEGER_0.equals(offset.valueData))) {
+            throw unexpectedToken(Tokens.T_OFFSET);
+        }
 
         ExpressionColumn.checkColumnsResolved(
             sortAndSlice.resolveLimitReferences(
