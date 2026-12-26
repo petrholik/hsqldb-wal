@@ -190,6 +190,8 @@ public class Routine implements SchemaObject, RangeGroup, Cloneable {
             session,
             new Scanner(session, statement.getSQL()));
 
+        p.compileContext.isStored = true;
+
         session.sessionContext.pushRoutineTables();
 
         try {

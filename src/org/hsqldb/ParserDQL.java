@@ -136,12 +136,16 @@ public class ParserDQL extends ParserBase {
             typeNumber = Type.getTypeNr(token.tokenString);
         }
 
-        if (database.sqlSyntaxOra && !session.isProcessingScript()) {
-            if (typeNumber == Types.SQL_DATE) {
-                read();
+        if (database.sqlSyntaxOra
+                && typeNumber == Types.SQL_DATE
+                && !session.isProcessingScript()
+                && !compileContext.isStored) {
 
-                return Type.SQL_TIMESTAMP_NO_FRACTION;
-            }
+            // a stored statement has the name of the type that is used
+            getRecordedToken().setExpression(Type.SQL_TIMESTAMP_NO_FRACTION);
+
+            typeNumber       = Types.SQL_TIMESTAMP;
+            acceptsPrecision = false;
         }
 
         if (typeNumber == Integer.MIN_VALUE) {

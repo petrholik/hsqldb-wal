@@ -1179,6 +1179,8 @@ public final class Constraint implements SchemaObject {
         Scanner   scanner = new Scanner(session, ddl);
         ParserDQL parser  = new ParserDQL(session, scanner, null);
 
+        parser.compileContext.isStored = true;
+
         parser.compileContext.setNextRangeVarIndex(0);
         parser.read();
 

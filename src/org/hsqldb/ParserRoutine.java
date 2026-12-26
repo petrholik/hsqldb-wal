@@ -2734,6 +2734,8 @@ public class ParserRoutine extends ParserTable {
             session,
             new Scanner(session, sql));
 
+        p.compileContext.isStored = true;
+
         p.read();
 
         return p.readTriggerCondition(ranges, table);

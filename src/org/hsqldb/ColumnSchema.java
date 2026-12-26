@@ -173,6 +173,8 @@ public class ColumnSchema extends ColumnBase implements SchemaObject {
         Scanner   scanner = new Scanner(session, generatingExpression.getSQL());
         ParserDQL parser  = new ParserDQL(session, scanner, null);
 
+        parser.compileContext.isStored = true;
+
         parser.compileContext.setNextRangeVarIndex(0);
         parser.read();
         setGeneratingExpression(parser.XreadValueExpression());

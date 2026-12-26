@@ -244,7 +244,7 @@ public class Token {
                 return type.getName().getSchemaQualifiedStatementName();
             }
 
-            return type.getNameString();
+            return type.getTypeDefinition();
         } else if (expression instanceof ColumnSchema) {
             isDelimiter = false;
 
