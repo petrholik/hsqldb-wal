@@ -42,6 +42,9 @@ import org.hsqldb.persist.PersistentStore;
 import org.hsqldb.result.Result;
 import org.hsqldb.result.ResultConstants;
 import org.hsqldb.result.ResultMetaData;
+import org.hsqldb.rights.GrantConstants;
+import org.hsqldb.rights.Grantee;
+import org.hsqldb.rights.Right;
 import org.hsqldb.types.Type;
 
 /**
@@ -56,6 +59,14 @@ public class StatementResultUpdate extends StatementDML {
     int    actionType;
     Type[] types;
     Result result;
+
+    // the columns of the table or view that was read
+    private int[] targetColumnMap;
+
+    // the FILTER of the rights for the changed and for the new rows
+    private RangeVariable filterRange;
+    private Expression    rowFilter;
+    private Expression    dataFilter;
 
     StatementResultUpdate() {
 
@@ -92,6 +103,10 @@ public class StatementResultUpdate extends StatementDML {
         session.getTransactionUTC();
         checkAccessRights(session);
 
+        if (subqueries.length > 0) {
+            materializeSubQueries(session);
+        }
+
         Object[]        args = session.sessionContext.dynamicArguments;
         Row             row;
         PersistentStore store = baseTable.getRowStore(session);
@@ -103,6 +118,12 @@ public class StatementResultUpdate extends StatementDML {
 
                 if (row == null || row.isDeleted(session, store)) {
                     throw Error.error(ErrorCode.X_24521);
+                }
+
+                if (!isAccepted(session, rowFilter, row.getData())) {
+                    throw Error.error(
+                        ErrorCode.X_42501,
+                        targetTable.getName().name);
                 }
 
                 RowSetNavigatorDataChange list =
@@ -140,6 +161,12 @@ public class StatementResultUpdate extends StatementDML {
 
                 if (row == null || row.isDeleted(session, store)) {
                     throw Error.error(ErrorCode.X_24521);
+                }
+
+                if (!isAccepted(session, rowFilter, row.getData())) {
+                    throw Error.error(
+                        ErrorCode.X_42501,
+                        targetTable.getName().name);
                 }
 
                 RowSetNavigatorDataChange list =
@@ -291,6 +318,8 @@ public class StatementResultUpdate extends StatementDML {
 
         this.result               = result;
         this.actionType           = action;
+        this.targetTable          = qe.getTargetTable();
+        this.targetColumnMap      = qe.getTargetTableColumnMap();
         this.baseTable            = qe.getBaseTable();
         this.types                = types;
         this.baseColumnMap        = qe.getBaseTableColumnMap();
@@ -303,41 +332,123 @@ public class StatementResultUpdate extends StatementDML {
         this.parameterMetaData = qe.getMetaData();
     }
 
+    /**
+     * A row can be changed with the right of the statement that does the same,
+     * on the table or view that was read.
+     */
     void checkAccessRights(Session session) {
 
-        switch (type) {
+        subqueries = TableDerived.emptyArray;
+        rowFilter  = null;
+        dataFilter = null;
 
-            case StatementTypes.CALL : {
+        if (!baseTable.isTemp()) {
+            baseTable.checkDataReadOnly();
+            session.checkReadWrite();
+        }
+
+        if (session.isAdmin()) {
+            return;
+        }
+
+        Grantee grantee = session.getGrantee();
+        Right   right;
+
+        filterRange = targetTable.getDefaultRanges()[0];
+
+        switch (actionType) {
+
+            case ResultConstants.UPDATE_CURSOR : {
+                right = grantee.checkUpdate(targetTable, getColumnCheckList());
+                rowFilter = getFilter(
+                    session,
+                    right,
+                    GrantConstants.UPDATE,
+                    filterRange);
+                dataFilter = rowFilter;
                 break;
             }
 
-            case StatementTypes.INSERT : {
-                session.getGrantee()
-                       .checkInsert(targetTable, insertCheckColumns);
+            case ResultConstants.DELETE_CURSOR : {
+                right = grantee.checkDelete(targetTable);
+                rowFilter = getFilter(
+                    session,
+                    right,
+                    GrantConstants.DELETE,
+                    filterRange);
                 break;
             }
 
-            case StatementTypes.SELECT_CURSOR :
-                break;
-
-            case StatementTypes.DELETE_WHERE : {
-                session.getGrantee().checkDelete(targetTable);
-                break;
-            }
-
-            case StatementTypes.UPDATE_WHERE : {
-                session.getGrantee()
-                       .checkUpdate(targetTable, updateCheckColumns);
-                break;
-            }
-
-            case StatementTypes.MERGE : {
-                session.getGrantee()
-                       .checkInsert(targetTable, insertCheckColumns);
-                session.getGrantee()
-                       .checkUpdate(targetTable, updateCheckColumns);
+            case ResultConstants.INSERT_CURSOR : {
+                right = grantee.checkInsert(targetTable, getColumnCheckList());
+                dataFilter = getFilter(
+                    session,
+                    right,
+                    GrantConstants.INSERT,
+                    filterRange);
                 break;
             }
         }
+    }
+
+    private boolean[] getColumnCheckList() {
+
+        boolean[] columnCheck = targetTable.getNewColumnCheckList();
+
+        for (int i = 0; i < targetColumnMap.length; i++) {
+            if (targetColumnMap[i] != -1 && types[i] != Type.SQL_ALL_TYPES) {
+                columnCheck[targetColumnMap[i]] = true;
+            }
+        }
+
+        return columnCheck;
+    }
+
+    private boolean isAccepted(
+            Session session,
+            Expression filter,
+            Object[] data) {
+
+        if (filter == null) {
+            return true;
+        }
+
+        if (targetTable != baseTable) {
+            int[]    map      = targetTable.getBaseTableColumnMap();
+            Object[] viewData = new Object[map.length];
+
+            for (int i = 0; i < map.length; i++) {
+                if (map[i] != -1) {
+                    viewData[i] = data[map[i]];
+                }
+            }
+
+            data = viewData;
+        }
+
+        session.sessionContext.getCheckIterator(filterRange).setCurrent(data);
+
+        return filter.testCondition(session);
+    }
+
+    void performIntegrityChecks(
+            Session session,
+            Table table,
+            Object[] oldData,
+            Object[] newData,
+            int[] updatedColumns) {
+
+        if (table == baseTable && newData != null) {
+            if (!isAccepted(session, dataFilter, newData)) {
+                throw Error.error(ErrorCode.X_44000);
+            }
+        }
+
+        super.performIntegrityChecks(
+            session,
+            table,
+            oldData,
+            newData,
+            updatedColumns);
     }
 }

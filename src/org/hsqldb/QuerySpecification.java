@@ -124,6 +124,10 @@ public class QuerySpecification extends QueryExpression {
     int[]         columnMap;
     private Table baseTable;
 
+    // the table or view of an updatable query before it is merged
+    private int[] targetColumnMap;
+    private Table targetTable;
+
     //
     public Index groupIndex;
 
@@ -2647,6 +2651,7 @@ public class QuerySpecification extends QueryExpression {
         boolean[]               checkList;
         int[]                   baseColumnMap = table.getBaseTableColumnMap();
         int[]                   columnMap     = new int[indexLimitVisible];
+        int[]                   targetColumnMap = new int[indexLimitVisible];
 
         if (queryCondition != null) {
             HashSet<HsqlName> nameSet = collectReferencesInSubQueries(
@@ -2702,7 +2707,8 @@ public class QuerySpecification extends QueryExpression {
                     if (columns.get(name) == 0) {
                         int index = table.findColumn(name);
 
-                        columnMap[i] = baseColumnMap[index];
+                        columnMap[i]       = baseColumnMap[index];
+                        targetColumnMap[i] = index;
 
                         if (columnMap[i] != -1) {
                             isUpdatable = true;
@@ -2713,8 +2719,9 @@ public class QuerySpecification extends QueryExpression {
                 }
             }
 
-            columnMap[i] = -1;
-            isInsertable = false;
+            columnMap[i]       = -1;
+            targetColumnMap[i] = -1;
+            isInsertable       = false;
         }
 
         if (isInsertable) {
@@ -2743,8 +2750,10 @@ public class QuerySpecification extends QueryExpression {
         }
 
         if (isUpdatable) {
-            this.columnMap = columnMap;
-            this.baseTable = baseTable;
+            this.columnMap       = columnMap;
+            this.baseTable       = baseTable;
+            this.targetColumnMap = targetColumnMap;
+            this.targetTable     = table;
 
             if (view != null) {
                 return;
@@ -3069,6 +3078,14 @@ public class QuerySpecification extends QueryExpression {
 
     public int[] getBaseTableColumnMap() {
         return columnMap;
+    }
+
+    Table getTargetTable() {
+        return targetTable;
+    }
+
+    int[] getTargetTableColumnMap() {
+        return targetColumnMap;
     }
 
     public Expression getCheckCondition() {

@@ -1172,6 +1172,18 @@ public class QueryExpression implements RangeGroup {
         return null;
     }
 
+    /**
+     * Returns the table or view with the rows that can be updated, which is
+     * the one named in the query.
+     */
+    Table getTargetTable() {
+        return null;
+    }
+
+    int[] getTargetTableColumnMap() {
+        return null;
+    }
+
     public Expression getCheckCondition() {
         return null;
     }

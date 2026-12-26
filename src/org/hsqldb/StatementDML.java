@@ -264,14 +264,16 @@ public class StatementDML extends StatementDMQL {
             mergeInsertFilter = getFilter(
                 session,
                 grantee.checkInsert(targetTable, insertCheckColumns),
-                GrantConstants.INSERT);
+                GrantConstants.INSERT,
+                targetRangeVariables[1]);
         }
 
         if (updateExpressions.length != 0) {
             mergeUpdateFilter = getFilter(
                 session,
                 grantee.checkUpdate(targetTable, updateCheckColumns),
-                GrantConstants.UPDATE);
+                GrantConstants.UPDATE,
+                targetRangeVariables[1]);
             mergeUpdateCondition = ExpressionLogical.andExpressions(
                 mergeUpdateCondition,
                 mergeUpdateFilter);
@@ -283,11 +285,16 @@ public class StatementDML extends StatementDMQL {
                 getFilter(
                     session,
                     grantee.checkDelete(targetTable),
-                    GrantConstants.DELETE));
+                    GrantConstants.DELETE,
+                    targetRangeVariables[1]));
         }
     }
 
-    private Expression getFilter(Session session, Right right, int action) {
+    Expression getFilter(
+            Session session,
+            Right right,
+            int action,
+            RangeVariable range) {
 
         Expression filter = right.getFilterExpression(action);
 
@@ -299,9 +306,7 @@ public class StatementDML extends StatementDMQL {
 
         filter.resolveColumnReferences(
             session,
-            new RangeGroupSimple(
-                new RangeVariable[]{ targetRangeVariables[1] },
-                false),
+            new RangeGroupSimple(new RangeVariable[]{ range }, false),
             RangeGroup.emptyArray,
             null);
         filter.resolveTypes(session, null);
