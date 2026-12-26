@@ -1,16 +1,3 @@
-org.hsqldb.auth.AuthBeanMultiplexerTest#testFunctions
-org.hsqldb.auth.AuthFunctionTest#testLocalOnlyAccess
-org.hsqldb.auth.AuthFunctionTest#testLocalUserAccountLocalRemote0Roles
-org.hsqldb.auth.AuthFunctionTest#testLocalUserAccountLocalRemoteRoles
-org.hsqldb.auth.AuthFunctionTest#testLocalUserAccountLocalRoles
-org.hsqldb.auth.AuthFunctionTest#testNoPullSchema
-org.hsqldb.auth.AuthFunctionTest#testPullSchema
-org.hsqldb.auth.AuthFunctionTest#testRemoteAccountRemoteRoles
-org.hsqldb.auth.AuthFunctionTest#testVirtualAccount
-org.hsqldb.auth.JaasAuthBeanTest#testViaCredentials
-org.hsqldb.auth.JaasAuthBeanTest#testViaCredentials
-org.hsqldb.auth.JaasAuthBeanTest#testViaPrincipals
-org.hsqldb.auth.JaasAuthBeanTest#testViaPrincipals
 org.hsqldb.jdbc.JDBCClobClientTest#testPosition
 org.hsqldb.jdbc.JDBCClobClientTest#testPostionInResource
 org.hsqldb.jdbc.JDBCConnectionCreateStatementTest#testCreateStatement_java.sql.ResultSet.TYPE_SCROLL_SENSITIVE <1005>_java.sql.ResultSet.CONCUR_READ_ONLY <1007>

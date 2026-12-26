@@ -185,7 +185,7 @@ run_java() {
         agent=("-javaagent:$(native "$AGENT")=destfile=$(native "$WORK/coverage/$exec_name.exec"),includes=org.hsqldb.*,excludes=org.hsqldb.test.*:org.hsqldb.testkit.*")
     fi
     (cd "$dir" && timeout "$limit" java "${agent[@]}" \
-        -Dhsqldb.method_class_names='org.hsqldb.test.*' \
+        -Dhsqldb.method_class_names='org.hsqldb.test.*;org.hsqldb.auth.*;org.hsqldb.lib.*' \
         -Dhsqldb.test.dir="$(native "$dir/hsql")/" \
         -cp "$(native "$TEST_CLASSES")$SEP$(native "$CLASSES")$SEP$(native "$ROOT/testrun")$SEP$LIB_CP" \
         "$@")

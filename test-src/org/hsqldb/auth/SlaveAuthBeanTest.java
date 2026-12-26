@@ -186,7 +186,7 @@ public class SlaveAuthBeanTest extends BaseTestCase {
     }
 
     public static Test suite() {
-        return new TestSuite(JaasAuthBeanTest.class);
+        return new TestSuite(SlaveAuthBeanTest.class);
     }
 
     /**
