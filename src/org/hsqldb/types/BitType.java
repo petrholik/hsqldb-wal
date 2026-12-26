@@ -517,44 +517,25 @@ public final class BitType extends BinaryType {
             long length,
             boolean hasLength) {
 
-        long end;
-        long dataLength = data.bitLength(session);
-
-        if (hasLength) {
-            end = offset + length;
-        } else {
-            end = dataLength > offset
-                  ? dataLength
-                  : offset;
-        }
-
-        if (end < offset) {
+        if (length < 0) {
             throw Error.error(ErrorCode.X_22011);
         }
 
-        if (end < 0) {
+        LongPair segment = CharacterType.substringParams(
+            data.bitLength(session),
+            offset,
+            length,
+            hasLength);
 
-            // return zero length data
-            offset = 0;
-            end    = 0;
-        }
-
-        if (offset < 0) {
-            offset = 0;
-        }
-
-        if (end > dataLength) {
-            end = dataLength;
-        }
-
-        length = end - offset;
+        offset = segment.a;
+        length = segment.b;
 
         byte[] dataBytes = data.getBytes();
         byte[] bytes     = new byte[(int) (length + 7) / 8];
 
-        for (int i = (int) offset; i < end; i++) {
-            if (BitMap.isSet(dataBytes, i)) {
-                BitMap.set(bytes, i - (int) offset);
+        for (int i = 0; i < length; i++) {
+            if (BitMap.isSet(dataBytes, (int) offset + i)) {
+                BitMap.set(bytes, i);
             }
         }
 
@@ -575,6 +556,36 @@ public final class BitType extends BinaryType {
         return i + 1;
     }
 
+    /**
+     * The first bit of the trim argument is the bit that is removed
+     */
+    public BlobData trim(
+            Session session,
+            BlobData data,
+            int trim,
+            boolean leading,
+            boolean trailing) {
+
+        if (data == null) {
+            return null;
+        }
+
+        byte[]  bytes = data.getBytes();
+        boolean bit   = BitMap.isSet(new byte[]{ (byte) trim }, 0);
+        int     start = 0;
+        int     end   = (int) data.bitLength(session);
+
+        while (trailing && end > 0 && BitMap.isSet(bytes, end - 1) == bit) {
+            end--;
+        }
+
+        while (leading && start < end && BitMap.isSet(bytes, start) == bit) {
+            start++;
+        }
+
+        return substring(session, data, start, end - start, true);
+    }
+
     public BlobData overlay(
             Session session,
             BlobData value,
@@ -591,34 +602,20 @@ public final class BitType extends BinaryType {
             length = overlay.bitLength(session);
         }
 
-        switch (typeCode) {
+        Object head = concat(
+            session,
+            substring(session, value, 0, offset, true),
+            overlay);
 
-            case Types.SQL_BIT :
-            case Types.SQL_BIT_VARYING : {
-                byte[] data = (byte[]) ArrayUtil.duplicateArray(
-                    value.getBytes());
-                byte[] overlaydata = overlay.getBytes();
-
-                for (int i = 0, pos = (int) offset; i < length; pos += 8, i++) {
-                    int count = 8;
-
-                    if (length - pos < 8) {
-                        count = (int) length - pos;
-                    }
-
-                    BitMap.overlay(data, pos, overlaydata[i], count);
-                }
-
-                BinaryData binary = new BinaryData(
-                    data,
-                    value.bitLength(session));
-
-                return binary;
-            }
-
-            default :
-                throw Error.runtimeError(ErrorCode.U_S0500, "BitType");
-        }
+        return (BlobData) concat(
+            session,
+            head,
+            substring(
+                session,
+                value,
+                CharacterType.overlayEnd(offset, length),
+                0,
+                false));
     }
 
     public Object concat(Session session, Object a, Object b) {

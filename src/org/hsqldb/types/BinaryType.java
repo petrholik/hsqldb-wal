@@ -886,6 +886,25 @@ public class BinaryType extends Type {
         }
     }
 
+    /**
+     * Returns the type of the values that are a part of a value of this type
+     */
+    public BinaryType getVaryingType() {
+
+        switch (typeCode) {
+
+            case Types.SQL_BINARY :
+            case Types.SQL_GUID :
+                return getBinaryType(Types.SQL_VARBINARY, precision);
+
+            case Types.SQL_BIT :
+                return BitType.getBitType(Types.SQL_BIT_VARYING, precision);
+
+            default :
+                return this;
+        }
+    }
+
     /* @todo check and adjust max precision */
     public static BinaryType getBinaryType(int type, long precision) {
 

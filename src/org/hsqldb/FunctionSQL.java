@@ -39,6 +39,7 @@ import org.hsqldb.lib.OrderedIntHashSet;
 import org.hsqldb.map.ValuePool;
 import org.hsqldb.types.BinaryData;
 import org.hsqldb.types.BinaryType;
+import org.hsqldb.types.BitType;
 import org.hsqldb.types.BlobData;
 import org.hsqldb.types.CharacterType;
 import org.hsqldb.types.DTIType;
@@ -1202,8 +1203,11 @@ public class FunctionSQL extends Expression {
                 }
 
                 BlobData string = (BlobData) data[1];
+                long length = dataType.isBitType()
+                              ? string.bitLength(session)
+                              : string.length(session);
 
-                if (string.length(session) != 1) {
+                if (length != 1) {
                     throw Error.error(ErrorCode.X_22027);
                 }
 
@@ -1662,6 +1666,7 @@ public class FunctionSQL extends Expression {
                     }
                 } else if (dataType.isBinaryType()) {
                     funcType = FUNC_SUBSTRING_BINARY;
+                    dataType = ((BinaryType) dataType).getVaryingType();
                 } else {
                     throw Error.error(ErrorCode.X_42563);
                 }
@@ -1730,12 +1735,22 @@ public class FunctionSQL extends Expression {
                         nodes[1] = new ExpressionValue(" ", Type.SQL_CHAR);
                     }
                 } else if (dataType.isBinaryType()) {
+                    boolean isBit = dataType.isBitType();
+
                     funcType = FUNC_TRIM_BINARY;
+                    dataType = ((BinaryType) dataType).getVaryingType();
 
                     if (nodes[1] == null) {
-                        nodes[1] = new ExpressionValue(
-                            new BinaryData(new byte[]{ 0 }, false),
-                            Type.SQL_BINARY);
+                        nodes[1] = isBit
+                                   ? new ExpressionValue(
+                                       new BinaryData(new byte[]{ 0 }, 1),
+                                       Type.SQL_BIT)
+                                   : new ExpressionValue(
+                                       new BinaryData(new byte[]{ 0 }, false),
+                                       Type.SQL_BINARY);
+                    } else if (nodes[1].dataType != null
+                               && nodes[1].dataType.isBitType() != isBit) {
+                        throw Error.error(ErrorCode.X_42563);
                     }
                 } else {
                     throw Error.error(ErrorCode.X_42563);
@@ -1792,7 +1807,17 @@ public class FunctionSQL extends Expression {
                            && nodes[1].dataType.isBinaryType()) {
                     funcType = FUNC_OVERLAY_BINARY;
 
-                    if (nodes[0].dataType.typeCode == Types.SQL_BLOB
+                    if (nodes[0].dataType.isBitType()
+                            != nodes[1].dataType.isBitType()) {
+                        throw Error.error(ErrorCode.X_42563);
+                    }
+
+                    if (nodes[0].dataType.isBitType()) {
+                        dataType = BitType.getBitType(
+                            Types.SQL_BIT_VARYING,
+                            nodes[0].dataType.precision
+                            + nodes[1].dataType.precision);
+                    } else if (nodes[0].dataType.typeCode == Types.SQL_BLOB
                             || nodes[1].dataType.typeCode == Types.SQL_BLOB) {
                         dataType = BinaryType.getBinaryType(
                             Types.SQL_BLOB,
