@@ -748,6 +748,13 @@ public class Table extends TableBase implements SchemaObject {
         for (int i = 0; i < triggerList.length; i++) {
             if (!triggerList[i].isSystem()) {
                 list.add(triggerList[i].getSQL());
+
+                String comment = triggerList[i].getName()
+                                               .getCommentSQL(Tokens.T_TRIGGER);
+
+                if (comment != null) {
+                    list.add(comment);
+                }
             }
         }
 

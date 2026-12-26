@@ -457,6 +457,30 @@ public class SchemaObjectSet {
         addAllSQL(resolved, unresolved, list, it, null);
     }
 
+    /**
+     * Adds the comments on the table or view and on its columns.
+     */
+    private static void addCommentSQL(
+            Table table,
+            HsqlArrayList<String> list) {
+
+        String comment = table.getName().getCommentSQL(Tokens.T_TABLE);
+
+        if (comment != null) {
+            list.add(comment);
+        }
+
+        for (int i = 0; i < table.getColumnCount(); i++) {
+            comment = table.getColumn(i)
+                           .getName()
+                           .getCommentSQL(Tokens.T_COLUMN);
+
+            if (comment != null) {
+                list.add(comment);
+            }
+        }
+    }
+
     static void addAllSQL(
             OrderedHashSet<HsqlName> resolved,
             OrderedHashSet<SchemaObject> unresolved,
@@ -579,39 +603,13 @@ public class SchemaObjectSet {
 
                 case SchemaObject.TABLE : {
                     list.addAll(((Table) object).getSQL(resolved, unresolved));
-
-                    String comment = object.getName()
-                                           .getCommentSQL(Tokens.T_TABLE);
-
-                    if (comment != null) {
-                        list.add(comment);
-                    }
-
-                    for (int j = 0; j < ((Table) object).getColumnCount();
-                            j++) {
-                        ColumnSchema column = ((Table) object).getColumn(j);
-
-                        comment = column.getName()
-                                        .getCommentSQL(Tokens.T_COLUMN);
-
-                        if (comment != null) {
-                            list.add(comment);
-                        }
-                    }
-
+                    addCommentSQL((Table) object, list);
                     break;
                 }
 
                 case SchemaObject.VIEW : {
                     list.add(object.getSQL());
-
-                    String comment = object.getName()
-                                           .getCommentSQL(Tokens.T_TABLE);
-
-                    if (comment != null) {
-                        list.add(comment);
-                    }
-
+                    addCommentSQL((Table) object, list);
                     break;
                 }
 
