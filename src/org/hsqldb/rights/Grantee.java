@@ -1224,16 +1224,28 @@ public class Grantee implements SchemaObject {
                                 nameObject.schema.name);
 
                         if (table != null) {
-                            sb.append(Tokens.T_GRANT)
-                              .append(' ')
-                              .append(right.getTableRightsSQL(table))
-                              .append(' ')
-                              .append(Tokens.T_ON)
-                              .append(' ')
-                              .append(Tokens.T_TABLE)
-                              .append(' ')
-                              .append(
-                                  nameObject.getSchemaQualifiedStatementName());
+                            String[] array = right.getTableRightsSQL(table);
+
+                            for (int i = 0; i < array.length; i++) {
+                                sb.setLength(0);
+                                sb.append(Tokens.T_GRANT)
+                                  .append(' ')
+                                  .append(array[i])
+                                  .append(' ')
+                                  .append(Tokens.T_ON)
+                                  .append(' ')
+                                  .append(Tokens.T_TABLE)
+                                  .append(' ')
+                                  .append(
+                                      nameObject.getSchemaQualifiedStatementName())
+                                  .append(' ')
+                                  .append(Tokens.T_TO)
+                                  .append(' ')
+                                  .append(getName().getStatementName());
+                                list.add(sb.toString());
+                            }
+
+                            sb.setLength(0);
                         }
 
                         break;

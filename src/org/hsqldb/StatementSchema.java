@@ -1323,6 +1323,10 @@ public class StatementSchema extends Statement {
                         case SchemaObject.CHARSET :
                             break;
 
+                        case SchemaObject.SCHEMA :
+                            right.setColumns(null);
+                            break;
+
                         case SchemaObject.VIEW :
                         case SchemaObject.TABLE : {
                             Table t = (Table) schemaObject;

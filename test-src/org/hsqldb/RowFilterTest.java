@@ -46,6 +46,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Random;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -363,6 +366,258 @@ public class RowFilterTest extends TestCase {
         } catch (SQLException e) {
             assertEquals("42501", e.getSQLState());
         }
+    }
+
+    /**
+     * The rights that are granted several times, to several roles, or with
+     * different filters for some columns. For each column that a statement
+     * uses, one of the filters of the rights to the column must be true.
+     */
+    public void testSeveralGrants() throws Exception {
+
+        // null is a right without a filter
+        String[] filters = {
+            null, "x = 1", "y = 1", "x > 1 AND t.y < 9",
+            "id IN (SELECT a FROM f)", "x IS NULL OR id = 9"
+        };
+        String[]           columns = { "id", "x", "y" };
+        String[]           roles   = { "r", "r2", "PUBLIC" };
+        List<Set<Integer>> visible = new ArrayList<>();
+        Random             random  = new Random(1765);
+
+        // the indexes of the filters for each role and column
+        List<List<Set<Integer>>> rights = new ArrayList<>();
+
+        createTable("FALSE");
+        st.execute("REVOKE SELECT ON t FROM r RESTRICT");
+        st.execute("CREATE ROLE r2");
+        st.execute("GRANT r2 TO u");
+        st.execute("INSERT INTO f VALUES (6), (NULL)");
+
+        for (String filter : filters) {
+            visible.add(ids(st, "SELECT id FROM t"
+                            + (filter == null ? "" : " WHERE " + filter)));
+        }
+
+        for (int i = 0; i < roles.length; i++) {
+            rights.add(new ArrayList<>());
+
+            for (int j = 0; j < columns.length; j++) {
+                rights.get(i).add(new TreeSet<>());
+            }
+        }
+
+        StringBuilder log = new StringBuilder();
+
+        for (int i = 0; i < 600; i++) {
+            int           role   = random.nextInt(4) % 3;
+            boolean       revoke = random.nextInt(3) == 0;
+            StringBuilder sql    = new StringBuilder(revoke ? "REVOKE "
+                                                            : "GRANT ");
+
+            for (int j = random.nextInt(2); j >= 0; j--) {
+                int set    = 1 + random.nextInt(7);
+                int filter = random.nextInt(filters.length);
+
+                sql.append("SELECT");
+
+                for (int k = 0; k < columns.length; k++) {
+                    if ((set & 1 << k) != 0) {
+                        Set<Integer> right = rights.get(role).get(k);
+
+                        if (revoke) {
+                            right.clear();
+                        } else {
+                            right.add(filter);
+                        }
+
+                        sql.append((set & (1 << k) - 1) == 0 ? "(" : ", ")
+                           .append(columns[k]);
+                    }
+                }
+
+                sql.append(")");
+
+                // all the columns
+                if (set == 7) {
+                    sql.setLength(sql.lastIndexOf("("));
+                }
+
+                if (!revoke && filters[filter] != null) {
+                    sql.append(" FILTER (WHERE " + filters[filter] + ")");
+                }
+
+                sql.append(j == 0 ? "" : ", ");
+            }
+
+            sql.append(" ON t ")
+               .append(revoke ? "FROM " : "TO ")
+               .append(roles[role])
+               .append(revoke ? " RESTRICT" : "");
+            st.execute(sql.toString());
+            log.append(sql).append('\n');
+
+            // the rights as they are written to the script
+            if (i % 5 == 0) {
+                List<String> script = query(st, "SCRIPT");
+
+                for (String name : roles) {
+                    st.execute("REVOKE ALL ON t FROM " + name + " RESTRICT");
+                }
+
+                for (String row : script) {
+                    if (row.contains("ON TABLE PUBLIC.T TO ")) {
+                        st.execute(row.substring(1, row.length() - 1));
+                    }
+                }
+            }
+
+            for (int set = 0; set < 8; set++) {
+                checkRights(log, columns, set, rights, visible);
+            }
+        }
+    }
+
+    private void checkRights(StringBuilder log, String[] columns, int set,
+                             List<List<Set<Integer>>> rights,
+                             List<Set<Integer>> visible) throws SQLException {
+
+        Set<Integer>  expected = new TreeSet<>(visible.get(0));
+        Set<Integer>  any      = new TreeSet<>();
+        StringBuilder sql      = new StringBuilder("SELECT 0");
+        boolean       refused  = false;
+
+        for (int k = 0; k < columns.length; k++) {
+            Set<Integer> ids = new TreeSet<>();
+            boolean      has = false;
+
+            for (List<Set<Integer>> right : rights) {
+                for (int filter : right.get(k)) {
+                    ids.addAll(visible.get(filter));
+
+                    has = true;
+                }
+            }
+
+            any.addAll(ids);
+
+            if ((set & 1 << k) != 0) {
+                refused |= !has;
+
+                expected.retainAll(ids);
+                sql.append(", ").append(columns[k]);
+            }
+        }
+
+        try {
+            if (set == 0) {
+                assertEquals(log.toString(), "[[" + any.size() + "]]",
+                             any.isEmpty() ? "[[0]]"
+                                           : query(user,
+                                                   "SELECT COUNT(*) FROM t")
+                                                 .toString());
+
+                return;
+            }
+
+            List<String> rows = rows(user.executeQuery(sql + " FROM t"));
+
+            assertFalse(log + sql.toString(), refused);
+
+            StringBuilder ids = new StringBuilder("-1");
+
+            for (Integer id : expected) {
+                ids.append(", ").append(id);
+            }
+
+            assertEquals(log + sql.toString(),
+                         query(st, sql + " FROM t WHERE id IN (" + ids + ")"),
+                         rows);
+        } catch (SQLException e) {
+            assertEquals(log + sql.toString() + e, "42501", e.getSQLState());
+            assertTrue(log + sql.toString(), refused);
+        }
+    }
+
+    /** a grantee can grant only the rights to the rows of the filter */
+    public void testGrantOption() throws Exception {
+
+        createTable("FALSE");
+        st.execute("REVOKE SELECT ON t FROM r RESTRICT");
+        st.execute("CREATE ROLE r2");
+        st.execute("CREATE USER w PASSWORD 'w'");
+        st.execute("GRANT SELECT, DELETE ON t FILTER (WHERE x = 1) TO r"
+                   + " WITH GRANT OPTION");
+        st.execute("GRANT INSERT(id, x), SELECT(id) ON t TO r"
+                   + " WITH GRANT OPTION");
+
+        try (Connection c = DriverManager.getConnection(url, "W", "w");
+                Statement w = c.createStatement()) {
+            String[][] grants = {
+
+                // the rights, then the rows that w can see and the ids
+                { "SELECT ON t TO w", null, null },
+                { "SELECT ON t TO PUBLIC", null, null },
+                { "SELECT ON t TO r2", null, null },
+                { "SELECT(x) ON t TO r2", null, null },
+                { "SELECT(id, x) ON t TO r2", null, null },
+                { "SELECT(id), DELETE ON t TO r2", null, null },
+                { "SELECT ON t FILTER (WHERE x = 1 OR TRUE) TO r2", null, null },
+                { "SELECT ON t FILTER (WHERE x = 2) TO r2", null, null },
+                { "UPDATE ON t FILTER (WHERE x = 1) TO r2", null, null },
+                { "SELECT(id) ON t TO w", null, "[1, 2, 5, 6, 7, 9]" },
+                { "SELECT(id), INSERT(x) ON t TO w", null,
+                  "[1, 2, 5, 6, 7, 9]" },
+                { "SELECT(id) FILTER (WHERE x = 2) ON t TO r2", null, "[5]" },
+                { "SELECT ON t FILTER (WHERE x = 1) TO r2",
+                  "[[2, 1, 1], [7, 1, 1]]", "[2, 7]" },
+                { "SELECT(x, y, id) ON t FILTER (WHERE x = 1) TO PUBLIC",
+                  "[[2, 1, 1], [7, 1, 1]]", "[2, 7]" },
+                { "ALL ON t TO w", null, null }
+            };
+
+            st.execute("GRANT r2 TO w");
+
+            for (String[] grant : grants) {
+                user.execute("GRANT " + grant[0]);
+                assertEquals(grant[0], grant[2] == null,
+                             user.getWarnings() != null
+                             || userConnection.getWarnings() != null);
+                userConnection.clearWarnings();
+
+                for (int i = 1; i < 3; i++) {
+                    String sql = i == 1 ? "SELECT * FROM t"
+                                        : "SELECT id FROM t";
+
+                    try {
+                        assertEquals(grant[0], grant[i],
+                                     i == 1 ? query(w, sql).toString()
+                                            : ids(w, sql).toString());
+                    } catch (SQLException e) {
+                        assertNull(grant[0] + ": " + e, grant[i]);
+                        assertEquals("42501", e.getSQLState());
+                    }
+                }
+
+                for (String name : new String[]{ "w", "r2", "PUBLIC" }) {
+                    st.execute("REVOKE ALL ON t FROM " + name + " RESTRICT");
+                }
+            }
+        }
+    }
+
+    private static Set<Integer> ids(Statement s,
+                                    String sql) throws SQLException {
+
+        Set<Integer> set = new TreeSet<>();
+
+        try (ResultSet rs = s.executeQuery(sql)) {
+            while (rs.next()) {
+                set.add(rs.getInt(1));
+            }
+        }
+
+        return set;
     }
 
     /** a database with a filter that is no longer valid can be opened */

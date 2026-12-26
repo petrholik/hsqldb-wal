@@ -439,11 +439,13 @@ public abstract class StatementDMQL extends Statement {
                 session,
                 right,
                 GrantConstants.SELECT,
+                range.usedColumns,
                 range);
         }
 
-        Right right  = null;
-        int   action = 0;
+        Right     right     = null;
+        int       action    = 0;
+        boolean[] checkList = null;
 
         switch (type) {
 
@@ -454,7 +456,8 @@ public abstract class StatementDMQL extends Statement {
             case StatementTypes.INSERT : {
                 right = session.getGrantee()
                                .checkInsert(targetTable, insertCheckColumns);
-                action = GrantConstants.INSERT;
+                action    = GrantConstants.INSERT;
+                checkList = insertCheckColumns;
                 break;
             }
 
@@ -470,7 +473,8 @@ public abstract class StatementDMQL extends Statement {
             case StatementTypes.UPDATE_WHERE : {
                 right = session.getGrantee()
                                .checkUpdate(targetTable, updateCheckColumns);
-                action = GrantConstants.UPDATE;
+                action    = GrantConstants.UPDATE;
+                checkList = updateCheckColumns;
                 break;
             }
 
@@ -485,6 +489,7 @@ public abstract class StatementDMQL extends Statement {
                 session,
                 right,
                 action,
+                checkList,
                 targetRangeVariables[0]);
 
             if (filter != null) {
@@ -498,18 +503,41 @@ public abstract class StatementDMQL extends Statement {
      * compiled for each statement, because its range variables need positions
      * that the statement does not use, and because the objects it uses may
      * have changed since the GRANT.
+     *
+     * @param checkList the columns that are used, null for DELETE
      */
     Expression getFilter(
             Session session,
             Right right,
             int action,
+            boolean[] checkList,
             RangeVariable range) {
 
-        String sql = right.getFilterSQL(action);
+        String[][] filters = right.getFilterSQL(
+            action,
+            range.rangeTable,
+            checkList);
+        Expression filter  = null;
 
-        if (sql == null) {
-            return null;
+        for (int i = 0; i < filters.length; i++) {
+            Expression condition = null;
+
+            for (int j = 0; j < filters[i].length; j++) {
+                condition = ExpressionLogical.orExpressions(
+                    condition,
+                    compileFilter(session, filters[i][j], range));
+            }
+
+            filter = ExpressionLogical.andExpressions(filter, condition);
         }
+
+        return filter;
+    }
+
+    private Expression compileFilter(
+            Session session,
+            String sql,
+            RangeVariable range) {
 
         ParserDQL parser = new ParserDQL(
             session,

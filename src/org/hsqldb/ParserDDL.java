@@ -3749,24 +3749,20 @@ public class ParserDDL extends ParserRoutine {
 
                     // fall through
                     case Tokens.DELETE :
-                        right.set(rightType, columnNameSet);
-
-                        isTable = true;
+                        String filter = null;
 
                         if (grant && tokenType != Tokens.REFERENCES) {
-                            String filter = readFilterSQLOrNull();
-
-                            if (filter != null) {
-                                right.setFilterSQL(rightType, filter);
-
-                                isFilter = true;
-                            }
+                            filter   = readFilterSQLOrNull();
+                            isFilter |= filter != null;
                         }
 
+                        right.addGrantPart(rightType, columnNameSet, filter);
+
+                        isTable = true;
                         break;
 
                     case Tokens.TRIGGER :
-                        right.set(rightType, null);
+                        right.addGrantPart(rightType, null, null);
 
                         isTable = true;
                         break;
@@ -3924,7 +3920,7 @@ public class ParserDDL extends ParserRoutine {
 
                     right = new Right();
 
-                    right.set(GrantConstants.USAGE, null);
+                    right.set(GrantConstants.USAGE);
                 } else if (readIfThis("ROUTINES")) {
                     if (!isExec && !isAll) {
                         throw unexpectedToken("ROUTINES");
@@ -3932,7 +3928,7 @@ public class ParserDDL extends ParserRoutine {
 
                     right = new Right();
 
-                    right.set(GrantConstants.EXECUTE, null);
+                    right.set(GrantConstants.EXECUTE);
                 } else {
                     if (!isTable && !isAll) {
                         throw unexpectedToken();

@@ -402,7 +402,7 @@ class DatabaseInformationMain extends DatabaseInformation {
         GranteeManager gm    = database.getGranteeManager();
         Right          right = new Right();
 
-        right.set(GrantConstants.SELECT, null);
+        right.set(GrantConstants.SELECT);
 
         for (int i = 0; i < sysTableHsqlNames.length; i++) {
             if (sysTables[i] != null) {

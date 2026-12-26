@@ -265,6 +265,7 @@ public class StatementDML extends StatementDMQL {
                 session,
                 grantee.checkInsert(targetTable, insertCheckColumns),
                 GrantConstants.INSERT,
+                insertCheckColumns,
                 targetRange);
         }
 
@@ -273,6 +274,7 @@ public class StatementDML extends StatementDMQL {
                 session,
                 grantee.checkUpdate(targetTable, updateCheckColumns),
                 GrantConstants.UPDATE,
+                updateCheckColumns,
                 targetRange);
             mergeUpdateCondition = ExpressionLogical.andExpressions(
                 mergeUpdateCondition,
@@ -286,6 +288,7 @@ public class StatementDML extends StatementDMQL {
                     session,
                     grantee.checkDelete(targetTable),
                     GrantConstants.DELETE,
+                    null,
                     targetRange));
         }
     }

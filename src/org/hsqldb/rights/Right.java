@@ -31,6 +31,8 @@
 
 package org.hsqldb.rights;
 
+import java.util.Arrays;
+
 import org.hsqldb.HsqlNameManager.HsqlName;
 import org.hsqldb.SchemaObject;
 import org.hsqldb.Table;
@@ -38,6 +40,7 @@ import org.hsqldb.Tokens;
 import org.hsqldb.error.Error;
 import org.hsqldb.error.ErrorCode;
 import org.hsqldb.lib.HashSet;
+import org.hsqldb.lib.HsqlArrayList;
 import org.hsqldb.lib.IntKeyHashMap;
 import org.hsqldb.lib.OrderedHashSet;
 
@@ -60,16 +63,15 @@ public final class Right {
     boolean                               isFullTrigger;
     boolean                               isFullExecute;     // in temp object
     boolean                               isFullUsage;       // ditto
-    IntKeyHashMap<OrderedHashSet<String>> columnNameSets;    // ditto
+    private HsqlArrayList<GrantPart>      grantParts;        // ditto
     OrderedHashSet<HsqlName>              selectColumnSet;
     OrderedHashSet<HsqlName>              insertColumnSet;
     OrderedHashSet<HsqlName>              updateColumnSet;
     OrderedHashSet<HsqlName>              referencesColumnSet;
     OrderedHashSet<HsqlName>              triggerColumnSet;
-    String                                selectFilterSQL;
-    String                                insertFilterSQL;
-    String                                deleteFilterSQL;
-    String                                updateFilterSQL;
+
+    // the parts of each right with a FILTER, no value for a right without it
+    private IntKeyHashMap<HsqlArrayList<RowRight>> rowRights;
 
     //
     Right   grantableRights;
@@ -93,6 +95,10 @@ public final class Right {
         GrantConstants.SELECT, GrantConstants.INSERT, GrantConstants.UPDATE,
         GrantConstants.DELETE, GrantConstants.REFERENCES, GrantConstants.TRIGGER
     };
+    private static final int[]   rowPrivilegeTypes = {
+        GrantConstants.SELECT, GrantConstants.INSERT, GrantConstants.UPDATE,
+        GrantConstants.DELETE
+    };
 
     public Right() {
         this.isFull = false;
@@ -111,7 +117,7 @@ public final class Right {
         Right right = new Right();
 
         for (int type : tablePrivilegeTypes) {
-            right.set(type, null);
+            right.addGrantPart(type, null, null);
         }
 
         return right;
@@ -141,58 +147,230 @@ public final class Right {
 
         right.add(this);
 
-        right.selectFilterSQL = selectFilterSQL;
-        right.deleteFilterSQL = deleteFilterSQL;
-        right.insertFilterSQL = insertFilterSQL;
-        right.updateFilterSQL = updateFilterSQL;
-
         return right;
     }
 
     /**
-     * The filters are stored as SQL and compiled for each statement that uses
-     * them.
+     * Sets the same FILTER for all the rights to the rows. The filters are
+     * stored as SQL and compiled for each statement that uses them.
      */
     public void setFilterSQL(String sql) {
 
-        if (canAccess(GrantConstants.SELECT)) {
-            selectFilterSQL = sql;
-        }
-
-        if (canAccess(GrantConstants.DELETE)) {
-            deleteFilterSQL = sql;
-        }
-
-        if (canAccess(GrantConstants.INSERT)) {
-            insertFilterSQL = sql;
-        }
-
-        if (canAccess(GrantConstants.UPDATE)) {
-            updateFilterSQL = sql;
+        for (int i = 0; i < grantParts.size(); i++) {
+            grantParts.get(i).filterSQL = sql;
         }
     }
 
-    public void setFilterSQL(int rightType, String sql) {
+    private boolean isFull(int type) {
 
-        switch (rightType) {
+        if (isFull) {
+            return true;
+        }
+
+        switch (type) {
 
             case GrantConstants.SELECT :
-                selectFilterSQL = sql;
-                break;
-
-            case GrantConstants.DELETE :
-                deleteFilterSQL = sql;
-                break;
+                return isFullSelect;
 
             case GrantConstants.INSERT :
-                insertFilterSQL = sql;
-                break;
+                return isFullInsert;
 
             case GrantConstants.UPDATE :
-                updateFilterSQL = sql;
-                break;
+                return isFullUpdate;
+
+            case GrantConstants.DELETE :
+                return isFullDelete;
 
             default :
+                throw Error.runtimeError(ErrorCode.U_S0500, "Right");
+        }
+    }
+
+    private OrderedHashSet<HsqlName> getColumnSet(int type) {
+
+        switch (type) {
+
+            case GrantConstants.SELECT :
+                return selectColumnSet;
+
+            case GrantConstants.INSERT :
+                return insertColumnSet;
+
+            case GrantConstants.UPDATE :
+                return updateColumnSet;
+
+            default :
+                return null;
+        }
+    }
+
+    /**
+     * The parts of a right with their filters. A right without a FILTER is a
+     * single part.
+     */
+    private HsqlArrayList<RowRight> getRowRights(int type) {
+
+        HsqlArrayList<RowRight> list = rowRights == null
+                                       ? null
+                                       : rowRights.get(type);
+
+        if (list != null) {
+            return list;
+        }
+
+        list = new HsqlArrayList<>();
+
+        if (isFull(type)) {
+            list.add(new RowRight(null, null));
+        } else if (getColumnSet(type) != null) {
+            list.add(new RowRight(getColumnSet(type), null));
+        }
+
+        return list;
+    }
+
+    /**
+     * Joins the parts with the same FILTER and leaves out those that another
+     * part without a FILTER contains.
+     */
+    private void setRowRights(int type, HsqlArrayList<RowRight> parts) {
+
+        HsqlArrayList<RowRight>  list       = new HsqlArrayList<>();
+        OrderedHashSet<HsqlName> unfiltered = new OrderedHashSet<>();
+        boolean                  hasFilter  = false;
+
+        for (int i = 0; i < parts.size(); i++) {
+            RowRight part = parts.get(i);
+
+            if (part.filterSQL == null) {
+                if (part.columns == null) {
+                    parts = new HsqlArrayList<>();
+                    break;
+                }
+
+                unfiltered.addAll(part.columns);
+            }
+        }
+
+        partLoop:
+        for (int i = 0; i < parts.size(); i++) {
+            RowRight                 part    = parts.get(i);
+            OrderedHashSet<HsqlName> columns = null;
+
+            if (part.columns != null) {
+                columns = new OrderedHashSet<>();
+
+                columns.addAll(part.columns);
+
+                if (part.filterSQL != null) {
+                    columns.removeAll(unfiltered);
+                }
+
+                if (columns.isEmpty()) {
+                    continue;
+                }
+            }
+
+            hasFilter |= part.filterSQL != null;
+
+            for (int j = 0; j < list.size(); j++) {
+                RowRight other = list.get(j);
+
+                if (other.hasFilterSQL(part.filterSQL)) {
+                    if (columns != null && other.columns != null) {
+                        columns.addAll(other.columns);
+                    } else {
+                        columns = null;
+                    }
+
+                    list.set(j, new RowRight(columns, part.filterSQL));
+                    continue partLoop;
+                }
+            }
+
+            list.add(new RowRight(columns, part.filterSQL));
+        }
+
+        if (hasFilter) {
+            if (rowRights == null) {
+                rowRights = new IntKeyHashMap<>();
+            }
+
+            rowRights.put(type, list);
+        } else if (rowRights != null) {
+            rowRights.remove(type);
+        }
+    }
+
+    private void addRowRights(Right right) {
+
+        if (rowRights == null && right.rowRights == null) {
+            return;
+        }
+
+        for (int type : rowPrivilegeTypes) {
+            HsqlArrayList<RowRight> list = new HsqlArrayList<>();
+
+            list.addAll(getRowRights(type));
+            list.addAll(right.getRowRights(type));
+            setRowRights(type, list);
+        }
+    }
+
+    private void removeRowRights(Table table, Right right) {
+
+        for (int type : rowPrivilegeTypes) {
+            OrderedHashSet<HsqlName> removed = right.getColumnSet(type);
+            HsqlArrayList<RowRight>  list    = new HsqlArrayList<>();
+            HsqlArrayList<RowRight>  parts   = getRowRights(type);
+
+            if (right.isFull(type)) {
+                parts = list;
+            }
+
+            for (int i = 0; i < parts.size(); i++) {
+                RowRight part = parts.get(i);
+
+                if (removed != null) {
+                    OrderedHashSet<HsqlName> columns = new OrderedHashSet<>();
+
+                    columns.addAll(part.columns == null
+                                   ? table.getColumnNameSet()
+                                   : part.columns);
+                    columns.removeAll(removed);
+
+                    if (columns.isEmpty()) {
+                        continue;
+                    }
+
+                    part = new RowRight(columns, part.filterSQL);
+                }
+
+                list.add(part);
+            }
+
+            setRowRights(type, list);
+        }
+    }
+
+    private void updateRowRights(Table table) {
+
+        for (int type : rowPrivilegeTypes) {
+            HsqlArrayList<RowRight> list  = new HsqlArrayList<>();
+            HsqlArrayList<RowRight> parts = getRowRights(type);
+
+            for (int i = 0; i < parts.size(); i++) {
+                RowRight                 part    = parts.get(i);
+                OrderedHashSet<HsqlName> columns = getCurrentColumns(
+                    table,
+                    part.columns);
+
+                if (columns != null || part.columns == null) {
+                    list.add(new RowRight(columns, part.filterSQL));
+                }
+            }
+
+            setRowRights(type, list);
         }
     }
 
@@ -213,6 +391,8 @@ public final class Right {
             return;
         }
 
+        addRowRights(right);
+
         isFullSelect     |= right.isFullSelect;
         isFullInsert     |= right.isFullInsert;
         isFullUpdate     |= right.isFullUpdate;
@@ -222,18 +402,12 @@ public final class Right {
 
         if (isFullSelect) {
             selectColumnSet = null;
-        } else {
-            if (right.selectColumnSet != null) {
-                if (selectColumnSet == null) {
-                    selectColumnSet = new OrderedHashSet<>();
-                }
-
-                selectColumnSet.addAll(right.selectColumnSet);
+        } else if (right.selectColumnSet != null) {
+            if (selectColumnSet == null) {
+                selectColumnSet = new OrderedHashSet<>();
             }
 
-            if (right.selectFilterSQL != null) {
-                selectFilterSQL = right.selectFilterSQL;
-            }
+            selectColumnSet.addAll(right.selectColumnSet);
         }
 
         if (isFullInsert) {
@@ -292,6 +466,10 @@ public final class Right {
             isFull = false;
             isFullSelect = isFullInsert = isFullUpdate = isFullReferences =
                 isFullTrigger = isFullDelete = true;
+        }
+
+        if (hasFilter()) {
+            removeRowRights((Table) object, right);
         }
 
         if (right.isFullDelete) {
@@ -400,6 +578,7 @@ public final class Right {
             isFullReferences = isFullTrigger = isFullDelete = false;
         selectColumnSet = insertColumnSet = updateColumnSet =
             referencesColumnSet = triggerColumnSet = null;
+        rowRights       = null;
     }
 
     /**
@@ -516,7 +695,66 @@ public final class Right {
             return false;
         }
 
-        return isFullDelete || !right.isFullDelete;
+        if (right.isFullDelete && !isFullDelete) {
+            return false;
+        }
+
+        return containsRows(right);
+    }
+
+    /**
+     * The rights with a FILTER do not contain those to other rows.
+     */
+    private boolean containsRows(Right right) {
+
+        if (!hasFilter()) {
+            return true;
+        }
+
+        for (int type : rowPrivilegeTypes) {
+            HsqlArrayList<RowRight> parts      = getRowRights(type);
+            HsqlArrayList<RowRight> otherParts = right.getRowRights(type);
+
+            for (int i = 0; i < otherParts.size(); i++) {
+                RowRight other = otherParts.get(i);
+
+                if (other.columns == null) {
+                    if (!containsRows(parts, null, other.filterSQL)) {
+                        return false;
+                    }
+
+                    continue;
+                }
+
+                for (int j = 0; j < other.columns.size(); j++) {
+                    if (!containsRows(parts,
+                                      other.columns.get(j),
+                                      other.filterSQL)) {
+                        return false;
+                    }
+                }
+            }
+        }
+
+        return true;
+    }
+
+    private static boolean containsRows(
+            HsqlArrayList<RowRight> parts,
+            HsqlName column,
+            String filterSQL) {
+
+        for (int i = 0; i < parts.size(); i++) {
+            RowRight part = parts.get(i);
+
+            if (part.hasColumn(column)
+                    && (part.filterSQL == null
+                        || part.filterSQL.equals(filterSQL))) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -524,6 +762,10 @@ public final class Right {
      * columns of a changed view have new HsqlName objects.
      */
     void updateColumns(Table table) {
+
+        if (hasFilter()) {
+            updateRowRights(table);
+        }
 
         selectColumnSet     = getCurrentColumns(table, selectColumnSet);
         insertColumnSet     = getCurrentColumns(table, insertColumnSet);
@@ -841,105 +1083,177 @@ public final class Right {
         return true;
     }
 
-    public String getFilterSQL(int action) {
+    /**
+     * Returns the filters for the rows that can be accessed. For each of the
+     * columns that are used, one of the filters of the rights to the column
+     * must be true. The arrays are joined with AND, the filters in an array
+     * with OR.
+     *
+     * @param action the type of the right
+     * @param table with the right
+     * @param columnCheckList the used columns, null for all rights to the rows
+     */
+    public String[][] getFilterSQL(
+            int action,
+            Table table,
+            boolean[] columnCheckList) {
 
-        switch (action) {
+        HsqlArrayList<String[]> filters = new HsqlArrayList<>();
 
-            case GrantConstants.SELECT :
-                return selectFilterSQL;
+        if (rowRights != null && rowRights.get(action) != null) {
+            HsqlArrayList<RowRight> parts      = rowRights.get(action);
+            boolean                 hasColumns = false;
 
-            case GrantConstants.DELETE :
-                return deleteFilterSQL;
+            for (int i = 0; columnCheckList != null
+                            && i < columnCheckList.length; i++) {
+                if (columnCheckList[i]) {
+                    hasColumns = true;
 
-            case GrantConstants.INSERT :
-                return insertFilterSQL;
+                    addFilters(filters, parts, table.getColumn(i).getName());
+                }
+            }
 
-            case GrantConstants.UPDATE :
-                return updateFilterSQL;
-
-            default :
-                throw Error.runtimeError(ErrorCode.U_S0500, "Right");
+            if (!hasColumns) {
+                addFilters(filters, parts, null);
+            }
         }
+
+        String[][] array = new String[filters.size()][];
+
+        filters.toArray(array);
+
+        return array;
+    }
+
+    private static void addFilters(
+            HsqlArrayList<String[]> filters,
+            HsqlArrayList<RowRight> parts,
+            HsqlName column) {
+
+        HsqlArrayList<String> list = new HsqlArrayList<>();
+
+        for (int i = 0; i < parts.size(); i++) {
+            RowRight part = parts.get(i);
+
+            if (column == null || part.hasColumn(column)) {
+                if (part.filterSQL == null) {
+                    return;
+                }
+
+                list.add(part.filterSQL);
+            }
+        }
+
+        String[] array = new String[list.size()];
+
+        list.toArray(array);
+
+        // the parts are always in the same order
+        for (int i = 0; i < filters.size(); i++) {
+            if (Arrays.equals(filters.get(i), array)) {
+                return;
+            }
+        }
+
+        filters.add(array);
     }
 
     public String[] getFiltersArray() {
-        return new String[]{ selectFilterSQL, deleteFilterSQL, insertFilterSQL,
-                             updateFilterSQL };
+
+        HsqlArrayList<String> list = new HsqlArrayList<>();
+
+        for (int type : rowPrivilegeTypes) {
+            HsqlArrayList<RowRight> parts = getRowRights(type);
+
+            for (int i = 0; i < parts.size(); i++) {
+                if (parts.get(i).filterSQL != null) {
+                    list.add(parts.get(i).filterSQL);
+                }
+            }
+        }
+
+        String[] array = new String[list.size()];
+
+        list.toArray(array);
+
+        return array;
     }
 
     boolean hasFilter() {
-
-        return selectFilterSQL != null
-               || deleteFilterSQL != null
-               || insertFilterSQL != null
-               || updateFilterSQL != null;
+        return rowRights != null && !rowRights.isEmpty();
     }
 
     /**
-     * supports column level GRANT
+     * Supports column level GRANT. Returns more than one list of rights when
+     * the filters of some rights are not for all the columns.
      */
-    String getTableRightsSQL(Table table) {
-
-        StringBuilder sb = new StringBuilder();
+    String[] getTableRightsSQL(Table table) {
 
         if (isFull) {
-            return Tokens.T_ALL;
+            return new String[]{ Tokens.T_ALL };
         }
 
-        if (isFullSelect) {
-            sb.append(Tokens.T_SELECT);
-            appendFilterSQL(selectFilterSQL, sb);
-            sb.append(',');
-        } else if (selectColumnSet != null) {
-            sb.append(Tokens.T_SELECT);
-            appendColumnList(table, selectColumnSet, sb);
-            appendFilterSQL(selectFilterSQL, sb);
-            sb.append(',');
+        HsqlArrayList<String> list = new HsqlArrayList<>();
+
+        for (int i = 0; ; i++) {
+            StringBuilder sb = new StringBuilder();
+
+            for (int type : rowPrivilegeTypes) {
+                HsqlArrayList<RowRight> parts = getRowRights(type);
+
+                if (i < parts.size()) {
+                    RowRight part = parts.get(i);
+
+                    sb.append(getPrivilegeName(type));
+
+                    if (part.columns != null) {
+                        appendColumnList(table, part.columns, sb);
+                    }
+
+                    appendFilterSQL(part.filterSQL, sb);
+                    sb.append(',');
+                }
+            }
+
+            if (i == 0) {
+                if (isFullReferences) {
+                    sb.append(Tokens.T_REFERENCES).append(',');
+                } else if (referencesColumnSet != null) {
+                    sb.append(Tokens.T_REFERENCES);
+                    appendColumnList(table, referencesColumnSet, sb);
+                    sb.append(',');
+                }
+
+                if (isFullTrigger) {
+                    sb.append(Tokens.T_TRIGGER).append(',');
+                } else if (triggerColumnSet != null) {
+                    sb.append(Tokens.T_TRIGGER).append(',');
+                }
+            }
+
+            if (sb.length() == 0) {
+                break;
+            }
+
+            list.add(sb.substring(0, sb.length() - 1));
         }
 
-        if (isFullInsert) {
-            sb.append(Tokens.T_INSERT);
-            appendFilterSQL(insertFilterSQL, sb);
-            sb.append(',');
-        } else if (insertColumnSet != null) {
-            sb.append(Tokens.T_INSERT);
-            appendColumnList(table, insertColumnSet, sb);
-            appendFilterSQL(insertFilterSQL, sb);
-            sb.append(',');
+        String[] array = new String[list.size()];
+
+        list.toArray(array);
+
+        return array;
+    }
+
+    private static String getPrivilegeName(int type) {
+
+        for (int i = 0; i < tablePrivilegeTypes.length; i++) {
+            if (tablePrivilegeTypes[i] == type) {
+                return tablePrivilegeNames[i];
+            }
         }
 
-        if (isFullUpdate) {
-            sb.append(Tokens.T_UPDATE);
-            appendFilterSQL(updateFilterSQL, sb);
-            sb.append(',');
-        } else if (updateColumnSet != null) {
-            sb.append(Tokens.T_UPDATE);
-            appendColumnList(table, updateColumnSet, sb);
-            appendFilterSQL(updateFilterSQL, sb);
-            sb.append(',');
-        }
-
-        if (isFullDelete) {
-            sb.append(Tokens.T_DELETE);
-            appendFilterSQL(deleteFilterSQL, sb);
-            sb.append(',');
-        }
-
-        if (isFullReferences) {
-            sb.append(Tokens.T_REFERENCES).append(',');
-        } else if (referencesColumnSet != null) {
-            sb.append(Tokens.T_REFERENCES);
-            appendColumnList(table, referencesColumnSet, sb);
-            sb.append(',');
-        }
-
-        if (isFullTrigger) {
-            sb.append(Tokens.T_TRIGGER).append(',');
-        } else if (triggerColumnSet != null) {
-            sb.append(Tokens.T_TRIGGER).append(',');
-        }
-
-        return sb.substring(0, sb.length() - 1);
+        throw Error.runtimeError(ErrorCode.U_S0500, "Right");
     }
 
     static void appendFilterSQL(String sql, StringBuilder sb) {
@@ -1016,28 +1330,64 @@ public final class Right {
         }
     }
 
+    /**
+     * Adds the rights of the parts of a GRANT or REVOKE.
+     *
+     * @param table with the columns, null for all the tables of a schema
+     */
     public void setColumns(Table table) {
 
-        if (columnNameSets == null) {
+        if (grantParts == null) {
             return;
         }
 
-        OrderedHashSet<String> nameSet;
+        for (int i = 0; i < grantParts.size(); i++) {
+            GrantPart                part    = grantParts.get(i);
+            OrderedHashSet<HsqlName> columns = getColumns(
+                table,
+                part.columnNames);
+            Right                    right   = new Right();
 
-        nameSet             = columnNameSets.get(GrantConstants.SELECT);
-        selectColumnSet     = setColumns(table, nameSet);
-        nameSet             = columnNameSets.get(GrantConstants.INSERT);
-        insertColumnSet     = setColumns(table, nameSet);
-        nameSet             = columnNameSets.get(GrantConstants.UPDATE);
-        updateColumnSet     = setColumns(table, nameSet);
-        nameSet             = columnNameSets.get(GrantConstants.REFERENCES);
-        referencesColumnSet = setColumns(table, nameSet);
-        nameSet             = columnNameSets.get(GrantConstants.TRIGGER);
-        triggerColumnSet    = setColumns(table, nameSet);
-        columnNameSets      = null;
+            if (columns == null) {
+                right.set(part.type);
+            } else {
+                switch (part.type) {
+
+                    case GrantConstants.SELECT :
+                        right.selectColumnSet = columns;
+                        break;
+
+                    case GrantConstants.INSERT :
+                        right.insertColumnSet = columns;
+                        break;
+
+                    case GrantConstants.UPDATE :
+                        right.updateColumnSet = columns;
+                        break;
+
+                    case GrantConstants.REFERENCES :
+                        right.referencesColumnSet = columns;
+                        break;
+
+                    default :
+                        throw Error.runtimeError(ErrorCode.U_S0500, "Right");
+                }
+            }
+
+            if (part.filterSQL != null) {
+                HsqlArrayList<RowRight> list = new HsqlArrayList<>();
+
+                list.add(new RowRight(columns, part.filterSQL));
+                right.setRowRights(part.type, list);
+            }
+
+            add(right);
+        }
+
+        grantParts = null;
     }
 
-    private static OrderedHashSet<HsqlName> setColumns(
+    private static OrderedHashSet<HsqlName> getColumns(
             Table t,
             OrderedHashSet<String> set) {
 
@@ -1076,15 +1426,15 @@ public final class Right {
         return newSet;
     }
 
-    public void set(int type, OrderedHashSet<String> set) {
+    /**
+     * Sets the right to a whole object.
+     */
+    public void set(int type) {
 
         switch (type) {
 
             case GrantConstants.SELECT :
-                if (set == null) {
-                    isFullSelect = true;
-                }
-
+                isFullSelect = true;
                 break;
 
             case GrantConstants.DELETE :
@@ -1092,31 +1442,19 @@ public final class Right {
                 break;
 
             case GrantConstants.INSERT :
-                if (set == null) {
-                    isFullInsert = true;
-                }
-
+                isFullInsert = true;
                 break;
 
             case GrantConstants.UPDATE :
-                if (set == null) {
-                    isFullUpdate = true;
-                }
-
+                isFullUpdate = true;
                 break;
 
             case GrantConstants.REFERENCES :
-                if (set == null) {
-                    isFullReferences = true;
-                }
-
+                isFullReferences = true;
                 break;
 
             case GrantConstants.TRIGGER :
-                if (set == null) {
-                    isFullTrigger = true;
-                }
-
+                isFullTrigger = true;
                 break;
 
             case GrantConstants.EXECUTE :
@@ -1129,13 +1467,64 @@ public final class Right {
 
             default :
         }
+    }
 
-        if (set != null) {
-            if (columnNameSets == null) {
-                columnNameSets = new IntKeyHashMap<>();
-            }
+    /**
+     * Adds a part of a GRANT or REVOKE. The rights are set when the statement
+     * is executed.
+     */
+    public void addGrantPart(
+            int type,
+            OrderedHashSet<String> columnNames,
+            String filterSQL) {
 
-            columnNameSets.put(type, set);
+        if (grantParts == null) {
+            grantParts = new HsqlArrayList<>();
+        }
+
+        grantParts.add(new GrantPart(type, columnNames, filterSQL));
+    }
+
+    /**
+     * A part of the right to select, insert, update or delete the rows.
+     */
+    private static final class RowRight {
+
+        // null for all the columns
+        final OrderedHashSet<HsqlName> columns;
+
+        // null for all the rows
+        final String filterSQL;
+
+        RowRight(OrderedHashSet<HsqlName> columns, String filterSQL) {
+            this.columns   = columns;
+            this.filterSQL = filterSQL;
+        }
+
+        boolean hasFilterSQL(String sql) {
+            return filterSQL == null
+                   ? sql == null
+                   : filterSQL.equals(sql);
+        }
+
+        boolean hasColumn(HsqlName name) {
+            return columns == null || (name != null && columns.contains(name));
+        }
+    }
+
+    private static final class GrantPart {
+
+        final int                    type;
+        final OrderedHashSet<String> columnNames;
+        String                       filterSQL;
+
+        GrantPart(
+                int type,
+                OrderedHashSet<String> columnNames,
+                String filterSQL) {
+            this.type        = type;
+            this.columnNames = columnNames;
+            this.filterSQL   = filterSQL;
         }
     }
 }

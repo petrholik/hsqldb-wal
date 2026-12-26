@@ -435,6 +435,7 @@ public class StatementResultUpdate extends StatementDML {
                     session,
                     right,
                     GrantConstants.UPDATE,
+                    getColumnCheckList(),
                     filterRange);
                 dataFilter = rowFilter;
                 break;
@@ -446,6 +447,7 @@ public class StatementResultUpdate extends StatementDML {
                     session,
                     right,
                     GrantConstants.DELETE,
+                    null,
                     filterRange);
                 break;
             }
@@ -456,6 +458,7 @@ public class StatementResultUpdate extends StatementDML {
                     session,
                     right,
                     GrantConstants.INSERT,
+                    getColumnCheckList(),
                     filterRange);
                 break;
             }

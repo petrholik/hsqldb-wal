@@ -527,9 +527,16 @@ GRANT SELECT FILTER (WHERE EXTRACT(HOUR FROM CURRENT_TIMESTAMP) BETWEEN 9 AND 17
 
       <para>A separate <literal>&lt;filter clause&gt;</literal> can be
       declared on each of SELECT, DELETE, INSERT and UPDATE rights on the
-      table. To change an existing fine-grained right granted to a ROLE on a
-      table, the existing right must be revoked before a GRANT with FILTER is
-      made. Use of ALTER TABLE to remove columns that are not referenced in a
+      table. When the same right is granted more than once, or to more than
+      one role of the user, with different FILTER conditions, the rows that
+      satisfy any of the conditions can be accessed. A right that is granted
+      without a FILTER includes all the rows. When the rights are for
+      different columns, the row must be accessible with the rights to each
+      column that the statement uses. Therefore, to replace the condition of
+      an existing fine-grained right granted to a ROLE on a table, the
+      existing right must be revoked before a GRANT with the new FILTER is
+      made. A user that has a fine-grained right WITH GRANT OPTION can grant
+      it only with the same FILTER. Use of ALTER TABLE to remove columns that are not referenced in a
       FILTER condition, or to add new columns to the table, does not affect
       the validity of the FILTER condition. But if any column that is
       referenced is removed, you need to REVOKE the filtered rights. The same
