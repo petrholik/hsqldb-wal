@@ -105,6 +105,15 @@ public class DateFormat {
 
     //J+
 
+    /**
+     * With the weeks of Locale.UK, which start on Monday. The region is used
+     * by Java 10 and later.
+     */
+    private static final Locale shortMonthLocale =
+        new Locale.Builder().setLocale(Locale.US)
+                            .setUnicodeLocaleKeyword("rg", "gbzzzz")
+                            .build();
+
     /** seconds of 1582-10-15, the first day of the Gregorian calendar */
     private static final long gregorianSeconds = -12219292800L;
 
@@ -124,7 +133,7 @@ public class DateFormat {
                     && (monthPos + MMM.length() == javaPattern.length()
                         || javaPattern.charAt(monthPos + MMM.length())
                            != 'M')) {
-                locale = Locale.US;
+                locale = shortMonthLocale;
             }
 
             DateTimeFormatterBuilder builder = new DateTimeFormatterBuilder();

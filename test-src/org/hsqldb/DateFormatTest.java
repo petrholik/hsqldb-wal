@@ -193,6 +193,44 @@ public class DateFormatTest extends TestCase {
                     + " TO_CHAR(DATE '1582-10-04' + 1 DAY, 'JAVA:EEEE, d')");
     }
 
+    /** the weeks started on Sunday when the format had MON */
+    public void testWeekWithShortMonth() throws Exception {
+
+        String[][] weeks = {
+            { "2020-12-31", "Dec", "2020-53" },
+            { "2021-01-02", "Jan", "2020-53" },
+            { "2021-01-03", "Jan", "2020-53" },
+            { "2021-01-04", "Jan", "2021-01" },
+            { "2021-09-05", "Sep", "2021-35" },
+            { "2021-09-06", "Sep", "2021-36" },
+            { "2024-12-30", "Dec", "2025-01" },
+            { "2023-01-01", "Jan", "2022-52" },
+            { "1000-01-07", "Jan", "1000-01" },
+            { "1000-01-08", "Jan", "1000-02" }
+        };
+
+        for (String[] week : weeks) {
+            String date = "TO_CHAR(DATE '" + week[0] + "', '";
+
+            assertValue(week[2], date + "IYYY-IW')");
+            assertValue(week[1] + " " + week[2], date + "MON IYYY-IW')");
+            assertValue(week[2] + " " + week[1], date + "IYYY-IW MON')");
+            assertValue(value(date + "W')") + week[1], date + "WMON')");
+            assertValue(week[1].toUpperCase(),
+                        "UPPER(" + date + "MON'))");
+            assertValue(week[0] + " 00:00:00",
+                        "TO_DATE('" + week[0].substring(8) + "-"
+                        + week[1].toUpperCase() + "-"
+                        + week[0].substring(0, 4) + "', 'DD-MON-YYYY')");
+        }
+
+        // the other texts
+        assertValue("Sun Sunday 05 Sep 2021",
+                    "TO_CHAR(DATE '2021-09-05', 'DY DAY DD MON YYYY')");
+        assertValue("Sep 03 PM",
+                    "TO_CHAR(TIMESTAMP '2021-09-05 15:00:00', 'MON HH12 AM')");
+    }
+
     /** the last day of the month was returned */
     public void testDayOfMonth() throws Exception {
 
