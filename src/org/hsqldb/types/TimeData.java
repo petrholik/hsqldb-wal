@@ -76,7 +76,7 @@ public class TimeData {
     }
 
     public long getMillis() {
-        return seconds * 1000L;
+        return seconds * 1000L + nanos / 1000000;
     }
 
     public boolean equals(Object other) {

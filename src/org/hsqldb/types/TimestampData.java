@@ -64,8 +64,8 @@ public class TimestampData {
 
     public static TimestampData fromMillisecondsGMT(long millis) {
 
-        long sec   = millis / 1000;
-        int  nanos = (int) (millis % 1000) * 1000000;
+        long sec   = Math.floorDiv(millis, 1000L);
+        int  nanos = (int) Math.floorMod(millis, 1000L) * 1000000;
 
         return new TimestampData(sec, nanos);
     }

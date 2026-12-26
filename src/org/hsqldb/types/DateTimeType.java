@@ -887,17 +887,16 @@ public final class DateTimeType extends DTIType {
 
             if (a instanceof java.sql.Time) {
                 isTimeObject = true;
-                nanos        = (int) (millis % millisInSecond * nanosInMilli);
+                nanos        = getMillisNanos(millis);
             } else if (a instanceof java.sql.Date) {
                 isDateObject = true;
             } else if (a instanceof java.sql.Timestamp) {
-                nanos  = ((java.sql.Timestamp) a).getNanos();
-                millis -= (nanos / nanosInMilli);
+                nanos = ((java.sql.Timestamp) a).getNanos();
             } else {
-                nanos = (int) (millis % millisInSecond * nanosInMilli);
+                nanos = getMillisNanos(millis);
             }
 
-            seconds     = millis / millisInSecond;
+            seconds     = Math.floorDiv(millis, millisInSecond);
             zoneSeconds = getZoneSeconds(seconds, calendar.getTimeZone());
 
             if (!withTimeZone) {
@@ -909,9 +908,9 @@ public final class DateTimeType extends DTIType {
 
             long millis = calendar.getTimeInMillis();
 
-            seconds     = millis / millisInSecond;
+            seconds     = Math.floorDiv(millis, millisInSecond);
             zoneSeconds = getZoneSeconds(seconds, calendar.getTimeZone());
-            nanos       = (int) (millis % millisInSecond * nanosInMilli);
+            nanos       = getMillisNanos(millis);
 
             if (!withTimeZone) {
                 seconds     += zoneSeconds;
@@ -942,7 +941,7 @@ public final class DateTimeType extends DTIType {
 
                 nanos = DateTimeType.normaliseFraction(nanos, scale);
 
-                return new TimeData((int) seconds, nanos, zoneSeconds);
+                return new TimeData(toTimeSeconds(seconds), nanos, zoneSeconds);
             }
 
             case Types.SQL_DATE : {
@@ -972,6 +971,11 @@ public final class DateTimeType extends DTIType {
             default :
                 throw Error.error(ErrorCode.X_42561);
         }
+    }
+
+    /** the fraction of the second, also for the times before 1970 */
+    private static int getMillisNanos(long millis) {
+        return (int) (Math.floorMod(millis, millisInSecond) * nanosInMilli);
     }
 
     public Object convertJavaToSQL(SessionInterface session, LocalTime lt) {
@@ -1206,7 +1210,8 @@ public final class DateTimeType extends DTIType {
                 int zoneSeconds = zdt.getOffset().getTotalSeconds();
                 int nanos       = zdt.getNano();
 
-                nanos = normaliseFraction(nanos, scale);
+                nanos   = normaliseFraction(nanos, scale);
+                seconds -= zoneSeconds;
 
                 return new TimeData(seconds, nanos, zoneSeconds);
             }
@@ -1220,13 +1225,7 @@ public final class DateTimeType extends DTIType {
             }
 
             case Types.SQL_TIMESTAMP_WITH_TIME_ZONE : {
-                long seconds     = zdt.toEpochSecond();
-                int  zoneSeconds = zdt.getOffset().getTotalSeconds();
-                int  nanos       = zdt.getNano();
-
-                nanos = normaliseFraction(nanos, scale);
-
-                return new TimestampData(seconds, nanos, zoneSeconds);
+                return convertJavaToSQL(session, zdt.toOffsetDateTime());
             }
 
             default :
@@ -1986,7 +1985,7 @@ public final class DateTimeType extends DTIType {
             zoneSeconds = 0;
         }
 
-        return new TimestampData(seconds, zoneSeconds, nanos);
+        return new TimestampData(seconds, nanos, zoneSeconds);
     }
 
     /**
