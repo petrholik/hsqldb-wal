@@ -264,6 +264,11 @@ public class RowSetNavigatorDataChangeMemory
             Type[]   types = row.getTable().getColumnTypes();
             Object[] data  = (Object[]) list.getSecondValueAt(i);
 
+            // the row is deleted by the same MERGE
+            if (data == null) {
+                continue;
+            }
+
             for (int j = 0; j < keys.length; j++) {
                 int pos = keys[j];
 

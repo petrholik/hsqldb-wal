@@ -547,7 +547,10 @@ public class StatementDML extends StatementDMQL {
                 case StatementTypes.MERGE :
                     if (td.getStatementType() == StatementTypes.INSERT
                             || td.getStatementType()
-                               == StatementTypes.UPDATE_WHERE) {
+                               == StatementTypes.UPDATE_WHERE
+                            || (td.getStatementType()
+                                == StatementTypes.DELETE_WHERE
+                                && mergeDeleteCondition != null)) {
                         break;
                     }
 
@@ -1143,6 +1146,8 @@ public class StatementDML extends StatementDMQL {
      * row, then an exception condition is raised: triggered data change
      * violation.
      *
+     * The rows without changed data are those MERGE deletes.
+     *
      * @param session Session
      * @param table Table
      * @return int
@@ -1155,6 +1160,7 @@ public class StatementDML extends StatementDMQL {
 
         int           mainRowCount  = navigator.getSize();
         RangeIterator checkIterator = null;
+        boolean       hasDelete     = false;
 
         if (updatableTableCheck != null) {
             checkIterator = session.sessionContext.getCheckIterator(
@@ -1164,6 +1170,11 @@ public class StatementDML extends StatementDMQL {
         // set identity column where null and check columns
         while (navigator.next()) {
             Object[] data = navigator.getCurrentChangedData();
+
+            if (data == null) {
+                hasDelete = true;
+                continue;
+            }
 
             // for identity using global sequence
             session.sessionData.startRowProcessing();
@@ -1188,6 +1199,16 @@ public class StatementDML extends StatementDMQL {
 
             if (currentTable instanceof TableDerived) {
                 currentTable = ((TableDerived) currentTable).view;
+            }
+
+            if (data == null) {
+                currentTable.fireTriggers(
+                    session,
+                    Trigger.DELETE_BEFORE_ROW,
+                    row.getData(),
+                    null,
+                    null);
+                continue;
             }
 
             if (currentTable.triggerLists[Trigger.UPDATE_BEFORE_ROW].length
@@ -1224,7 +1245,30 @@ public class StatementDML extends StatementDMQL {
             HashSet<Constraint> path =
                 session.sessionContext.getConstraintPath();
 
-            for (int i = 0; i < mainRowCount; i++) {
+            if (hasDelete && table.cascadingDeletes > 0) {
+                for (int i = 0; i < mainRowCount; i++) {
+                    navigator.next();
+
+                    if (navigator.getCurrentChangedData() == null) {
+                        performReferentialActions(
+                            session,
+                            navigator,
+                            navigator.getCurrentRow(),
+                            null,
+                            null,
+                            path,
+                            true);
+                        path.clear();
+                    }
+                }
+
+                navigator.beforeFirst();
+            }
+
+            // includes the rows added by the cascading deletes
+            int newCount = navigator.getSize();
+
+            for (int i = 0; i < newCount; i++) {
                 navigator.next();
 
                 Row      row  = navigator.getCurrentRow();
@@ -1235,7 +1279,9 @@ public class StatementDML extends StatementDMQL {
                     navigator,
                     row,
                     data,
-                    this.updateColumnMap,
+                    data == null
+                    ? null
+                    : this.updateColumnMap,
                     path,
                     false);
                 path.clear();
@@ -1303,8 +1349,11 @@ public class StatementDML extends StatementDMQL {
         navigator.beforeFirst();
 
         OrderedHashSet<Table> extraUpdateTables = null;
+        OrderedHashSet<Table> extraDeleteTables = null;
         boolean hasAfterRowTriggers =
-            table.triggerLists[Trigger.UPDATE_AFTER_ROW].length > 0;
+            table.triggerLists[Trigger.UPDATE_AFTER_ROW].length > 0
+            || hasDelete
+               && table.triggerLists[Trigger.DELETE_AFTER_ROW].length > 0;
 
         while (navigator.next()) {
             Row      row            = navigator.getCurrentRow();
@@ -1319,7 +1368,18 @@ public class StatementDML extends StatementDMQL {
                 changedData,
                 changedColumns);
 
-            if (currentTable != table) {
+            if (currentTable != table && changedData == null) {
+                if (extraDeleteTables == null) {
+                    extraDeleteTables = new OrderedHashSet<>();
+                }
+
+                extraDeleteTables.add(currentTable);
+
+                if (currentTable.triggerLists[Trigger.DELETE_AFTER_ROW].length
+                        > 0) {
+                    hasAfterRowTriggers = true;
+                }
+            } else if (currentTable != table) {
                 if (extraUpdateTables == null) {
                     extraUpdateTables = new OrderedHashSet<>();
                 }
@@ -1342,6 +1402,16 @@ public class StatementDML extends StatementDMQL {
                 int[]    changedColumns = navigator.getCurrentChangedColumns();
                 Table    currentTable   = ((Table) row.getTable());
 
+                if (changedData == null) {
+                    currentTable.fireTriggers(
+                        session,
+                        Trigger.DELETE_AFTER_ROW,
+                        row.getData(),
+                        null,
+                        null);
+                    continue;
+                }
+
                 currentTable.fireTriggers(
                     session,
                     Trigger.UPDATE_AFTER_ROW,
@@ -1353,7 +1423,13 @@ public class StatementDML extends StatementDMQL {
             navigator.beforeFirst();
         }
 
-        baseTable.fireTriggers(session, Trigger.UPDATE_AFTER, navigator);
+        if (type != StatementTypes.MERGE || updateExpressions.length != 0) {
+            baseTable.fireTriggers(session, Trigger.UPDATE_AFTER, navigator);
+        }
+
+        if (mergeDeleteCondition != null) {
+            baseTable.fireTriggers(session, Trigger.DELETE_AFTER, navigator);
+        }
 
         if (extraUpdateTables != null) {
             for (int i = 0; i < extraUpdateTables.size(); i++) {
@@ -1362,6 +1438,17 @@ public class StatementDML extends StatementDMQL {
                 currentTable.fireTriggers(
                     session,
                     Trigger.UPDATE_AFTER,
+                    navigator);
+            }
+        }
+
+        if (extraDeleteTables != null) {
+            for (int i = 0; i < extraDeleteTables.size(); i++) {
+                Table currentTable = extraDeleteTables.get(i);
+
+                currentTable.fireTriggers(
+                    session,
+                    Trigger.DELETE_AFTER,
                     navigator);
             }
         }
