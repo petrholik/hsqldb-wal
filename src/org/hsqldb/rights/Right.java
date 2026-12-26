@@ -907,7 +907,9 @@ public final class Right {
         if (isFullReferences) {
             sb.append(Tokens.T_REFERENCES).append(',');
         } else if (referencesColumnSet != null) {
-            sb.append(Tokens.T_REFERENCES).append(',');
+            sb.append(Tokens.T_REFERENCES);
+            appendColumnList(table, referencesColumnSet, sb);
+            sb.append(',');
         }
 
         if (isFullTrigger) {

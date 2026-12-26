@@ -71,7 +71,8 @@ public class GrantTest extends TestCase {
             "SELECT(b)", "SELECT(id, b)", "SELECT(b, c)", "SELECT",
             "INSERT(b), UPDATE(b)", "INSERT(id, b), UPDATE(b, c)",
             "SELECT(b), DELETE", "UPDATE(b), SELECT", "SELECT(b), UPDATE(c)",
-            "ALL"
+            "ALL", "REFERENCES(id)", "REFERENCES(b)", "REFERENCES",
+            "SELECT(b), REFERENCES(id, c)", "REFERENCES(b, c), DELETE"
         };
 
         // the changes, then the columns: added, or with the previous name
@@ -175,6 +176,47 @@ public class GrantTest extends TestCase {
             }
 
             check(messages, "", "v", expected);
+        }
+    }
+
+    /** a foreign key can reference only the granted columns */
+    public void testReferences() throws Exception {
+
+        path = dir + "/db";
+
+        for (int i = 0; i < 3; i++) {
+            try (Connection c = connect("SA");
+                    Statement s = c.createStatement()) {
+                if (i == 0) {
+                    create(s, 3);
+
+                    for (int j = 0; j < 3; j++) {
+                        s.execute("ALTER TABLE t" + j + " ADD UNIQUE (b)");
+                    }
+
+                    s.execute("GRANT REFERENCES(id) ON t0 TO r");
+                    s.execute("GRANT REFERENCES(b) ON t1 TO r");
+                    s.execute("GRANT REFERENCES ON t2 TO r");
+                    s.execute("CREATE SCHEMA su AUTHORIZATION r");
+                }
+
+                try (Connection u = connect("U");
+                        Statement su = u.createStatement()) {
+                    for (int j = 0; j < 3; j++) {
+                        for (String name : new String[]{ "ID", "B" }) {
+                            assertEquals(
+                                i + ", " + name + " of table " + j,
+                                j == 2 || (j == 0) == name.equals("ID"),
+                                can(su,
+                                    "CREATE TABLE su.c" + i + j + name
+                                    + "(x INT REFERENCES public.t" + j + "("
+                                    + name + "))"));
+                        }
+                    }
+                }
+
+                s.execute(i == 0 ? "SHUTDOWN SCRIPT" : "SHUTDOWN");
+            }
         }
     }
 
