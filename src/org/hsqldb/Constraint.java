@@ -895,8 +895,6 @@ public final class Constraint implements SchemaObject {
                 return;
 
             case SchemaObject.ConstraintTypes.FOREIGN_KEY :
-                PersistentStore store = core.mainTable.getRowStore(session);
-
                 if (ArrayUtil.hasNull(data, core.refCols)) {
                     if (core.matchType == OpTypes.MATCH_SIMPLE) {
                         return;
@@ -923,10 +921,9 @@ public final class Constraint implements SchemaObject {
                         }
                     }
 
-                    if (core.mainIndex.existsParent(session,
-                                                    store,
-                                                    data,
-                                                    core.refCols)) {
+                    if (session.database.txManager.existsParent(session,
+                            this,
+                            data)) {
                         return;
                     }
                 }

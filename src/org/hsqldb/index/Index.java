@@ -31,6 +31,8 @@
 
 package org.hsqldb.index;
 
+import java.util.function.Predicate;
+
 import org.hsqldb.RangeVariable.RangeVariableConditions;
 import org.hsqldb.Row;
 import org.hsqldb.SchemaObject;
@@ -170,6 +172,24 @@ public interface Index extends SchemaObject {
             PersistentStore store,
             Object[] rowdata,
             int[] rowColMap);
+
+    /**
+     * Passes the rows with the given key to the test, until it returns false.
+     * These are all rows in the index, with those that the session does not
+     * see, such as the changes that other sessions have not committed.
+     *
+     * @param session session object
+     * @param store store object
+     * @param rowdata array containing the key
+     * @param rowColMap the columns of the key in the array
+     * @param test the test
+     */
+    void forEachVersion(
+            Session session,
+            PersistentStore store,
+            Object[] rowdata,
+            int[] rowColMap,
+            Predicate<Row> test);
 
     /**
      * Return the first node equal to the indexdata object. The rowdata has the

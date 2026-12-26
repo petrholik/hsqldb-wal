@@ -512,6 +512,161 @@ public class TransactionManagerMVCC extends TransactionManagerCommon
         }
     }
 
+// functional unit - foreign keys
+
+    /*
+     * There are no locks on the rows. A statement that adds a reference adds
+     * its row first and then looks for the key. A statement that removes a key
+     * marks its row first and then looks for the references. When two of them
+     * are executed at once, at least one finds the row of the other one. It is
+     * rolled back and repeated after the transaction of the other one.
+     */
+    public boolean existsParent(
+            Session session,
+            Constraint c,
+            Object[] data) {
+
+        KeyVersions parent = KeyVersions.ofParent(
+            session,
+            c,
+            data,
+            c.core.refCols);
+
+        if (parent.hasRow() && canRead(session, parent)) {
+            return true;
+        }
+
+        // no transaction is committed or rolled back in the meantime
+        writeLock.lock();
+
+        try {
+            parent = KeyVersions.ofParent(session, c, data, c.core.refCols);
+
+            if (parent.exists() && canRead(session, parent)) {
+                return true;
+            }
+
+            Session other = parent.getChangingSession();
+
+            if (readsSnapshot(session)) {
+                if (!parent.isVisible()) {
+                    return false;
+                }
+            } else if (other == null) {
+                return false;
+            }
+
+            throw repeatStatement(session, other);
+        } finally {
+            writeLock.unlock();
+        }
+    }
+
+    private static boolean canRead(Session session, KeyVersions parent) {
+        return parent.isVisible() || !readsSnapshot(session);
+    }
+
+    public boolean isChangedByOther(Session session, Row row) {
+
+        RowAction action = row.rowAction;
+
+        return action != null && action.isChangedByOther(session);
+    }
+
+    public void repeatAfterChange(Session session, Row row) {
+
+        writeLock.lock();
+
+        try {
+            RowAction action = row.rowAction;
+
+            throw repeatStatement(
+                session,
+                action == null
+                ? null
+                : action.getChangingSession(session));
+        } finally {
+            writeLock.unlock();
+        }
+    }
+
+    public void checkRemovedKey(
+            Session session,
+            Constraint c,
+            Object[] data) {
+
+        if (!KeyVersions.ofReferences(session, c, data).hasHiddenRow()) {
+            return;
+        }
+
+        writeLock.lock();
+
+        try {
+            KeyVersions references = KeyVersions.ofReferences(session, c, data);
+
+            // another row may have got the key in the same statement
+            if (references.hasHiddenRow()
+                    && !KeyVersions.ofParent(
+                        session,
+                        c,
+                        data,
+                        c.core.mainCols).exists()) {
+                throw repeatStatement(session, references.getAddingSession());
+            }
+        } finally {
+            writeLock.unlock();
+        }
+    }
+
+    public void checkEmpty(Session session, Table table) {
+
+        writeLock.lock();
+
+        try {
+            KeyVersions rows = KeyVersions.ofTable(session, table);
+
+            if (rows.hasHiddenRow()) {
+                throw repeatStatement(session, rows.getAddingSession());
+            }
+        } finally {
+            writeLock.unlock();
+        }
+    }
+
+    private static boolean readsSnapshot(Session session) {
+        return session.isolationLevel == SessionInterface.TX_REPEATABLE_READ
+               || session.isolationLevel == SessionInterface.TX_SERIALIZABLE;
+    }
+
+    /**
+     * Rolls back the statement and has it repeated. When the other session is
+     * not null, this is done after the end of its transaction. A transaction
+     * that reads the snapshot of its beginning can not go on.
+     */
+    private HsqlException repeatStatement(Session session, Session other) {
+
+        rollbackAction(session);
+        session.actionSet.clear();
+
+        if (readsSnapshot(session)
+                || other != null && !checkDeadlock(session, other)) {
+            session.redoAction       = false;
+            session.abortTransaction = session.txConflictRollback;
+        } else {
+            session.redoAction = true;
+
+            if (other != null) {
+                other.waitingSessions.add(session);
+                session.waitedSessions.add(other);
+                session.latch.setCount(session.waitedSessions.size());
+            }
+
+            redoCount++;
+        }
+
+        return Error.error(ErrorCode.X_40501);
+    }
+
 // functional unit - accessibility of rows
     public boolean canRead(
             Session session,

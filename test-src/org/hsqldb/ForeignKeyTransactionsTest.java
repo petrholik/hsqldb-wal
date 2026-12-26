@@ -110,6 +110,11 @@ public class ForeignKeyTransactionsTest extends TestCase {
         testAll("MVLOCKS", Connection.TRANSACTION_SERIALIZABLE);
     }
 
+    public void testMvcc() throws Exception {
+        testAll("MVCC", Connection.TRANSACTION_READ_COMMITTED);
+        testAll("MVCC", Connection.TRANSACTION_SERIALIZABLE);
+    }
+
     /**
      * A change locks the tables that its foreign keys lead to, with those of
      * the triggers that are fired there.

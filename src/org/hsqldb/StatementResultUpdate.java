@@ -491,7 +491,7 @@ public class StatementResultUpdate extends StatementDML {
     void performIntegrityChecks(
             Session session,
             Table table,
-            Object[] oldData,
+            Row oldRow,
             Object[] newData,
             int[] updatedColumns) {
 
@@ -504,7 +504,7 @@ public class StatementResultUpdate extends StatementDML {
         super.performIntegrityChecks(
             session,
             table,
-            oldData,
+            oldRow,
             newData,
             updatedColumns);
     }

@@ -51,6 +51,7 @@ public interface TransactionManager {
     int ACTION_READ = 0;
     int ACTION_DUP  = 1;
     int ACTION_REF  = 2;
+    int ACTION_ANY  = 3;
 
     //
     int resetSessionResults   = 1;
@@ -79,6 +80,37 @@ public interface TransactionManager {
             PersistentStore store,
             Row row,
             int[] changedColumns);
+
+    /**
+     * Returns true if the key that the data of a row references exists. When
+     * this depends on a transaction that is not finished, the statement is
+     * repeated after it.
+     */
+    boolean existsParent(Session session, Constraint c, Object[] data);
+
+    /**
+     * Returns true if another transaction has deleted or updated the row since
+     * the session began to read.
+     */
+    boolean isChangedByOther(Session session, Row row);
+
+    /**
+     * Has the statement repeated after the transaction that has changed the
+     * row.
+     */
+    void repeatAfterChange(Session session, Row row);
+
+    /**
+     * Has the statement repeated if another transaction has added a reference
+     * to the key that this statement has removed with the row.
+     */
+    void checkRemovedKey(Session session, Constraint c, Object[] data);
+
+    /**
+     * Has the statement repeated if another transaction has added a row to a
+     * table that references the rows removed by this statement.
+     */
+    void checkEmpty(Session session, Table table);
 
     /**
      * add session to the end of queue when a transaction starts

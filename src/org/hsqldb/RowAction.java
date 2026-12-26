@@ -830,6 +830,95 @@ public class RowAction extends RowActionBase {
         return actionType == ACTION_NONE || actionType == ACTION_INSERT;
     }
 
+    /**
+     * Adds the row to the versions of its key, with the changes that other
+     * sessions have not committed.
+     */
+    synchronized void addVersion(
+            Session session,
+            int[] keyColumns,
+            KeyVersions versions) {
+
+        RowActionBase action    = this;
+        Session       adding    = null;
+        Session       removing  = null;
+        boolean       keepsKey  = false;
+        boolean       isVisible = canRead(
+            session,
+            TransactionManager.ACTION_READ,
+            null);
+
+        do {
+            if (action.type == ACTION_DELETE_FINAL) {
+                return;
+            } else if (action.rolledback) {
+                if (action.type == ACTION_INSERT) {
+                    return;
+                }
+            } else if (action.type == ACTION_INSERT) {
+                if (action.commitSCN == 0 && action.session != session) {
+                    adding = action.session;
+                }
+            } else if (action.type == ACTION_DELETE) {
+                if (action.commitSCN != 0 || action.session == session) {
+                    versions.addRemoved(isVisible);
+
+                    return;
+                }
+
+                removing = action.session;
+                keepsKey = action.changeColumnMap != null
+                           && !ArrayUtil.haveCommonElement(
+                               keyColumns,
+                               action.changeColumnMap);
+            }
+
+            action = action.next;
+        } while (action != null);
+
+        versions.add(adding, removing, keepsKey, isVisible);
+    }
+
+    /**
+     * Returns true if another session has deleted the row, or updated it, and
+     * this session still reads it.
+     */
+    synchronized boolean isChangedByOther(Session session) {
+
+        RowActionBase action = this;
+
+        do {
+            if (action.type == ACTION_DELETE
+                    && !action.rolledback
+                    && action.session != session) {
+                return true;
+            }
+
+            action = action.next;
+        } while (action != null);
+
+        return type == ACTION_DELETE_FINAL;
+    }
+
+    /** Returns the other session that has not committed its change, or null */
+    synchronized Session getChangingSession(Session session) {
+
+        RowActionBase action = this;
+
+        do {
+            if (action.type == ACTION_DELETE
+                    && !action.rolledback
+                    && action.commitSCN == 0
+                    && action.session != session) {
+                return action.session;
+            }
+
+            action = action.next;
+        } while (action != null);
+
+        return null;
+    }
+
     public boolean hasCurrentRefAction() {
 
         RowActionBase action = this;

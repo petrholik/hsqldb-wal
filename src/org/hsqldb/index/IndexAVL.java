@@ -71,6 +71,7 @@
 package org.hsqldb.index;
 
 import java.util.Arrays;
+import java.util.function.Predicate;
 
 import org.hsqldb.Constraint;
 import org.hsqldb.HsqlNameManager.HsqlName;
@@ -1196,6 +1197,48 @@ public class IndexAVL implements Index {
         return node != null;
     }
 
+    public void forEachVersion(
+            Session session,
+            PersistentStore store,
+            Object[] rowdata,
+            int[] rowColMap,
+            Predicate<Row> test) {
+
+        // no row can be removed from the index before the last one is tested
+        store.readLock();
+
+        try {
+            NodeAVL node = findNode(
+                session,
+                store,
+                rowdata,
+                rowColMap,
+                rowColMap.length,
+                OpTypes.EQUAL,
+                TransactionManager.ACTION_ANY,
+                false);
+
+            while (node != null) {
+                Row row = node.getRow(store);
+
+                if (compareRowNonUnique(session,
+                                        row.getData(),
+                                        rowdata,
+                                        rowColMap) != 0) {
+                    break;
+                }
+
+                if (!test.test(row)) {
+                    break;
+                }
+
+                node = next(store, node);
+            }
+        } finally {
+            store.readUnlock();
+        }
+    }
+
     /**
      * Return the first node equal to the indexdata object. The rowdata has the
      * same column mapping as this index.
@@ -1932,7 +1975,7 @@ public class IndexAVL implements Index {
             }
 
             // MVCC 190
-            if (session == null) {
+            if (session == null || readMode == TransactionManager.ACTION_ANY) {
                 return result;
             }
 

@@ -378,6 +378,35 @@ class TransactionManagerCommon {
         return true;
     }
 
+    /*
+     * The locks on the tables keep other transactions from adding or removing
+     * keys and references during the statement.
+     */
+    public boolean existsParent(
+            Session session,
+            Constraint c,
+            Object[] data) {
+
+        return c.core.mainIndex.existsParent(
+            session,
+            c.core.mainTable.getRowStore(session),
+            data,
+            c.core.refCols);
+    }
+
+    public boolean isChangedByOther(Session session, Row row) {
+        return false;
+    }
+
+    public void repeatAfterChange(Session session, Row row) {}
+
+    public void checkRemovedKey(
+            Session session,
+            Constraint c,
+            Object[] data) {}
+
+    public void checkEmpty(Session session, Table table) {}
+
     final boolean checkDeadlock(Session session, Session other) {
 
         int size = session.waitingSessions.size();

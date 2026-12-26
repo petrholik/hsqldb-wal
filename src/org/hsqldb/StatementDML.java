@@ -1418,7 +1418,11 @@ public class StatementDML extends StatementDMQL {
                 row,
                 changedColumns);
 */
-            session.addDeleteAction(currentTable, store, row, changedColumns);
+            session.addDeleteAction(
+                currentTable,
+                store,
+                row,
+                getChangedKeyColumns(session, navigator, changedColumns));
         }
 
         navigator.beforeFirst();
@@ -1460,6 +1464,7 @@ public class StatementDML extends StatementDMQL {
         }
 
         navigator.beforeFirst();
+        checkRemovedKeys(session, navigator);
 
         OrderedHashSet<Table> extraUpdateTables = null;
         OrderedHashSet<Table> extraDeleteTables = null;
@@ -1477,7 +1482,7 @@ public class StatementDML extends StatementDMQL {
             performIntegrityChecks(
                 session,
                 currentTable,
-                row.getData(),
+                row,
                 changedData,
                 changedColumns);
 
@@ -1704,10 +1709,26 @@ public class StatementDML extends StatementDMQL {
                 Table refTable = session.database.schemaManager.getUserTable(
                     tableName);
 
-                if (!refTable.isEmpty(session)) {
-                    throw Error.error(
-                        ErrorCode.X_23504,
-                        refTable.getName().name);
+                RowIterator refIterator = refTable.rowIterator(session);
+                Row         changedRow  = null;
+
+                while (refIterator.next()) {
+                    Row refRow = refIterator.getCurrentRow();
+
+                    if (!session.database.txManager.isChangedByOther(session,
+                            refRow)) {
+                        throw Error.error(
+                            ErrorCode.X_23504,
+                            refTable.getName().name);
+                    }
+
+                    changedRow = refRow;
+                }
+
+                if (changedRow != null) {
+                    session.database.txManager.repeatAfterChange(
+                        session,
+                        changedRow);
                 }
             }
         }
@@ -1730,6 +1751,15 @@ public class StatementDML extends StatementDMQL {
             }
         } finally {
             it.release();
+        }
+
+        for (Constraint c : targetTable.fkMainConstraints) {
+            if (c.getRef() != targetTable) {
+                session.database.txManager.checkEmpty(
+                    session,
+                    session.database.schemaManager.getUserTable(
+                        c.getRef().getName()));
+            }
         }
 
         if (!hasData) {
@@ -1840,7 +1870,16 @@ public class StatementDML extends StatementDMQL {
             Table           currentTable = ((Table) row.getTable());
             PersistentStore store        = currentTable.getRowStore(session);
 
-            session.addDeleteAction(currentTable, store, row, null);
+            session.addDeleteAction(
+                currentTable,
+                store,
+                row,
+                data == null
+                ? null
+                : getChangedKeyColumns(
+                    session,
+                    navigator,
+                    navigator.getCurrentChangedColumns()));
 
             if (generatedNavigator != null) {
                 Object[] generatedValues = getGeneratedColumns(row.getData());
@@ -1891,6 +1930,8 @@ public class StatementDML extends StatementDMQL {
             navigator.beforeFirst();
         }
 
+        checkRemovedKeys(session, navigator);
+
         OrderedHashSet<Table> extraUpdateTables = null;
         OrderedHashSet<Table> extraDeleteTables = null;
         boolean hasAfterRowTriggers =
@@ -1907,7 +1948,7 @@ public class StatementDML extends StatementDMQL {
                     performIntegrityChecks(
                         session,
                         currentTable,
-                        row.getData(),
+                        row,
                         changedData,
                         changedColumns);
                 }
@@ -1998,13 +2039,17 @@ public class StatementDML extends StatementDMQL {
     void performIntegrityChecks(
             Session session,
             Table table,
-            Object[] oldData,
+            Row oldRow,
             Object[] newData,
             int[] updatedColumns) {
 
         if (newData == null) {
             return;
         }
+
+        Object[] oldData = oldRow == null
+                           ? null
+                           : oldRow.getData();
 
         // the filter is for the rows of the target, not for those of the
         // tables that reference it
@@ -2107,6 +2152,7 @@ public class StatementDML extends StatementDMQL {
             }
 
             RowIterator refiterator = c.findFkRef(session, row.getData());
+            Row         changedRow  = null;
 
             while (refiterator.next()) {
                 Row      refRow  = refiterator.getCurrentRow();
@@ -2232,6 +2278,12 @@ public class StatementDML extends StatementDMQL {
 
                     // fall through
                     case SchemaObject.ReferentialAction.RESTRICT : {
+                        if (session.database.txManager.isChangedByOther(session,
+                                refRow)) {
+                            changedRow = refRow;
+                            continue;
+                        }
+
                         int errorCode =
                             c.getDeleteAction()
                             == SchemaObject.ReferentialAction.NO_ACTION
@@ -2293,7 +2345,107 @@ public class StatementDML extends StatementDMQL {
             }
 
             refiterator.release();
+
+            if (changedRow != null) {
+                session.database.txManager.repeatAfterChange(
+                    session,
+                    changedRow);
+            }
         }
+    }
+
+    /**
+     * Returns the changed columns without those that belong to a foreign key or
+     * are referenced by one, and get the value they had. In MVCC a transaction
+     * that needs a key waits for another one that changes it.
+     */
+    private static int[] getChangedKeyColumns(
+            Session session,
+            RowSetNavigatorDataChange navigator,
+            int[] columns) {
+
+        Object[] data  = navigator.getCurrentChangedData();
+        Row      row   = navigator.getCurrentRow();
+        Table    table = (Table) row.getTable();
+
+        if (data == null
+                || columns == null
+                || !session.database.txManager.isMVCC()
+                || table.fkMainConstraints.length == 0
+                   && table.fkConstraints.length == 0) {
+            return columns;
+        }
+
+        Object[]  oldData = row.getData();
+        boolean[] isKey   = new boolean[data.length];
+        int[]     changed = new int[columns.length];
+        int       count   = 0;
+
+        for (Constraint c : table.fkMainConstraints) {
+            for (int i : c.getMainColumns()) {
+                isKey[i] = true;
+            }
+        }
+
+        for (Constraint c : table.fkConstraints) {
+            for (int i : c.getRefColumns()) {
+                isKey[i] = true;
+            }
+        }
+
+        for (int i : columns) {
+            if (!isKey[i]
+                    || table.getColumnTypes()[i].compare(
+                        session,
+                        oldData[i],
+                        data[i]) != 0) {
+                changed[count++] = i;
+            }
+        }
+
+        return count == columns.length
+               ? columns
+               : ArrayUtil.arraySlice(changed, 0, count);
+    }
+
+    /**
+     * Checks that no other transaction has added references to the keys that
+     * the statement has removed.
+     */
+    private static void checkRemovedKeys(
+            Session session,
+            RowSetNavigatorDataChange navigator) {
+
+        if (!session.database.txManager.isMVCC()
+                || !session.database.isReferentialIntegrity()) {
+            return;
+        }
+
+        while (navigator.next()) {
+            Row      row     = navigator.getCurrentRow();
+            Object[] oldData = row.getData();
+            Object[] data    = navigator.getCurrentChangedData();
+            Table    table   = (Table) row.getTable();
+
+            for (Constraint c : table.fkMainConstraints) {
+                if (ArrayUtil.hasNull(oldData, c.core.mainCols)) {
+                    continue;
+                }
+
+                if (data == null
+                        || c.core.mainIndex.compareRowNonUnique(session,
+                            oldData,
+                            data,
+                            c.core.mainCols) != 0) {
+                    session.database.txManager.checkRemovedKey(
+                        session,
+                        c,
+                        oldData);
+                }
+            }
+        }
+
+        navigator.beforeFirst();
     }
 
     static String[] getConstraintInfo(Constraint c) {
