@@ -1,0 +1,281 @@
+/* Copyright (c) 2026, Holik Labs s.r.o.
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions are met:
+ *
+ * Redistributions of source code must retain the above copyright notice, this
+ * list of conditions and the following disclaimer.
+ *
+ * Redistributions in binary form must reproduce the above copyright notice,
+ * this list of conditions and the following disclaimer in the documentation
+ * and/or other materials provided with the distribution.
+ *
+ * Neither the name of Holik Labs s.r.o. nor the names of its contributors
+ * may be used to endorse or promote products derived from this software
+ * without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ * ARE DISCLAIMED. IN NO EVENT SHALL HOLIK LABS S.R.O. OR CONTRIBUTORS BE
+ * LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+ * POSSIBILITY OF SUCH DAMAGE.
+ */
+
+package org.hsqldb;
+
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+
+import java.util.Random;
+
+import junit.framework.TestCase;
+
+import org.hsqldb.testbase.ForSubject;
+
+/**
+ * INSERT IGNORE, REPLACE and INSERT ... ON DUPLICATE KEY UPDATE. A table with
+ * SYSTEM VERSIONING must have the same current rows as a table without it.
+ */
+@ForSubject(StatementInsert.class)
+public class InsertDuplicateKeyTest extends TestCase {
+
+    private static final String VERSIONED =
+        ", s TIMESTAMP(6) WITH TIME ZONE GENERATED ALWAYS AS ROW START,"
+        + " e TIMESTAMP(6) WITH TIME ZONE GENERATED ALWAYS AS ROW END,"
+        + " PERIOD FOR SYSTEM_TIME(s, e)) WITH SYSTEM VERSIONING";
+    private static final String[] models = { "LOCKS", "MVLOCKS", "MVCC" };
+
+    private static Connection open() throws SQLException {
+        return DriverManager.getConnection("jdbc:hsqldb:mem:duplicatekey",
+                                           "SA", "");
+    }
+
+    protected void tearDown() throws Exception {
+
+        try (Connection c = open(); Statement s = c.createStatement()) {
+            s.execute("SHUTDOWN");
+        }
+    }
+
+    private static void create(
+            Statement s,
+            String model)
+            throws SQLException {
+
+        s.execute("DROP SCHEMA PUBLIC CASCADE");
+        s.execute("SET DATABASE TRANSACTION CONTROL " + model);
+        s.execute("SET DATABASE SQL SYNTAX MYS TRUE");
+
+        for (String table : new String[]{ "a", "b" }) {
+            s.execute("CREATE TABLE " + table + "(id INT PRIMARY KEY, u INT,"
+                      + " w INT, x INT DEFAULT 5, UNIQUE (u, w)"
+                      + (table.equals("a")
+                         ? ")"
+                         : VERSIONED));
+        }
+    }
+
+    /** returns the count of the changed rows, or the state of the error */
+    private static String execute(Statement s, String sql) {
+
+        try {
+            return String.valueOf(s.executeUpdate(sql));
+        } catch (SQLException e) {
+            return e.getSQLState();
+        }
+    }
+
+    private static String rows(
+            Statement s,
+            String table)
+            throws SQLException {
+
+        StringBuilder sb = new StringBuilder();
+
+        try (ResultSet rs = s.executeQuery("SELECT id, u, w, x FROM " + table
+                                           + " ORDER BY id")) {
+            while (rs.next()) {
+                sb.append('(').append(rs.getString(1)).append(',')
+                  .append(rs.getString(2)).append(',').append(rs.getString(3))
+                  .append(',').append(rs.getString(4)).append(')');
+            }
+        }
+
+        return sb.toString();
+    }
+
+    /** each statement with the count and the rows after it */
+    public void testStatements() throws Exception {
+
+        String[][] tests = {
+            { "INSERT INTO %s(id, u, w, x) VALUES (1, 1, 1, 0), (2, 2, 1, 0)",
+              "2", "(1,1,1,0)(2,2,1,0)" },
+            { "UPDATE %s SET x = 1", "2", "(1,1,1,1)(2,2,1,1)" },
+            { "REPLACE INTO %s(id, u, w, x) VALUES (1, 3, 1, 2)", "1",
+              "(1,3,1,2)(2,2,1,1)" },
+
+            // a column without a value has the default
+            { "REPLACE INTO %s(id, u, w) VALUES (1, 1, 1)", "1",
+              "(1,1,1,5)(2,2,1,1)" },
+            { "REPLACE %s(x, w, u, id) VALUES (6, 1, 1, 1)", "1",
+              "(1,1,1,6)(2,2,1,1)" },
+
+            // the other key
+            { "REPLACE INTO %s(id, u, w, x) VALUES (3, 1, 1, 3)", "1",
+              "(2,2,1,1)(3,1,1,3)" },
+            { "REPLACE INTO %s(id, u, w, x) VALUES (1, 4, 1, 4)", "1",
+              "(1,4,1,4)(2,2,1,1)(3,1,1,3)" },
+            { "DELETE FROM %s WHERE id > 1", "2", "(1,4,1,4)" },
+
+            // the keys of the deleted rows are free
+            { "INSERT INTO %s(id, u, w, x) VALUES (2, 2, 1, 0)"
+              + " ON DUPLICATE KEY UPDATE x = 9", "1", "(1,4,1,4)(2,2,1,0)" },
+            { "INSERT INTO %s(id, u, w, x) VALUES (2, 7, 1, 0)"
+              + " ON DUPLICATE KEY UPDATE x = x + 9", "1",
+              "(1,4,1,4)(2,2,1,9)" },
+            { "INSERT INTO %s(id, u, w, x) VALUES (7, 2, 1, 8)"
+              + " ON DUPLICATE KEY UPDATE x = VALUES(x), u = 6", "1",
+              "(1,4,1,4)(2,6,1,8)" },
+            { "DELETE FROM %s WHERE id = 2", "1", "(1,4,1,4)" },
+            { "INSERT IGNORE INTO %s(id, u, w, x) VALUES (2, 6, 1, 3)", "1",
+              "(1,4,1,4)(2,6,1,3)" },
+            { "INSERT IGNORE INTO %s(id, u, w, x) VALUES (2, 7, 7, 7),"
+              + " (7, 6, 1, 7), (3, 3, 1, 7)", "1",
+              "(1,4,1,4)(2,6,1,3)(3,3,1,7)" },
+
+            // NULL is not a duplicate
+            { "INSERT IGNORE INTO %s(id, u, w) VALUES (4, NULL, 1),"
+              + " (5, NULL, 1), (6, NULL, NULL)", "3",
+              "(1,4,1,4)(2,6,1,3)(3,3,1,7)(4,null,1,5)(5,null,1,5)"
+              + "(6,null,null,5)" },
+            { "DELETE FROM %s WHERE id > 2", "4", "(1,4,1,4)(2,6,1,3)" },
+            { "REPLACE INTO %s(id, u, w) SELECT id + 1, NULL, NULL FROM %s",
+              "2", "(1,4,1,4)(2,null,null,5)(3,null,null,5)" },
+            { "INSERT INTO %s(id, u, w) SELECT id + 1, 1, id FROM %s"
+              + " ON DUPLICATE KEY UPDATE x = 0", "3",
+              "(1,4,1,4)(2,null,null,0)(3,null,null,0)(4,1,3,5)" },
+
+            // the row of a statement is changed twice, or has two duplicates
+            { "REPLACE INTO %s(id, x) VALUES (1, 1), (1, 2)", "27000",
+              "(1,4,1,4)(2,null,null,0)(3,null,null,0)(4,1,3,5)" },
+            { "REPLACE INTO %s(id, u, w) VALUES (1, 1, 3)", "23505",
+              "(1,4,1,4)(2,null,null,0)(3,null,null,0)(4,1,3,5)" },
+            { "INSERT INTO %s(id, u, w) VALUES (1, 1, 3)"
+              + " ON DUPLICATE KEY UPDATE x = 8", "2",
+              "(1,4,1,8)(2,null,null,0)(3,null,null,0)(4,1,3,8)" }
+        };
+
+        for (String model : models) {
+            try (Connection c = open(); Statement s = c.createStatement()) {
+                create(s, model);
+
+                for (String[] test : tests) {
+                    for (String table : new String[]{ "a", "b" }) {
+                        String sql = test[0].replace("%s", table);
+
+                        assertEquals(model + ' ' + sql, test[1],
+                                     execute(s, sql));
+                        assertEquals(model + ' ' + sql, test[2],
+                                     rows(s, table));
+                    }
+                }
+            }
+        }
+    }
+
+    private static String value(Random random) {
+
+        int i = random.nextInt(5);
+
+        return i == 4
+               ? "NULL"
+               : String.valueOf(i);
+    }
+
+    private static String statement(Random random) {
+
+        StringBuilder values = new StringBuilder();
+        int           count  = 1 + random.nextInt(3);
+
+        for (int i = 0; i < count; i++) {
+            values.append(i == 0
+                          ? "("
+                          : ", (").append(random.nextInt(8)).append(", ")
+                  .append(value(random)).append(", ").append(value(random))
+                  .append(", ").append(random.nextInt(100)).append(')');
+        }
+
+        String rows = "INTO %s(id, u, w, x) VALUES " + values;
+
+        switch (random.nextInt(8)) {
+
+            case 0 :
+                return "INSERT " + rows;
+
+            case 1 :
+                return "INSERT IGNORE " + rows;
+
+            case 2 :
+            case 3 :
+                return "REPLACE " + rows;
+
+            case 4 :
+                return "INSERT " + rows
+                       + " ON DUPLICATE KEY UPDATE x = x + VALUES(x)";
+
+            case 5 :
+                return "INSERT " + rows
+                       + " ON DUPLICATE KEY UPDATE u = VALUES(u), w = "
+                       + value(random);
+
+            case 6 :
+                return "UPDATE %s SET u = " + value(random) + ", w = "
+                       + value(random) + " WHERE id = " + random.nextInt(8);
+
+            default :
+                return "DELETE FROM %s WHERE id = " + random.nextInt(8);
+        }
+    }
+
+    public void testRandomStatements() throws Exception {
+
+        Random random = new Random(1);
+
+        for (String model : models) {
+            try (Connection c = open(); Statement s = c.createStatement()) {
+                create(s, model);
+                c.setAutoCommit(false);
+
+                for (int i = 0; i < 1000; i++) {
+                    String sql      = statement(random);
+                    String message  = model + ' ' + i + ' ' + sql;
+                    String expected = execute(s, sql.replace("%s", "a"));
+
+                    assertEquals(message, expected,
+                                 execute(s, sql.replace("%s", "b")));
+                    assertEquals(message, rows(s, "a"), rows(s, "b"));
+
+                    if (random.nextInt(4) == 0) {
+                        if (random.nextBoolean()) {
+                            c.commit();
+                        } else {
+                            c.rollback();
+                        }
+
+                        assertEquals(message, rows(s, "a"), rows(s, "b"));
+                    }
+                }
+            }
+        }
+    }
+}

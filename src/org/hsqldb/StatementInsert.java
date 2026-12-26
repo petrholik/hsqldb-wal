@@ -189,6 +189,22 @@ public class StatementInsert extends StatementDML {
                             data);
 
                         while (it.next()) {
+                            Row row = it.getCurrentRow();
+
+                            if (constraint.core.mainIndex.compareRowNonUnique(
+                                    session,
+                                    row.getData(),
+                                    data,
+                                    constraint.core.mainCols) != 0) {
+                                break;
+                            }
+
+                            // the historic rows of a system versioned table
+                            // have the same key
+                            if (!row.isCurrentSystemVersion()) {
+                                continue;
+                            }
+
                             remove = true;
 
                             if (specialAction == StatementInsert.isIgnore) {
@@ -199,16 +215,6 @@ public class StatementInsert extends StatementDML {
                                 changeNavigator =
                                     new RowSetNavigatorDataChangeMemory(
                                         session);
-                            }
-
-                            Row row = it.getCurrentRow();
-
-                            if (constraint.core.mainIndex.compareRowNonUnique(
-                                    session,
-                                    row.getData(),
-                                    data,
-                                    constraint.core.mainCols) != 0) {
-                                break;
                             }
 
                             changeNavigator.addRow(
