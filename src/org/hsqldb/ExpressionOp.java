@@ -167,6 +167,9 @@ public class ExpressionOp extends Expression {
         return new ExpressionOp(e, dataType);
     }
 
+    /**
+     * Unlike a cast, this does not check the constraints of a domain.
+     */
     public static Expression getConvertExpression(
             Session session,
             Expression e,
@@ -1206,27 +1209,8 @@ public class ExpressionOp extends Expression {
                 return value;
             }
 
-            case OpTypes.CONVERT : {
-                Object value = dataType.convertToType(
-                    session,
-                    nodes[LEFT].getValue(session),
-                    nodes[LEFT].dataType);
-
-                if (dataType.userTypeModifier != null) {
-                    Constraint[] constraints =
-                        dataType.userTypeModifier.getConstraints();
-
-                    for (int i = 0; i < constraints.length; i++) {
-                        constraints[i].checkCheckConstraint(
-                            session,
-                            null,
-                            null,
-                            value);
-                    }
-                }
-
-                return value;
-            }
+            case OpTypes.CONVERT :
+                return nodes[LEFT].getValue(session, dataType);
 
             case OpTypes.GREATEST :
             case OpTypes.LEAST :

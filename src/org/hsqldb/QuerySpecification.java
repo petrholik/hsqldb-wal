@@ -509,9 +509,7 @@ public class QuerySpecification extends QueryExpression {
     void resolveTypesPartTwoRecursive(Session session) {
 
         for (int i = 0; i < unionColumnTypes.length; i++) {
-            Type type = unionColumnTypes[i];
-
-            exprColumns[i].setDataType(session, type);
+            setColumnType(session, i, unionColumnTypes[i]);
         }
 
         setResultColumnTypes();
@@ -541,7 +539,7 @@ public class QuerySpecification extends QueryExpression {
                 unionColumnTypes[i] = type;
             }
 
-            exprColumns[i].setDataType(session, type);
+            setColumnType(session, i, type);
 
             if (exprColumns[i].dataType.isArrayType()
                     && exprColumns[i].dataType.collectionBaseType() == null) {
@@ -564,6 +562,29 @@ public class QuerySpecification extends QueryExpression {
         mergeQuery(session);
 
         isPartTwoResolved = true;
+    }
+
+    /**
+     * Sets the type of a column to the type of the column of the UNION. The
+     * value of an expression is calculated with its own type, then converted.
+     */
+    private void setColumnType(Session session, int index, Type type) {
+
+        Expression e = exprColumns[index];
+
+        if (e.dataType == null
+                || e.opType == OpTypes.COLUMN
+                || e.opType == OpTypes.COALESCE
+                || e.opType == OpTypes.VALUE
+                || e.dataType.equals(type)) {
+            e.setDataType(session, type);
+        } else {
+            exprColumns[index] = ExpressionOp.getConvertExpression(
+                session,
+                e,
+                type);
+            exprColumns[index].alias = e.getSimpleName();
+        }
     }
 
     void resolveTypesPartThree(Session session) {
