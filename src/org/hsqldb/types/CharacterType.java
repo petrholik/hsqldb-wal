@@ -388,18 +388,26 @@ public class CharacterType extends Type {
 
         String as = (String) a;
         String bs = (String) b;
-        int    la = as.length();
-        int    lb = bs.length();
+
+        // Only the start of the string is compared with a prefix. The result
+        // must follow the order of the index, where 'a' = 'a ' > 'a\t'.
+        if (opType == OpTypes.GREATER_EQUAL_PRE
+                && as.length() > bs.length()) {
+            as = as.substring(0, bs.length());
+        }
+
+        int la = as.length();
+        int lb = bs.length();
 
         if (la == lb) {
 
             //
         } else if (la > lb) {
-            if (collation.isPadSpace() && opType != OpTypes.GREATER_EQUAL_PRE) {
+            if (collation.isPadSpace()) {
                 bs = padString(bs, la);
             }
         } else {
-            if (collation.isPadSpace() && opType != OpTypes.GREATER_EQUAL_PRE) {
+            if (collation.isPadSpace()) {
                 as = padString(as, lb);
             }
         }

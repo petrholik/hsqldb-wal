@@ -701,6 +701,42 @@ public class LikeTest extends TestCase {
     }
 
     /**
+     * An index has 'a' and 'a ' in the same place, and 'a\t' before them
+     */
+    public void testPatternsWithSpaces() throws Exception {
+        checkPatterns("VARCHAR(8)", "ab ", '!', false);
+    }
+
+    public void testPatternsWithControlCharacters() throws Exception {
+        checkPatterns("VARCHAR(8)", "a \t\u0001", '!', false);
+    }
+
+    public void testPatternsWithControlCharactersNoPad() throws Exception {
+        st.execute("SET DATABASE COLLATION SQL_TEXT NO PAD");
+        checkPatterns("VARCHAR(8)", "a \t\u0001", '!', false);
+    }
+
+    public void testPatternsWithSpacesIgnoreCase() throws Exception {
+        st.execute("SET DATABASE COLLATION SQL_TEXT_UCC");
+        checkPatterns("VARCHAR(8)", "aA \t", '!', true);
+    }
+
+    /** ch follows h, and the case and the accents are compared at last */
+    public void testPatternsWithCzechCollation() throws Exception {
+        st.execute("SET DATABASE COLLATION \"Czech\"");
+        checkPatterns("VARCHAR(8)", "chCH\u010D ", '!', false);
+    }
+
+    /** spaces and hyphens are compared at last */
+    public void testPatternsWithEnglishCollation() throws Exception {
+        checkPatterns("VARCHAR(8) COLLATE \"English\"", "ab -", '!', false);
+    }
+
+    public void testPatternsWithLanguageIgnoreCase() throws Exception {
+        checkPatterns("VARCHAR(8) COLLATE \"Czech UCC\"", "chCH ", 'c', true);
+    }
+
+    /**
      * The spaces at the end of a value must be matched by the pattern if it
      * has wild cards.
      */
@@ -711,6 +747,11 @@ public class LikeTest extends TestCase {
     public void testPatternsWithCharIgnoreCase() throws Exception {
         st.execute("SET DATABASE COLLATION SQL_TEXT_UCC");
         checkPatterns("CHAR(6)", "aA ", '!', true);
+    }
+
+    public void testPatternsWithCharCzechCollation() throws Exception {
+        st.execute("SET DATABASE COLLATION \"Czech\"");
+        checkPatterns("CHAR(6)", "chC ", '!', false);
     }
 
     /** a value of the type CHAR(n) can also be an expression */
@@ -726,12 +767,14 @@ public class LikeTest extends TestCase {
         String[][] cases = {
             { "c LIKE 'abc'", "1 2" },
             { "c LIKE 'abc '", "1 2" },
+            { "c LIKE 'abc        '", "1 2" },
             { "c LIKE 'ABC'", "" },
             { "c LIKE 'ab'", "" },
             { "c LIKE ' abc'", "" },
             { "c LIKE ''", "3" },
             { "c LIKE ' '", "3" },
             { "c LIKE 'abcde'", "5" },
+            { "c LIKE 'abcde '", "5" },
             { "c LIKE 'ab_'", "" },
             { "c LIKE 'ab_  '", "1 2" },
             { "c LIKE '%c'", "" },
@@ -818,14 +861,19 @@ public class LikeTest extends TestCase {
                    + ")");
         st.execute("CREATE INDEX i ON indexed(s)");
 
+        // the keys x and 'x ' are equal with PAD SPACE
+        st.execute("CREATE TABLE pairs (id INT PRIMARY KEY, s " + type
+                   + ", k VARCHAR(5) DEFAULT 'x')");
+        st.execute("CREATE INDEX j ON pairs(k, s)");
+
         for (int i = 0; i < 200; i++) {
             values.add(i == 0 ? null
                               : random(random, characters, 6));
         }
 
-        for (String table : new String[] { "plain", "indexed" }) {
+        for (String table : new String[] { "plain", "indexed", "pairs" }) {
             PreparedStatement ps = connection.prepareStatement("INSERT INTO "
-                + table + " VALUES (?, ?)");
+                + table + " (id, s) VALUES (?, ?)");
 
             for (int i = 0; i < values.size(); i++) {
                 ps.setInt(1, i);
@@ -833,6 +881,11 @@ public class LikeTest extends TestCase {
                 ps.execute();
             }
         }
+
+        st.execute("UPDATE pairs SET k = 'x ' WHERE MOD(id, 2) = 0 "
+                   + "AND k = 'x '");
+        st.execute("INSERT INTO pairs SELECT id + 1000, s, 'w' FROM plain");
+        st.execute("INSERT INTO pairs SELECT id + 2000, s, 'xx' FROM plain");
 
         for (int i = 0; i < 400; i++) {
             String pattern = random(random, characters + "%%%_", 6);
@@ -901,11 +954,15 @@ public class LikeTest extends TestCase {
                                                 : " ESCAPE '" + escape + "'");
             String parameter = "?" + (escape == null ? "" : " ESCAPE ?");
 
-            for (String table : new String[] { "plain", "indexed" }) {
+            for (String table : new String[] {
+                "plain", "indexed", "pairs"
+            }) {
+                String key = table == "pairs" ? "k = 'x' AND " : "";
+
                 for (String operand : new String[] { constant, parameter }) {
                     for (String not : new String[] { "", "NOT " }) {
                         PreparedStatement ps = connection.prepareStatement(
-                            "SELECT id FROM " + table + " WHERE s " + not
+                            "SELECT id FROM " + table + " WHERE " + key + "s " + not
                             + "LIKE " + operand + " ORDER BY id");
 
                         if (operand == parameter) {

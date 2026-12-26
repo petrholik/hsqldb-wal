@@ -327,6 +327,12 @@ public final class ExpressionLike extends ExpressionLogical {
             return;
         }
 
+        // the strings with the same start may be anywhere in the index
+        if (!likeObject.isBinary
+                && !likeObject.collation.isOrderedByCharacter()) {
+            return;
+        }
+
         Expression prefix = new ExpressionOp(
             OpTypes.LIKE_ARG,
             nodes[RIGHT],
