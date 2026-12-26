@@ -40,6 +40,7 @@ import java.util.Locale;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
 
 import org.hsqldb.error.Error;
 import org.hsqldb.error.ErrorCode;
@@ -2328,52 +2329,46 @@ public class FunctionCustom extends FunctionSQL {
                     }
                 }
 
-                int    flags = FunctionCustom.regexpParams((String) data[5]);
-                String source       = getStringArgument(session, data, 0);
-                String matchPattern = (String) data[1];
-                String replace      = getStringArgument(session, data, 2);
-                int    start        = 1;
-                int    count        = 0;
-
-                if (nodes[2] == null) {
-                    replace = "";
-                }
+                String source  = getStringArgument(session, data, 0);
+                String replace = nodes[2] == null
+                                 ? ""
+                                 : getStringArgument(session, data, 2);
+                long   start   = 1;
+                long   count   = 0;
 
                 if (nodes[3] != null) {
-                    start = ((Number) data[3]).intValue();
+                    start = ((Number) data[3]).longValue();
 
-                    if (start < 1 || start >= source.length()) {
+                    if (start < 1) {
                         throw Error.error(ErrorCode.X_22003);
                     }
                 }
 
                 if (nodes[4] != null) {
-                    count = ((Number) data[4]).intValue();
+                    count = ((Number) data[4]).longValue();
 
                     if (count < 0) {
                         throw Error.error(ErrorCode.X_22003);
                     }
+
+                    if (count > 1) {
+                        throw Error.error(ErrorCode.X_22511, "count");
+                    }
                 }
 
                 Pattern currentPattern = pattern == null
-                                         ? Pattern.compile(matchPattern)
+                                         ? getPattern(
+                                             (String) data[1],
+                                             (String) data[5])
                                          : pattern;
-                Matcher matcher        = currentPattern.matcher(source);
-                String  result;
 
-                if (start > 1) {
-                    matcher.region(start - 1, source.length());
-                }
-
-                if (count == 0) {
-                    result = matcher.replaceAll(replace);
-                } else if (count == 1) {
-                    result = matcher.replaceFirst(replace);
-                } else {
-                    throw Error.error(ErrorCode.X_22511, "count");
-                }
-
-                return result;
+                return start - 1 > source.length()
+                       ? source
+                       : replace(
+                           currentPattern.matcher(source),
+                           replace,
+                           (int) start - 1,
+                           count == 1);
             }
 
             case FUNC_REGEXP_COUNT :
@@ -2390,9 +2385,8 @@ public class FunctionCustom extends FunctionSQL {
                 }
 
                 String  source         = getStringArgument(session, data, 0);
-                String  matchPattern   = (String) data[1];
                 Pattern currentPattern = pattern == null
-                                         ? Pattern.compile(matchPattern)
+                                         ? getPattern((String) data[1], null)
                                          : pattern;
                 Matcher matcher        = currentPattern.matcher(source);
 
@@ -4092,11 +4086,44 @@ public class FunctionCustom extends FunctionSQL {
                     throw Error.error(ErrorCode.X_42561);
                 }
 
-                if (nodes[1].opType == OpTypes.VALUE
-                        && nodes[1].valueData != null) {
-                    String matchPattern = (String) nodes[1].getValue(session);
+                String options = null;
 
-                    pattern = Pattern.compile(matchPattern);
+                if (funcType == FUNC_REGEXP_REPLACE) {
+                    for (int i = 2; i < nodes.length; i++) {
+                        if (nodes[i] == null) {
+                            break;
+                        }
+
+                        boolean isNumber = i == 3 || i == 4;
+
+                        if (nodes[i].dataType == null) {
+                            nodes[i].dataType = isNumber
+                                                ? Type.SQL_INTEGER
+                                                : Type.SQL_VARCHAR_DEFAULT;
+                        }
+
+                        if (isNumber) {
+                            if (!nodes[i].dataType.isNumberType()) {
+                                throw Error.error(ErrorCode.X_42563);
+                            }
+                        } else if (!nodes[i].dataType.isCharacterType()
+                                   || (i == 5
+                                       && nodes[i].dataType.isLobType())) {
+                            throw Error.error(ErrorCode.X_42561);
+                        }
+                    }
+
+                    if (nodes[5] != null) {
+                        options = (String) nodes[5].valueData;
+                    }
+                }
+
+                if (nodes[1].opType == OpTypes.VALUE
+                        && nodes[1].valueData != null
+                        && (funcType != FUNC_REGEXP_REPLACE
+                            || nodes[5] == null
+                            || options != null)) {
+                    pattern = getPattern((String) nodes[1].valueData, options);
                 }
 
                 switch (funcType) {
@@ -5065,6 +5092,46 @@ public class FunctionCustom extends FunctionSQL {
         return sb.toString();
     }
 
+    /**
+     * Returns the pattern of a regular expression with the options or null.
+     */
+    private static Pattern getPattern(String expression, String options) {
+
+        try {
+            return Pattern.compile(expression, regexpParams(options));
+        } catch (PatternSyntaxException e) {
+            throw Error.error(e, ErrorCode.X_2201B, e.getDescription());
+        }
+    }
+
+    /**
+     * Replaces the first match or all matches that begin at the position or
+     * after it. The text before the position is not changed.
+     */
+    private static String replace(
+            Matcher matcher,
+            String replacement,
+            int position,
+            boolean isOnlyFirst) {
+
+        StringBuffer sb    = new StringBuffer();
+        boolean      found = matcher.find(position);
+
+        try {
+            while (found) {
+                matcher.appendReplacement(sb, replacement);
+
+                found = !isOnlyFirst && matcher.find();
+            }
+        } catch (IllegalArgumentException | IndexOutOfBoundsException e) {
+            throw Error.error(e, ErrorCode.X_2201V, e.getMessage());
+        }
+
+        matcher.appendTail(sb);
+
+        return sb.toString();
+    }
+
     private static int regexpParams(String params) {
 
         int flags = 0;
@@ -5081,7 +5148,6 @@ public class FunctionCustom extends FunctionSQL {
                     break;
 
                 case 'c' :
-                    flags &= ~Pattern.CASE_INSENSITIVE;
                     flags |= Pattern.UNICODE_CASE;
                     break;
 
@@ -5101,9 +5167,6 @@ public class FunctionCustom extends FunctionSQL {
         return flags;
     }
 
-    /**
-     * Returns a character argument as a string, also when it is a CLOB.
-     */
     /**
      * The result of a function that can return less characters than its
      * argument is not filled up to the length of CHAR(n).
@@ -5196,6 +5259,9 @@ public class FunctionCustom extends FunctionSQL {
         return value.getBytes(session, 0, (int) length);
     }
 
+    /**
+     * Returns a character argument as a string, also when it is a CLOB.
+     */
     private static String getStringArgument(
             Session session,
             Object[] data,
