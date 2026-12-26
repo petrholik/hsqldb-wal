@@ -571,6 +571,19 @@ public class Grantee implements SchemaObject {
      */
     void clearPrivileges() {
 
+        Iterator<HsqlName> names = directRightsMap.keySet().iterator();
+
+        while (names.hasNext()) {
+            HsqlName        name   = names.next();
+            Iterator<Right> rights = directRightsMap.getValuesIterator(name);
+
+            while (rights.hasNext()) {
+                Right right = rights.next();
+
+                right.grantor.grantedRightsMap.remove(name, right);
+            }
+        }
+
         roles.clear();
         directRightsMap.clear();
         grantedRightsMap.clear();

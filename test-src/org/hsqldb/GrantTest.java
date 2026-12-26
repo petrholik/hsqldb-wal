@@ -883,6 +883,115 @@ public class GrantTest extends TestCase {
         }
     }
 
+    /** the rights given to a dropped role or user are gone for the grantor */
+    public void testDropGrantee() throws Exception {
+
+        path = dir + "/db";
+
+        String[] objects = {
+            "SELECT ON t0", "ALL ON t1", "UPDATE(b), DELETE ON t2",
+            "USAGE ON SEQUENCE sq", "USAGE ON DOMAIN dm",
+            "EXECUTE ON FUNCTION fu"
+        };
+
+        try (Connection c = connect("SA"); Statement s = c.createStatement()) {
+            create(s, 3);
+            s.execute("CREATE SEQUENCE sq");
+            s.execute("CREATE DOMAIN dm AS INT");
+            s.execute("CREATE FUNCTION fu(i INT) RETURNS INT RETURN i");
+
+            for (String object : objects) {
+                s.execute("GRANT " + object + " TO u WITH GRANT OPTION");
+            }
+
+            // the last ones are not dropped
+            String[] grantees = {
+                "ROLE q", "USER w PASSWORD ''", "ROLE q2",
+                "USER w2 PASSWORD ''"
+            };
+
+            for (String grantee : grantees) {
+                s.execute("CREATE " + grantee);
+            }
+
+            try (Connection cu = connect("U");
+                    Statement su = cu.createStatement()) {
+                assertEquals("", granted(su));
+
+                String other = "";
+
+                for (int i = grantees.length - 1; i >= 0; i--) {
+                    String name = grantees[i].split(" ")[1];
+
+                    for (String object : objects) {
+                        su.execute("GRANT " + object + " TO " + name);
+                        su.execute("GRANT " + object + " TO " + name);
+                    }
+
+                    if (i == 2) {
+                        other = granted(su);
+                    }
+                }
+
+                assertEquals(granted(su), 2 * other.split("\n").length,
+                             granted(su).split("\n").length);
+
+                for (String grantee : new String[]{ "ROLE q", "USER w" }) {
+                    String line = '\n' + grantee.split(" ")[1].toUpperCase()
+                                  + ' ';
+
+                    assertTrue(('\n' + granted(su)).contains(line));
+                    s.execute("DROP " + grantee);
+                    assertFalse(('\n' + granted(su)).contains(line));
+                }
+
+                assertEquals(other, granted(su));
+
+                // new ones with the same names have no rights
+                s.execute("CREATE ROLE q");
+                s.execute("CREATE USER w PASSWORD ''");
+                assertEquals(other, granted(su));
+
+                // the objects and the grantor can be dropped
+                s.execute("DROP TABLE t0");
+                assertFalse(granted(su).contains("T0"));
+            }
+
+            s.execute("DROP USER u");
+            s.execute("DROP ROLE q2");
+            s.execute("DROP USER w2");
+            s.execute("DROP TABLE t1");
+            s.execute("DROP SEQUENCE sq");
+        }
+    }
+
+    /** the rights given by the user to others */
+    private static String granted(Statement s) throws SQLException {
+
+        TreeSet<String> set = new TreeSet<>();
+
+        try (ResultSet rs = s.executeQuery(
+                "SELECT grantee || ' ' || TRIM(privilege_type) || ' '"
+                + " || table_name FROM INFORMATION_SCHEMA.TABLE_PRIVILEGES"
+                + " WHERE grantor = 'U'"
+                + " UNION SELECT grantee || ' ' || object_name"
+                + " FROM INFORMATION_SCHEMA.USAGE_PRIVILEGES"
+                + " WHERE grantor = 'U'"
+                + " UNION SELECT grantee || ' ' || TRIM(privilege_type)"
+                + " || ' ' || column_name"
+                + " FROM INFORMATION_SCHEMA.COLUMN_PRIVILEGES"
+                + " WHERE grantor = 'U'"
+                + " UNION SELECT grantee || ' ' || routine_name"
+                + " FROM INFORMATION_SCHEMA.ROUTINE_PRIVILEGES"
+                + " WHERE grantor = 'U'")) {
+            while (rs.next()) {
+                set.add(rs.getString(1));
+            }
+        }
+
+        return String.join("\n", set);
+    }
+
     private static String allRights(Statement s, int i) throws SQLException {
 
         StringBuilder sb = new StringBuilder();
