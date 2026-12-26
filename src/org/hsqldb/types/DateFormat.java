@@ -46,11 +46,16 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeFormatterBuilder;
 import java.time.temporal.ChronoField;
-import java.time.temporal.Temporal;
+import java.time.temporal.ChronoUnit;
+import java.time.temporal.IsoFields;
 import java.time.temporal.TemporalAccessor;
+import java.time.temporal.TemporalField;
 
 import java.util.Arrays;
+import java.util.Calendar;
+import java.util.GregorianCalendar;
 import java.util.Locale;
+import java.util.TimeZone;
 
 /**
  * Parses and formats date time objects with the given pattern.
@@ -99,6 +104,12 @@ public class DateFormat {
 
 
     //J+
+
+    /** seconds of 1582-10-15, the first day of the Gregorian calendar */
+    private static final long gregorianSeconds = -12219292800L;
+
+    /** seconds of 1583-01-01, the first year with all the days */
+    private static final long gregorianYearSeconds = -12212553600L;
 
     public static DateTimeFormatter toFormatter(String pattern, boolean parse) {
 
@@ -149,9 +160,9 @@ public class DateFormat {
                     if (ta.isSupported(ChronoField.OFFSET_SECONDS)) {
                         OffsetDateTime odt = OffsetDateTime.from(ta);
 
-                        seconds = odt.toEpochSecond();
-                        nanos   = odt.getNano();
                         zone    = odt.getOffset().getTotalSeconds();
+                        seconds = getSeconds(odt.toLocalDateTime()) - zone;
+                        nanos   = odt.getNano();
                         break;
                     }
 
@@ -160,7 +171,7 @@ public class DateFormat {
                     if (ta.isSupported(ChronoField.SECOND_OF_MINUTE)) {
                         LocalDateTime ldt = LocalDateTime.from(ta);
 
-                        seconds = ldt.toEpochSecond(ZoneOffset.UTC);
+                        seconds = getSeconds(ldt);
                         nanos   = ldt.getNano();
                         break;
                     }
@@ -169,7 +180,7 @@ public class DateFormat {
                 case Types.DATE :
                     LocalDate ld = LocalDate.from(ta);
 
-                    seconds = ld.toEpochDay() * DTIType.secondsInDay;
+                    seconds = getSeconds(ld.atStartOfDay());
                     break;
 
                 default :
@@ -182,6 +193,29 @@ public class DateFormat {
         } catch (Exception e) {
             throw Error.error(e, ErrorCode.X_22007, e.toString());
         }
+    }
+
+    /**
+     * The dates before 1582-10-15 are those of the Julian calendar, as in the
+     * literals, while java.time has the Gregorian calendar for all dates.
+     */
+    private static long getSeconds(LocalDateTime ldt) {
+
+        long seconds = ldt.toEpochSecond(ZoneOffset.UTC);
+
+        if (seconds >= gregorianSeconds) {
+            return seconds;
+        }
+
+        Calendar calendar = new GregorianCalendar(
+            TimeZone.getTimeZone("GMT"));
+
+        // the days between the two calendars are refused, the years before the
+        // year 1 are refused by the caller
+        calendar.setLenient(ldt.getYear() < 1);
+        DateTimeType.setDateTimeComponents(calendar, ldt);
+
+        return calendar.getTimeInMillis() / DTIType.millisInSecond;
     }
 
     public static TimestampData toDate(
@@ -199,7 +233,7 @@ public class DateFormat {
             DateTimeFormatter formatter) {
 
         try {
-            Temporal dt;
+            TemporalAccessor dt;
 
             switch (dataType.typeCode) {
 
@@ -219,6 +253,10 @@ public class DateFormat {
                             ZoneOffset.ofTotalSeconds(ts.zone));
                     } else {
                         dt = ldt;
+                    }
+
+                    if (ts.seconds + ts.zone < gregorianYearSeconds) {
+                        dt = new CalendarDate(dt, ts.seconds + ts.zone);
                     }
 
                     break;
@@ -493,6 +531,67 @@ public class DateFormat {
             }
 
             return left > 0;
+        }
+    }
+
+    /**
+     * Has the fields of a date before the year 1583, with the Julian calendar
+     * before 1582-10-15. The day of the week and the time are the same in both
+     * calendars.
+     */
+    private static class CalendarDate implements TemporalAccessor {
+
+        private final TemporalAccessor base;
+        private final Calendar         calendar;
+
+        CalendarDate(TemporalAccessor base, long seconds) {
+
+            this.base     = base;
+            this.calendar = new GregorianCalendar(TimeZone.getTimeZone("GMT"));
+
+            // ISO weeks
+            calendar.setFirstDayOfWeek(Calendar.MONDAY);
+            calendar.setMinimalDaysInFirstWeek(4);
+            calendar.setTimeInMillis(seconds * DTIType.millisInSecond);
+        }
+
+        public boolean isSupported(TemporalField field) {
+            return base.isSupported(field);
+        }
+
+        public long getLong(TemporalField field) {
+
+            if (field.getBaseUnit() == IsoFields.WEEK_BASED_YEARS) {
+                return calendar.getWeekYear();
+            }
+
+            if (field.getBaseUnit() == ChronoUnit.WEEKS
+                    && field.getRangeUnit() == IsoFields.WEEK_BASED_YEARS) {
+                return calendar.get(Calendar.WEEK_OF_YEAR);
+            }
+
+            if (!(field instanceof ChronoField)) {
+                return field.getFrom(this);
+            }
+
+            switch ((ChronoField) field) {
+
+                case YEAR :
+                case YEAR_OF_ERA :
+                    return calendar.get(Calendar.YEAR);
+
+                case MONTH_OF_YEAR :
+                    return calendar.get(Calendar.MONTH) + 1;
+
+                case DAY_OF_MONTH :
+                    return calendar.get(Calendar.DAY_OF_MONTH);
+
+                case DAY_OF_YEAR :
+                    return calendar.get(Calendar.DAY_OF_YEAR);
+
+                default :
+                    return base.getLong(field);
+            }
         }
     }
 }
