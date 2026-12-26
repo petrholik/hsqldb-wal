@@ -101,6 +101,12 @@ public final class SortAndSlice {
         limitCondition = expression;
     }
 
+    void addLimitCondition(SortAndSlice other) {
+        limitCondition  = other.limitCondition;
+        noZeroLimit     = other.noZeroLimit;
+        zeroLimitIsZero = other.zeroLimitIsZero;
+    }
+
     public void setStrictLimit() {
         noZeroLimit = true;
     }

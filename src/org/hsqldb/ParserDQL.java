@@ -1080,32 +1080,45 @@ public class ParserDQL extends ParserBase {
             XreadWithClause();
 
             QueryExpression queryExpression = XreadQueryExpressionBody();
-            SortAndSlice    sortAndSlice    = XreadOrderByExpression();
 
-            if (queryExpression.sortAndSlice == SortAndSlice.noSort) {
-                queryExpression.addSortAndSlice(sortAndSlice);
-            } else {
-                if (queryExpression.sortAndSlice.hasLimit()) {
-                    if (sortAndSlice.hasLimit()) {
-                        throw Error.error(ErrorCode.X_42549);
-                    }
-
-                    for (int i = 0; i < sortAndSlice.exprList.size(); i++) {
-                        Expression e = sortAndSlice.exprList.get(i);
-
-                        queryExpression.sortAndSlice.addOrderExpression(e);
-                    }
-                } else {
-                    if (sortAndSlice != SortAndSlice.noSort) {
-                        queryExpression.addSortAndSlice(sortAndSlice);
-                    }
-                }
-            }
-
-            return queryExpression;
+            return XreadSortAndSlice(queryExpression);
         } finally {
             compileContext.unregisterSubqueries();
         }
+    }
+
+    /**
+     * Reads the ORDER BY and LIMIT after a query. They are applied to the
+     * result of a query in parentheses, but the ORDER BY is applied before the
+     * TOP or LIMIT after the SELECT keyword.
+     */
+    private QueryExpression XreadSortAndSlice(QueryExpression queryExpression) {
+
+        SortAndSlice sortAndSlice = XreadOrderByExpression();
+        SortAndSlice inner        = queryExpression.sortAndSlice;
+
+        if (sortAndSlice == SortAndSlice.noSort) {
+            return queryExpression;
+        }
+
+        if (queryExpression.isInParentheses) {
+            if (inner.hasLimit()
+                    || inner.hasOrder() && !sortAndSlice.hasOrder()) {
+                queryExpression = new QueryExpression(
+                    compileContext,
+                    queryExpression);
+            }
+        } else if (inner.hasLimit()) {
+            if (sortAndSlice.hasLimit()) {
+                throw Error.error(ErrorCode.X_42549);
+            }
+
+            sortAndSlice.addLimitCondition(inner);
+        }
+
+        queryExpression.addSortAndSlice(sortAndSlice);
+
+        return queryExpression;
     }
 
     void XreadWithClause() {
@@ -1388,29 +1401,12 @@ public class ParserDQL extends ParserBase {
                 read();
 
                 QueryExpression queryExpression = XreadQueryExpressionBody();
-                SortAndSlice    sortAndSlice    = XreadOrderByExpression();
+
+                queryExpression = XreadSortAndSlice(queryExpression);
+
+                queryExpression.isInParentheses = true;
 
                 readThis(Tokens.CLOSEBRACKET);
-
-                if (queryExpression.sortAndSlice == SortAndSlice.noSort) {
-                    queryExpression.addSortAndSlice(sortAndSlice);
-                } else {
-                    if (queryExpression.sortAndSlice.hasLimit()) {
-                        if (sortAndSlice.hasLimit()) {
-                            throw Error.error(ErrorCode.X_42549);
-                        }
-
-                        for (int i = 0; i < sortAndSlice.exprList.size(); i++) {
-                            Expression e = sortAndSlice.exprList.get(i);
-
-                            queryExpression.sortAndSlice.addOrderExpression(e);
-                        }
-                    } else {
-                        if (sortAndSlice != SortAndSlice.noSort) {
-                            queryExpression.addSortAndSlice(sortAndSlice);
-                        }
-                    }
-                }
 
                 return queryExpression;
             }

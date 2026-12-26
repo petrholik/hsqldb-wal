@@ -113,6 +113,7 @@ public class QueryExpression implements RangeGroup {
     boolean          isCorrelated;
     boolean          isTable;
     boolean          isValueList;
+    boolean          isInParentheses;
     boolean          lowerCaseResultIdentifier;
     public TableBase resultTable;
     public Index     mainIndex;
@@ -136,6 +137,10 @@ public class QueryExpression implements RangeGroup {
         sortAndSlice        = SortAndSlice.noSort;
     }
 
+    /**
+     * For a set operation, or without a right query for an ORDER BY and LIMIT
+     * that are applied to the result of the query.
+     */
     public QueryExpression(
             CompileContext compileContext,
             QueryExpression leftQueryExpression) {
@@ -237,8 +242,27 @@ public class QueryExpression implements RangeGroup {
         }
 
         leftQueryExpression.resolveReferences(session, rangeGroups);
-        rightQueryExpression.resolveReferences(session, rangeGroups);
         addUnresolvedExpressions(leftQueryExpression.unresolvedExpressions);
+
+        if (rightQueryExpression == null) {
+            if (leftQueryExpression.isCorrelated) {
+                setCorrelated();
+            }
+
+            columnCount      = leftQueryExpression.getColumnCount();
+            unionColumnTypes = new Type[columnCount];
+            leftQueryExpression.unionColumnMap = new int[columnCount];
+
+            ArrayUtil.fillSequence(leftQueryExpression.unionColumnMap);
+            resolveColumnReferencesInUnionOrderBy();
+
+            accessibleColumns    = leftQueryExpression.accessibleColumns;
+            isReferencesResolved = true;
+
+            return;
+        }
+
+        rightQueryExpression.resolveReferences(session, rangeGroups);
         addUnresolvedExpressions(rightQueryExpression.unresolvedExpressions);
 
         if (leftQueryExpression.isCorrelated
@@ -427,15 +451,18 @@ public class QueryExpression implements RangeGroup {
             leftQueryExpression.unionColumnTypes,
             leftQueryExpression.unionColumnMap,
             unionColumnTypes);
-        ArrayUtil.projectRowReverse(
-            rightQueryExpression.unionColumnTypes,
-            rightQueryExpression.unionColumnMap,
-            unionColumnTypes);
-        rightQueryExpression.resolveTypesPartOne(session);
-        ArrayUtil.projectRow(
-            rightQueryExpression.unionColumnTypes,
-            rightQueryExpression.unionColumnMap,
-            unionColumnTypes);
+
+        if (rightQueryExpression != null) {
+            ArrayUtil.projectRowReverse(
+                rightQueryExpression.unionColumnTypes,
+                rightQueryExpression.unionColumnMap,
+                unionColumnTypes);
+            rightQueryExpression.resolveTypesPartOne(session);
+            ArrayUtil.projectRow(
+                rightQueryExpression.unionColumnTypes,
+                rightQueryExpression.unionColumnMap,
+                unionColumnTypes);
+        }
 
         isPartOneResolved = true;
     }
@@ -471,6 +498,37 @@ public class QueryExpression implements RangeGroup {
         }
 
         leftQueryExpression.resolveTypesPartThree(session);
+
+        if (rightQueryExpression != null) {
+            resolveTypesOfRightQuery(session);
+        }
+
+        if (unionCorresponding || isRecursive) {
+            resultMetaData = leftQueryExpression.getMetaData()
+                    .getNewMetaData(leftQueryExpression.unionColumnMap);
+
+            createTable(session);
+        }
+
+        if (sortAndSlice.hasOrder()) {
+            QueryExpression queryExpression = this;
+
+            while (true) {
+                if (queryExpression.leftQueryExpression == null
+                        || queryExpression.unionCorresponding) {
+                    sortAndSlice.setIndex(session, queryExpression.resultTable);
+                    break;
+                }
+
+                queryExpression = queryExpression.leftQueryExpression;
+            }
+        }
+
+        isPartTwoResolved = true;
+    }
+
+    private void resolveTypesOfRightQuery(Session session) {
+
         ArrayUtil.projectRowReverse(
             rightQueryExpression.unionColumnTypes,
             rightQueryExpression.unionColumnMap,
@@ -505,29 +563,6 @@ public class QueryExpression implements RangeGroup {
                 column.setNullability(rightNullability);
             }
         }
-
-        if (unionCorresponding || isRecursive) {
-            resultMetaData = leftQueryExpression.getMetaData()
-                    .getNewMetaData(leftQueryExpression.unionColumnMap);
-
-            createTable(session);
-        }
-
-        if (sortAndSlice.hasOrder()) {
-            QueryExpression queryExpression = this;
-
-            while (true) {
-                if (queryExpression.leftQueryExpression == null
-                        || queryExpression.unionCorresponding) {
-                    sortAndSlice.setIndex(session, queryExpression.resultTable);
-                    break;
-                }
-
-                queryExpression = queryExpression.leftQueryExpression;
-            }
-        }
-
-        isPartTwoResolved = true;
     }
 
     void resolveTypesPartThree(Session session) {
@@ -583,6 +618,13 @@ public class QueryExpression implements RangeGroup {
         Result first = leftQueryExpression.getResult(session, currentMaxRows);
         RowSetNavigatorData navigator =
             (RowSetNavigatorData) first.getNavigator();
+
+        if (rightQueryExpression == null) {
+            sortAndSlice(session, navigator, maxRows);
+
+            return first;
+        }
+
         Result second = rightQueryExpression.getResult(session, currentMaxRows);
         RowSetNavigatorData rightNavigator =
             (RowSetNavigatorData) second.getNavigator();
@@ -651,6 +693,15 @@ public class QueryExpression implements RangeGroup {
         }
 
         rightNavigator.release();
+        sortAndSlice(session, navigator, maxRows);
+
+        return first;
+    }
+
+    private void sortAndSlice(
+            Session session,
+            RowSetNavigatorData navigator,
+            int maxRows) {
 
         if (sortAndSlice.hasOrder()) {
             navigator.sortOrderUnion(sortAndSlice);
@@ -663,8 +714,6 @@ public class QueryExpression implements RangeGroup {
         }
 
         navigator.reset();
-
-        return first;
     }
 
     public void setRecursiveQuerySettings(RecursiveQuerySettings settings) {
@@ -791,9 +840,11 @@ public class QueryExpression implements RangeGroup {
         OrderedHashSet<TableDerived> subqueries =
             leftQueryExpression.getSubqueries();
 
-        subqueries = OrderedHashSet.addAll(
-            subqueries,
-            rightQueryExpression.getSubqueries());
+        if (rightQueryExpression != null) {
+            subqueries = OrderedHashSet.addAll(
+                subqueries,
+                rightQueryExpression.getSubqueries());
+        }
 
         return subqueries;
     }
@@ -822,6 +873,10 @@ public class QueryExpression implements RangeGroup {
 
     /* @todo regular review */
     public String describe(Session session, int blanks) {
+
+        if (rightQueryExpression == null) {
+            return leftQueryExpression.describe(session, blanks);
+        }
 
         String        temp;
         StringBuilder b = new StringBuilder(blanks);
@@ -926,7 +981,12 @@ public class QueryExpression implements RangeGroup {
     public int getColumnCount() {
 
         if (unionCorrespondingColumns == null) {
-            int left  = leftQueryExpression.getColumnCount();
+            int left = leftQueryExpression.getColumnCount();
+
+            if (rightQueryExpression == null) {
+                return left;
+            }
+
             int right = rightQueryExpression.getColumnCount();
 
             if (left != right) {
@@ -1204,12 +1264,17 @@ public class QueryExpression implements RangeGroup {
             return true;
         }
 
-        return rightQueryExpression.hasReference(range);
+        return rightQueryExpression != null
+               && rightQueryExpression.hasReference(range);
     }
 
     void getBaseTableNames(OrderedHashSet<HsqlName> set) {
+
         leftQueryExpression.getBaseTableNames(set);
-        rightQueryExpression.getBaseTableNames(set);
+
+        if (rightQueryExpression != null) {
+            rightQueryExpression.getBaseTableNames(set);
+        }
     }
 
     boolean isEquivalent(QueryExpression other) {
@@ -1226,15 +1291,23 @@ public class QueryExpression implements RangeGroup {
             Session session,
             RangeVariable range,
             Expression[] list) {
+
         leftQueryExpression.replaceColumnReferences(session, range, list);
-        rightQueryExpression.replaceColumnReferences(session, range, list);
+
+        if (rightQueryExpression != null) {
+            rightQueryExpression.replaceColumnReferences(session, range, list);
+        }
     }
 
     public void replaceRangeVariables(
             RangeVariable[] ranges,
             RangeVariable[] newRanges) {
+
         leftQueryExpression.replaceRangeVariables(ranges, newRanges);
-        rightQueryExpression.replaceRangeVariables(ranges, newRanges);
+
+        if (rightQueryExpression != null) {
+            rightQueryExpression.replaceRangeVariables(ranges, newRanges);
+        }
     }
 
     /**
@@ -1247,9 +1320,12 @@ public class QueryExpression implements RangeGroup {
         leftQueryExpression.replaceExpressions(
             expressions,
             resultRangePosition);
-        rightQueryExpression.replaceExpressions(
-            expressions,
-            resultRangePosition);
+
+        if (rightQueryExpression != null) {
+            rightQueryExpression.replaceExpressions(
+                expressions,
+                resultRangePosition);
+        }
     }
 
     public void setAsExists() {}
