@@ -31,6 +31,7 @@
 
 package org.hsqldb.types;
 
+import java.net.BindException;
 import java.net.ServerSocket;
 import java.sql.Blob;
 import java.sql.Clob;
@@ -43,6 +44,7 @@ import java.sql.Statement;
 import java.util.Arrays;
 
 import org.hsqldb.server.Server;
+import org.hsqldb.server.ServerConstants;
 
 import junit.framework.TestCase;
 
@@ -58,6 +60,9 @@ public class LobFunctionsTest extends TestCase {
     private Statement  statement;
 
     protected void setUp() throws Exception {
+
+        Class.forName("org.hsqldb.jdbc.JDBCDriver");
+
         open(URL);
     }
 
@@ -163,29 +168,49 @@ public class LobFunctionsTest extends TestCase {
 
     public void testJdbcPositionWithServer() throws Exception {
 
-        int port;
+        Server server = startServer();
 
-        try (ServerSocket socket = new ServerSocket(0)) {
-            port = socket.getLocalPort();
-        }
-
-        Server server = new Server();
-
-        server.setLogWriter(null);
-        server.setErrWriter(null);
-        server.setPort(port);
-        server.setDatabaseName(0, "lobs");
-        server.setDatabasePath(0, "mem:lobfunctionsserver");
-        server.start();
         tearDown();
 
         try {
-            open("jdbc:hsqldb:hsql://localhost:" + port + "/lobs");
+            open("jdbc:hsqldb:hsql://localhost:" + server.getPort() + "/lobs");
             checkJdbcPosition();
+            tearDown();
         } finally {
             server.shutdown();
             open(URL);
         }
+    }
+
+    /**
+     * Another program can take the free port before the server does.
+     */
+    private static Server startServer() throws Exception {
+
+        Server server = null;
+
+        for (int i = 0; i < 20; i++) {
+            server = new Server();
+
+            try (ServerSocket socket = new ServerSocket(0)) {
+                server.setPort(socket.getLocalPort());
+            }
+
+            server.setLogWriter(null);
+            server.setErrWriter(null);
+            server.setDatabaseName(0, "lobs");
+            server.setDatabasePath(0, "mem:lobfunctionsserver");
+            server.start();
+
+            if (!(server.getServerError() instanceof BindException)) {
+                break;
+            }
+        }
+
+        assertEquals(String.valueOf(server.getServerError()),
+                     ServerConstants.SERVER_STATE_ONLINE, server.getState());
+
+        return server;
     }
 
     private void checkJdbcPosition() throws Exception {

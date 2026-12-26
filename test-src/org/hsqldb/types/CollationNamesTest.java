@@ -55,6 +55,9 @@ public class CollationNamesTest extends TestCase {
     private Statement  statement;
 
     protected void setUp() throws Exception {
+
+        Class.forName("org.hsqldb.jdbc.JDBCDriver");
+
         connection = DriverManager.getConnection("jdbc:hsqldb:mem:collnames",
                                                  "SA", "");
         statement  = connection.createStatement();

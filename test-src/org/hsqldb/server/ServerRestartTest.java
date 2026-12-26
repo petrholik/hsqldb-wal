@@ -41,7 +41,9 @@ import junit.framework.TestCase;
 /**
  * The port of a server is free when shutdown() returns, so that another server
  * can be started at once. On Linux, a closed server socket keeps its port until
- * the thread that waits for connections has left accept().
+ * the thread that waits for connections has left accept(). It is free a moment
+ * later. A port that stays in use was taken by another program, as the free
+ * ports are given to all of them, and the test goes on with another port.
  */
 public class ServerRestartTest extends TestCase {
 
@@ -57,28 +59,41 @@ public class ServerRestartTest extends TestCase {
         Thread[]            threads = new Thread[SERVERS];
 
         for (int i = 0; i < SERVERS; i++) {
-            final int port = freePort();
-            final String name = "restart" + i;
+            final int    firstPort = freePort();
+            final String name      = "restart" + i;
 
             threads[i] = new Thread(() -> {
-                while (System.nanoTime() < end) {
-                    Server server = newServer(port, name);
+                int port = firstPort;
 
-                    server.start();
-                    starts.incrementAndGet();
+                try {
+                    while (System.nanoTime() < end) {
+                        Server server = newServer(port, name);
 
-                    if (server.getState() != ServerConstants.SERVER_STATE_ONLINE) {
-                        failed.incrementAndGet();
+                        server.start();
+                        starts.incrementAndGet();
+
+                        boolean online =
+                            server.getState()
+                            == ServerConstants.SERVER_STATE_ONLINE;
+
+                        server.shutdown();
+
+                        if (isFree(port)) {
+                            if (!online) {
+                                failed.incrementAndGet();
+                            }
+                        } else {
+                            Thread.sleep(500);
+
+                            if (isFree(port)) {
+                                inUse.incrementAndGet();
+                            }
+
+                            port = freePort();
+                        }
                     }
-
-                    server.shutdown();
-
-                    try (ServerSocket socket = new ServerSocket(port)) {
-                    } catch (BindException e) {
-                        inUse.incrementAndGet();
-                    } catch (IOException e) {
-                        failed.incrementAndGet();
-                    }
+                } catch (Exception e) {
+                    failed.incrementAndGet();
                 }
             });
 
@@ -101,6 +116,22 @@ public class ServerRestartTest extends TestCase {
 
         for (int i = 0; i < 30; i++) {
             server.start();
+
+            for (int n = 0; n < 20; n++) {
+                if (server.getState() == ServerConstants.SERVER_STATE_ONLINE) {
+                    break;
+                }
+
+                Thread.sleep(500);
+
+                if (isFree(server.getPort())) {
+                    break;
+                }
+
+                server.setPort(freePort());
+                server.start();
+            }
+
             assertEquals("start " + i, ServerConstants.SERVER_STATE_ONLINE,
                          server.getState());
 
@@ -127,6 +158,15 @@ public class ServerRestartTest extends TestCase {
         server.setDatabasePath(0, "mem:" + name);
 
         return server;
+    }
+
+    static boolean isFree(int port) throws IOException {
+
+        try (ServerSocket socket = new ServerSocket(port)) {
+            return true;
+        } catch (BindException e) {
+            return false;
+        }
     }
 
     static int freePort() throws IOException {

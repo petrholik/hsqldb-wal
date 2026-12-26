@@ -52,6 +52,8 @@ public class ResultSetTypeWarningTest extends TestCase {
 
     protected void setUp() throws Exception {
 
+        Class.forName("org.hsqldb.jdbc.JDBCDriver");
+
         connection = DriverManager.getConnection("jdbc:hsqldb:mem:rswarn",
                                                  "SA", "");
 
