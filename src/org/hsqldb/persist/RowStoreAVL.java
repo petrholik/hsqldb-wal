@@ -36,11 +36,13 @@ import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReadWriteLock;
 
 import org.hsqldb.ColumnSchema;
+import org.hsqldb.Constraint;
 import org.hsqldb.Database;
 import org.hsqldb.OpTypes;
 import org.hsqldb.Row;
 import org.hsqldb.RowAVL;
 import org.hsqldb.RowAction;
+import org.hsqldb.SchemaObject;
 import org.hsqldb.Session;
 import org.hsqldb.Table;
 import org.hsqldb.TableBase;
@@ -53,6 +55,7 @@ import org.hsqldb.index.IndexAVLCheck.IndexAVLProbe;
 import org.hsqldb.index.IndexStats;
 import org.hsqldb.index.NodeAVL;
 import org.hsqldb.lib.ArrayUtil;
+import org.hsqldb.lib.HsqlArrayList;
 import org.hsqldb.lib.LongKeyHashMap;
 import org.hsqldb.navigator.RowIterator;
 import org.hsqldb.result.Result;
@@ -92,6 +95,9 @@ public abstract class RowStoreAVL implements PersistentStore {
     // for result tables
     // for INFORMATION SCHEMA tables
     private long timestamp;
+
+    // the CHECK constraints to check for each row in moveData()
+    private Constraint[] addedChecks = Constraint.emptyArray;
 
     //
     PersistentStore[] subStores = PersistentStore.emptyArray;
@@ -580,6 +586,8 @@ public abstract class RowStoreAVL implements PersistentStore {
                                        ? getDefaultLobs(session, colIndex)
                                        : null;
 
+                addedChecks = getAddedChecks(session, other, adjust);
+
                 if (!copyRows(session, other, colIndex, adjust, defaultLobs)) {
                     do {
                         Object[] data = getMovedData(
@@ -590,7 +598,7 @@ public abstract class RowStoreAVL implements PersistentStore {
                             adjust,
                             defaultLobs);
 
-                        table.enforceRowConstraints(session, data);
+                        checkMovedRow(session, data);
 
                         // get object without RowAction
                         Row newrow = (Row) getNewCachedObject(
@@ -620,6 +628,49 @@ public abstract class RowStoreAVL implements PersistentStore {
             }
         } catch (OutOfMemoryError e) {
             throw Error.error(ErrorCode.OUT_OF_MEMORY, e);
+        }
+    }
+
+    /**
+     * Returns the CHECK constraints that the new table has and the old one
+     * does not. All the rows must satisfy them. In the replay of the log, the
+     * rows did when the statement was executed, except by earlier versions,
+     * which did not check them.
+     */
+    private Constraint[] getAddedChecks(
+            Session session,
+            PersistentStore other,
+            int adjust) {
+
+        if (adjust <= 0 || session.isProcessingLog()) {
+            return Constraint.emptyArray;
+        }
+
+        Table                     table = (Table) this.table;
+        Table                     old   = (Table) other.getTable();
+        HsqlArrayList<Constraint> list  = new HsqlArrayList<>();
+
+        for (Constraint c : table.getConstraints()) {
+            if (c.getConstraintType() == SchemaObject.ConstraintTypes.CHECK
+                    && old.getConstraint(c.getName().name) == null) {
+                list.add(c);
+            }
+        }
+
+        return list.toArray(new Constraint[list.size()]);
+    }
+
+    /**
+     * Checks a row for moveData() before it is added to the new table.
+     */
+    final void checkMovedRow(Session session, Object[] data) {
+
+        Table table = (Table) this.table;
+
+        table.enforceRowConstraints(session, data);
+
+        for (int i = 0; i < addedChecks.length; i++) {
+            addedChecks[i].checkCheckConstraint(session, table, data);
         }
     }
 

@@ -698,7 +698,7 @@ public class RowStoreAVLDisk extends RowStoreAVL {
                 adjust,
                 defaultLobs);
 
-            table.enforceRowConstraints(session, data);
+            checkMovedRow(session, data);
             pointerLookup.addUnsorted(
                 row.getPos(),
                 getNewStorageSize(new Row(table, data)));

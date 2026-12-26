@@ -74,18 +74,13 @@ Candidates to report to HSQLDB, each with its test:
   number of all the rows in the store, for a system-versioned table also of
   the old versions and deleted rows, and `FOR SYSTEM_TIME AS OF` is ignored.
   Same in 2.7.3 and r6863 (`SystemVersionedCountTest`).
+- `ALTER TABLE t ADD c INT DEFAULT -1 CHECK (c > 0)` succeeds on a table
+  with rows, which then violate the constraint, and a later `UPDATE` of them
+  fails. `RowStoreAVL.moveData` checked NOT NULL and domain constraints
+  only. Same in 2.7.3 (`AlterTableAddCheckTest`). The replay of a log does
+  not check them, as a log of an older version can have such a statement.
 
 ## Known upstream behaviour
-
-### A CHECK constraint of an added column is not checked on existing rows
-
-`ALTER TABLE t ADD c INT DEFAULT -1 CHECK (c > 0)` succeeds on a table with
-rows, which then violate the constraint; a later `UPDATE` of those rows
-fails. `ALTER TABLE t ADD CONSTRAINT ... CHECK (...)` does check the
-existing rows. Same in HSQLDB 2.7.5 before the multi-column ADD and with
-one or several columns. `RowStoreAVL.moveData` calls
-`Table.enforceRowConstraints`, which checks NOT NULL and domain
-constraints but not the CHECK constraints of the table.
 
 ### A column used by a generated column cannot be dropped
 

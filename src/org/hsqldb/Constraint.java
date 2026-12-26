@@ -938,7 +938,13 @@ public final class Constraint implements SchemaObject {
     /*
      * Tests a row against this CHECK constraint.
      */
-    void checkCheckConstraint(Session session, Table table, Object[] data) {
+    /**
+     * Checks a row for a CHECK constraint of its table.
+     */
+    public void checkCheckConstraint(
+            Session session,
+            Table table,
+            Object[] data) {
 
         RangeIterator it = session.sessionContext.getCheckIterator(
             rangeVariable);
