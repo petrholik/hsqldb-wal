@@ -457,6 +457,11 @@ public final class DateTimeType extends DTIType {
             case OpTypes.ADD :
             case OpTypes.SUBTRACT :
                 if (other.isIntervalType()) {
+                    if (typeComparisonGroup == Types.SQL_TIME
+                            && other.isIntervalYearMonthType()) {
+                        break;
+                    }
+
                     if (typeCode != Types.SQL_DATE && other.scale > scale) {
                         return getDateTimeType(typeCode, other.scale);
                     }
@@ -1551,10 +1556,11 @@ public final class DateTimeType extends DTIType {
                         (TimestampData) a,
                         ((IntervalMonthData) b).units);
                 } else if (b instanceof IntervalSecondData) {
-                    return addSeconds(
-                        (TimestampData) a,
-                        ((IntervalSecondData) b).units,
-                        ((IntervalSecondData) b).nanos);
+                    return removeTime(
+                        addSeconds(
+                            (TimestampData) a,
+                            ((IntervalSecondData) b).units,
+                            ((IntervalSecondData) b).nanos));
                 }
 
                 break;
@@ -1609,10 +1615,11 @@ public final class DateTimeType extends DTIType {
                         (TimestampData) a,
                         -((IntervalMonthData) b).units);
                 } else if (b instanceof IntervalSecondData) {
-                    return addSeconds(
-                        (TimestampData) a,
-                        -((IntervalSecondData) b).units,
-                        -((IntervalSecondData) b).nanos);
+                    return removeTime(
+                        addSeconds(
+                            (TimestampData) a,
+                            -((IntervalSecondData) b).units,
+                            -((IntervalSecondData) b).nanos));
                 }
 
                 break;
@@ -1621,6 +1628,24 @@ public final class DateTimeType extends DTIType {
         }
 
         throw Error.runtimeError(ErrorCode.U_S0500, "DateTimeType");
+    }
+
+    /**
+     * A DATE has no time after an interval with hours is added.
+     */
+    private TimestampData removeTime(TimestampData value) {
+
+        if (typeCode != Types.SQL_DATE) {
+            return value;
+        }
+
+        long seconds = toDateSeconds(value.seconds);
+
+        if (seconds == value.seconds && value.nanos == 0) {
+            return value;
+        }
+
+        return new TimestampData(seconds);
     }
 
     public static double convertToDouble(Object a) {

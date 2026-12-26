@@ -3229,13 +3229,22 @@ public class FunctionCustom extends FunctionSQL {
                 if (nodes[Expression.RIGHT].dataType.isIntegralType()) {
                     nodes[Expression.RIGHT] = new ExpressionOp(
                         nodes[Expression.RIGHT],
-                        Type.SQL_INTERVAL_DAY);
+                        Type.SQL_INTERVAL_DAY_MAX_PRECISION);
                 }
 
                 nodes[0].resolveTypes(session, this);
                 nodes[1].resolveTypes(session, this);
 
-                dataType = nodes[0].dataType;
+                if (!nodes[0].dataType.isDateTimeType()
+                        || !(nodes[1].dataType.isIntervalType()
+                             || nodes[1].dataType.isNumberType())) {
+                    throw Error.error(ErrorCode.X_42563);
+                }
+
+                dataType = nodes[0].dataType.getCombinedType(
+                    session,
+                    nodes[1].dataType,
+                    OpTypes.ADD);
 
                 return;
             }
