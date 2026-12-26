@@ -345,6 +345,39 @@ public class GroupedColumnsTest extends TestCase {
                       + " FROM d)", "42573");
     }
 
+    /** the rows are not yet grouped, some of these were internal errors */
+    public void testAggregateInCondition() throws Exception {
+
+        for (String aggregate : new String[]{
+            "COUNT(*)", "SUM(n)", "MAX(n) + 1", "COUNT(*) FILTER (WHERE n > 1)",
+            "CARDINALITY(ARRAY_AGG(n))", "(SELECT SUM(k.n) FROM d WHERE v = 5)",
+            "(SELECT v FROM d WHERE v = SUM(k.n))"
+        }) {
+            for (String columns : new String[]{ "n", "1", "MAX(n)",
+                                                "COUNT(*)" }) {
+                String select = "SELECT " + columns + " FROM k ";
+
+                assertRefused(select + "WHERE id < " + aggregate, "42574");
+                assertRefused(select + "WHERE id = 1 OR id < " + aggregate
+                              + " GROUP BY n", "42574");
+                assertRefused(select + "JOIN d ON id < " + aggregate,
+                              "42574");
+                assertRefused(select + "LEFT JOIN d ON id < " + aggregate
+                              + " GROUP BY n", "42574");
+            }
+
+            assertRefused("SELECT s FROM k WHERE EXISTS (SELECT 1 FROM d WHERE"
+                          + " v < " + aggregate + ")", "42574");
+        }
+
+        // the aggregate of the outer query
+        assertQuery("SELECT s FROM k GROUP BY s HAVING EXISTS (SELECT 1 FROM d"
+                    + " WHERE v = SUM(k.id)) ORDER BY s", "a", "ab", "b", "c");
+        assertQuery("SELECT s, (SELECT MAX(v) FROM d WHERE v < SUM(k.id)) FROM"
+                    + " k WHERE s < 'c' GROUP BY s ORDER BY s", "a,1", "ab,6",
+                    "b,7");
+    }
+
     public void testJoinedColumns() throws Exception {
 
         st.execute("CREATE TABLE l(id INT, x VARCHAR(5))");

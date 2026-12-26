@@ -602,6 +602,11 @@ public class QuerySpecification extends QueryExpression {
             acceptsSequences = false;
         }
 
+        // these are refused later
+        int groupByAggregates = isAggregated
+                                ? aggregateList.size()
+                                : 0;
+
         for (int i = 0; i < rangeVariables.length; i++) {
             Expression e = rangeVariables[i].getJoinCondition();
 
@@ -623,6 +628,13 @@ public class QuerySpecification extends QueryExpression {
             rangeVariables.length,
             rangeGroups,
             false);
+
+        // conditions are evaluated before the rows are grouped
+        if (isAggregated && aggregateList.size() > groupByAggregates) {
+            throw Error.error(
+                ErrorCode.X_42574,
+                aggregateList.get(groupByAggregates).getSQL());
+        }
 
         if (resolvedSubqueryExpressions != null) {
 
