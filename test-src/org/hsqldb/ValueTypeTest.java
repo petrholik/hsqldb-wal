@@ -51,7 +51,7 @@ public class ValueTypeTest extends TestCase {
                                               "d2", "n", "r", "e" };
     private static final String[] others = { "v", "ch", "bo", "dt", "ts0",
                                              "ts3", "tz", "tm0", "tm3", "tmz",
-                                             "iv", "im", "b", "a" };
+                                             "iv", "im", "u", "b", "a" };
     private static final String[] aggregates = {
         "AVG(#)", "MEDIAN(#)", "SUM(#)", "MIN(#)", "MAX(#)", "ANY_VALUE(#)",
         "COUNT(#)", "COUNT(DISTINCT #)", "AVG(DISTINCT #)", "SUM(DISTINCT #)",

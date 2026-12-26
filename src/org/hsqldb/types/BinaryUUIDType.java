@@ -76,7 +76,7 @@ public class BinaryUUIDType extends BinaryType {
     }
 
     public String getJDBCClassName() {
-        return "[B";
+        return "java.util.UUID";
     }
 
     public String getNameString() {
