@@ -253,6 +253,9 @@ public class FunctionSQLInvoked extends Expression {
     }
 
     void collectObjectNames(Set<HsqlName> set) {
+
+        // the arguments
+        super.collectObjectNames(set);
         set.add(routine.getSpecificName());
     }
 
