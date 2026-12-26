@@ -549,6 +549,8 @@ public final class DateTimeType extends DTIType {
         switch (typeCode) {
 
             case Types.SQL_DATE :
+                checkEpoch((TimestampData) a);
+
                 return a;
 
             case Types.SQL_TIME_WITH_TIME_ZONE :
@@ -570,6 +572,8 @@ public final class DateTimeType extends DTIType {
                 int           nanos    = ts.nanos;
                 int           newNanos = scaleNanos(nanos);
 
+                checkEpoch(ts);
+
                 if (ts.seconds > epochLimitSeconds) {
                     throw Error.error(ErrorCode.X_22008);
                 }
@@ -584,6 +588,19 @@ public final class DateTimeType extends DTIType {
             default :
                 throw Error.runtimeError(ErrorCode.U_S0500, "DateTimeType");
         }
+    }
+
+    /**
+     * The text of a value has no era: a day before the year 1 would be read
+     * as a day of the year 1 or later.
+     */
+    public static TimestampData checkEpoch(TimestampData value) {
+
+        if (value.seconds + value.zone < epochSeconds) {
+            throw Error.error(ErrorCode.X_22008);
+        }
+
+        return value;
     }
 
     int scaleNanos(int nanos) {
@@ -2878,10 +2895,11 @@ public final class DateTimeType extends DTIType {
         cal.setTimeInMillis(source.seconds * millisInSecond);
         cal.add(Calendar.MONTH, (int) months);
 
-        return new TimestampData(
-            cal.getTimeInMillis() / millisInSecond,
-            n,
-            source.zone);
+        return checkEpoch(
+            new TimestampData(
+                cal.getTimeInMillis() / millisInSecond,
+                n,
+                source.zone));
     }
 
     public static TimestampData addSeconds(
@@ -2901,7 +2919,7 @@ public final class DateTimeType extends DTIType {
 
         long newSeconds = source.seconds + seconds;
 
-        return new TimestampData(newSeconds, nanos, source.zone);
+        return checkEpoch(new TimestampData(newSeconds, nanos, source.zone));
     }
 
     public static TimestampData convertToDatetimeSpecial(

@@ -1582,7 +1582,7 @@ public class FunctionCustom extends FunctionSQL {
                         dateTimeFormatter);
                 }
 
-                return value;
+                return DateTimeType.checkEpoch(value);
             }
 
             case FUNC_TIMESTAMP : {
@@ -2607,10 +2607,11 @@ public class FunctionCustom extends FunctionSQL {
                 TimestampData ts     = (TimestampData) data[0];
                 int           months = ((Number) data[1]).intValue();
 
-                return Type.SQL_TIMESTAMP_NO_FRACTION.addMonthsSpecial(
-                    session,
-                    ts,
-                    months);
+                return DateTimeType.checkEpoch(
+                    (TimestampData) Type.SQL_TIMESTAMP_NO_FRACTION.addMonthsSpecial(
+                        session,
+                        ts,
+                        months));
             }
 
             case FUNC_FROM_TZ : {

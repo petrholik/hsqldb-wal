@@ -2041,13 +2041,15 @@ SELECT obj FROM movies WHERE director LIKE 'Luc%'
     '23:70:10', '24:10:10' and finally TIME '00:10:10'. Subtracting 20 minutes
     from the result is performed as follows: '00:-10:10', '-1:50:10', finally
     TIME '23:50:10'. Note that if DATE or TIMESTAMP normalisation results in
-    the YEAR field value out of the range (1,10000), then an exception
-    condition is raised.</para>
+    a value before the year 1, then an exception condition is raised. A value
+    after the year 9999 can be used in expressions, but it cannot be stored in
+    a TIMESTAMP column.</para>
 
     <para>If an interval value based on MONTH is added to, or subtracted from
     a DATE or TIMESTAMP value, the result may have an invalid day (30 or 31)
-    for the given result month. In this case an exception condition is
-    raised.</para>
+    for the given result month. In this case the last day of the month is
+    used. For example, DATE '2020-01-31' + INTERVAL '1' MONTH evaluates to
+    DATE '2020-02-29'.</para>
 
     <para>The result of subtraction of two datetime expressions is an interval
     value. The two datetime expressions must be of the same type. The type of
