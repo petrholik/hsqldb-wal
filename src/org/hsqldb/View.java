@@ -96,7 +96,8 @@ public class View extends TableDerived {
             new Scanner(session, statement),
             null);
 
-        p.isViewDefinition = true;
+        p.isViewDefinition             = true;
+        p.compileContext.isViewChange = true;
 
         p.read();
 
@@ -289,6 +290,17 @@ public class View extends TableDerived {
     public TableDerived newDerivedTable(
             Session session,
             CompileContext baseContext) {
+        return newDerivedTable(session, baseContext, false);
+    }
+
+    /**
+     * @param isChange true if the rows of the view are changed: the queries of
+     *   all the views it is based on are then merged into one
+     */
+    TableDerived newDerivedTable(
+            Session session,
+            CompileContext baseContext,
+            boolean isChange) {
 
         TableDerived td;
         ParserDQL    p = new ParserDQL(session, new Scanner(), baseContext);
@@ -296,6 +308,9 @@ public class View extends TableDerived {
         // signals the type of subquery table, if view
         p.compileContext.setCurrentSubquery(tableName);
         p.reset(session, statement);
+
+        p.compileContext.isViewChange |= isChange;
+
         p.read();
 
         td = p.XreadViewSubqueryTable(this, false);

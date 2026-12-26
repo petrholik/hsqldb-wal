@@ -2217,7 +2217,10 @@ public class ParserDQL extends ParserBase {
                     throw Error.error(ErrorCode.X_42545);
             }
 
-            table = ((View) table).newDerivedTable(session, compileContext);
+            table = ((View) table).newDerivedTable(
+                session,
+                compileContext,
+                true);
         }
 
         RangeVariable range = new RangeVariable(
@@ -8087,6 +8090,9 @@ public class ParserDQL extends ParserBase {
         final CompileContext baseContext;
         boolean              isViewTable;
 
+        /** the views in this context are compiled to change their rows */
+        boolean isViewChange;
+
         //
         private int subqueryDepth;
         private HsqlArrayList<OrderedHashMap<String, TableDerived>> namedSubqueries;
@@ -8144,6 +8150,7 @@ public class ParserDQL extends ParserBase {
                 initialRangeVarIndex = rangeVarIndex =
                     baseContext.getRangeVarCount();
                 subqueryDepth = baseContext.getDepth();
+                isViewChange  = baseContext.isViewChange;
             }
         }
 
@@ -8167,6 +8174,8 @@ public class ParserDQL extends ParserBase {
             //
             currentDomain               = null;
             contextuallyTypedExpression = false;
+            isViewChange                = baseContext != null
+                                          && baseContext.isViewChange;
         }
 
         public int getDepth() {

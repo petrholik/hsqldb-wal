@@ -101,6 +101,7 @@ public class QuerySpecification extends QueryExpression {
     public int                           indexLimitData;
     private boolean                      isSimpleCount;
     private boolean                      isSingleMemoryTable;
+    private boolean                      hasSubqueryColumn;
 
     //
     public boolean isUniqueResultRows;
@@ -637,7 +638,7 @@ public class QuerySpecification extends QueryExpression {
                 List<TableDerived> list = e.collectAllSubqueries(null);
 
                 if (list != null) {
-                    isMergeable = false;
+                    hasSubqueryColumn = true;
                 }
 
                 List<Expression> set = e.collectAllExpressions(
@@ -2643,6 +2644,11 @@ public class QuerySpecification extends QueryExpression {
             return;
         }
 
+        // the rows of a query that is not merged are not those of the table
+        if (table.isQueryBased() && !isBaseMerged(table)) {
+            return;
+        }
+
         if (view != null
                 && table == baseTable
                 && !table.isQueryBased()
@@ -2789,6 +2795,34 @@ public class QuerySpecification extends QueryExpression {
     }
 
     /**
+     * Returns true if the query of the table is merged into this query, so
+     * that the rows are read from the underlying table.
+     */
+    private boolean isBaseMerged(Table table) {
+
+        QueryExpression baseQueryExpression = table.getQueryExpression();
+
+        return isBaseMergeable
+               && baseQueryExpression != null
+               && baseQueryExpression.isMergeable
+               && !((TableDerived) table).isShared
+               && (!baseQueryExpression.getMainSelect().hasSubqueryColumn
+                   || isViewChange());
+    }
+
+    /**
+     * A query with a subquery in the select list is merged only if the rows
+     * of the view are changed. Otherwise the subquery may be executed several
+     * times for each row.
+     */
+    private boolean isViewChange() {
+        return view != null
+               && compileContext.isViewChange
+               && !isAggregated
+               && !isOrderSensitive;
+    }
+
+    /**
      * isBaseMergeable is simply a flag to allow merging the current query
      * isMergeable is a flag to allow this to act as base for a query
      *
@@ -2800,10 +2834,7 @@ public class QuerySpecification extends QueryExpression {
         Expression      localQueryCondition = queryCondition;
         QueryExpression baseQueryExpression = table.getQueryExpression();
 
-        if (isBaseMergeable
-                && baseQueryExpression != null
-                && baseQueryExpression.isMergeable
-                && !((TableDerived) table).isShared) {
+        if (isBaseMerged(table)) {
             QuerySpecification baseSelect = baseQueryExpression.getMainSelect();
 
             rangeVariables[0] = baseSelect.rangeVariables[0];

@@ -1217,6 +1217,9 @@ public class ParserDDL extends ParserRoutine {
         Recorder        recorder = startRecording();
         QueryExpression queryExpression;
 
+        // reset with the parser before the next statement
+        compileContext.isViewChange = true;
+
         try {
             isViewDefinition = true;
             queryExpression  = XreadQueryExpression();

@@ -36,6 +36,7 @@ import java.nio.file.Files;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -262,13 +263,19 @@ public class ViewUpdatabilityTest extends TestCase {
 
                 for (String query : new String[]{ view[0], "SELECT * FROM v",
                         "SELECT id, a FROM v WHERE id < 5" }) {
+                    // the query of such a view is not merged
+                    boolean updatable = (id || a)
+                                        && (query == view[0]
+                                            || !view[0].contains("MAX(i)"));
+
                     try (ResultSet rs = u.executeQuery(query)) {
-                        assertEquals(query, id || a
+                        assertEquals(query, updatable
                                             ? ResultSet.CONCUR_UPDATABLE
                                             : ResultSet.CONCUR_READ_ONLY,
                                      rs.getConcurrency());
                         assertTrue(query, rs.next()
                                    || view[0].contains("EXCEPT"));
+
                     }
 
                     c.rollback();
@@ -278,6 +285,136 @@ public class ViewUpdatabilityTest extends TestCase {
             }
 
             s.execute("SHUTDOWN");
+        }
+    }
+
+    /**
+     * The rows of views that are based on a view with a subquery in its select
+     * list are changed as those of the table: the changes were lost.
+     */
+    public void testNestedViews() throws Exception {
+
+        String[] models   = { "LOCKS", "MVLOCKS", "MVCC" };
+        String[] nested   = {
+            "SELECT id AS k, a AS x, m AS y FROM v0",
+            "SELECT k, x, y + 1 - 1 AS y FROM v1 WHERE y IS NOT NULL",
+            "SELECT k, x, y FROM v3 WHERE k < 9"
+        };
+        String[][] changes  = {
+            { "UPDATE v SET x = 5", "UPDATE t SET a = 5" },
+            { "UPDATE v SET x = y, k = k + 1 WHERE k = 3",
+              "UPDATE t SET a = 10, id = 4 WHERE id = 3" },
+            { "UPDATE v SET x = x + y WHERE y = 10 AND x < 3",
+              "UPDATE t SET a = a + 10 WHERE a < 3" },
+            { "UPDATE v SET x = 5 WHERE y = 11", null },
+            { "UPDATE v SET x = (SELECT SUM(x) FROM v) WHERE k = 2",
+              "UPDATE t SET a = 6 WHERE id = 2" },
+            { "UPDATE v z SET z.x = 7 WHERE EXISTS (SELECT 1 FROM o"
+              + " WHERE i = z.k AND n = z.y)",
+              "UPDATE t SET a = 7 WHERE id = 1" },
+            { "DELETE FROM v", "DELETE FROM t" },
+            { "DELETE FROM v WHERE k = 2", "DELETE FROM t WHERE id = 2" },
+            { "DELETE FROM v WHERE x > y - 8",
+              "DELETE FROM t WHERE a > 2" },
+            { "DELETE FROM v WHERE y <> 10", null }
+        };
+
+        for (String model : models) {
+            try (Connection c = open(); Statement s = c.createStatement()) {
+                s.execute("SET DATABASE TRANSACTION CONTROL " + model);
+                s.execute("CREATE TABLE t(id INT PRIMARY KEY, a INT, b INT)");
+                s.execute("CREATE TABLE o(i INT PRIMARY KEY, n INT)");
+                s.execute("INSERT INTO o VALUES (1, 10), (2, 20)");
+                s.execute("INSERT INTO t VALUES (1, 1, 1), (2, 2, 2),"
+                          + " (3, 3, 3)");
+                s.execute("CREATE VIEW v0 AS SELECT id,"
+                          + " (SELECT MIN(n) FROM o) AS m, a FROM t");
+                s.execute("CREATE VIEW v1 AS " + nested[0]);
+                s.execute("CREATE VIEW v3 AS " + nested[1]);
+
+                String rows = rows(s);
+
+                for (int i = 0; i < nested.length; i++) {
+                    s.execute("CREATE VIEW v AS " + nested[i]);
+                    s.execute("CREATE VIEW checked AS SELECT x, k FROM v"
+                              + " WHERE y = 10 AND k < 3 WITH CHECK OPTION");
+                    c.setAutoCommit(false);
+
+                    for (String[] change : changes) {
+                        String message = model + ' ' + nested[i] + ": "
+                                         + change[0];
+                        int    count   = 0;
+
+                        if (change[1] != null) {
+                            count = s.executeUpdate(change[1]);
+                        }
+
+                        String expected = rows(s);
+
+                        c.rollback();
+                        assertEquals(message, count,
+                                     s.executeUpdate(change[0]));
+                        assertEquals(message, expected, rows(s));
+                        c.rollback();
+
+                        // in a procedure
+                        s.execute("CREATE PROCEDURE p() MODIFIES SQL DATA"
+                                  + " BEGIN ATOMIC " + change[0] + "; END");
+                        s.execute("CALL p()");
+                        assertEquals(message, expected, rows(s));
+                        c.rollback();
+                        s.execute("DROP PROCEDURE p");
+
+                        // prepared, and compiled again
+                        try (PreparedStatement ps =
+                                c.prepareStatement(change[0])) {
+                            s.execute("ALTER TABLE t ADD COLUMN c INT");
+                            assertEquals(message, count, ps.executeUpdate());
+                            assertEquals(message, expected, rows(s));
+                            c.rollback();
+                            s.execute("ALTER TABLE t DROP COLUMN c");
+                        }
+                    }
+
+                    assertEquals("44000",
+                                 execute(s,
+                                         "UPDATE checked SET k = 8 WHERE"
+                                         + " k = 1"));
+                    assertNull(execute(s,
+                                       "UPDATE checked SET x = 8 WHERE"
+                                       + " k > 1"));
+                    assertEquals("(1 1 1)(2 8 2)(3 3 3)", rows(s));
+                    assertEquals("42545",
+                                 execute(s, "UPDATE v SET y = 1"));
+                    assertEquals("42545",
+                                 execute(s, "INSERT INTO v(k) VALUES (9)"));
+                    c.rollback();
+                    c.setAutoCommit(true);
+                    s.execute("DROP VIEW checked");
+                    s.execute("DROP VIEW v");
+                    assertEquals(rows, rows(s));
+                }
+
+                // the script is read with all of the views
+                s.execute("CREATE VIEW v AS " + nested[2]);
+                s.execute("CREATE VIEW checked AS SELECT x, k FROM v"
+                          + " WHERE y = 10 AND k < 3 WITH CHECK OPTION");
+                s.execute("CREATE PROCEDURE p(z INT) MODIFIES SQL DATA"
+                          + " UPDATE checked SET x = z WHERE k = 2");
+                s.execute("CREATE TRIGGER tr AFTER DELETE ON t"
+                          + " REFERENCING OLD ROW AS r FOR EACH ROW"
+                          + " UPDATE v SET x = r.a WHERE k = 1");
+                s.execute("SHUTDOWN");
+            }
+
+            try (Connection c = open(); Statement s = c.createStatement()) {
+                s.execute("CALL p(30)");
+                assertEquals("(1 1 1)(2 30 2)(3 3 3)", rows(s));
+                s.execute("DELETE FROM checked WHERE k = 2");
+                assertEquals("(1 30 1)(3 3 3)", rows(s));
+                s.execute("DROP SCHEMA public CASCADE");
+                s.execute("SHUTDOWN");
+            }
         }
     }
 
