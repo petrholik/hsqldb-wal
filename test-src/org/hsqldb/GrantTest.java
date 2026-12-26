@@ -423,6 +423,26 @@ public class GrantTest extends TestCase {
                     String name = right[0] + ", " + grantee;
 
                     checkOnly(name, null, rights);
+
+                    // not to some of the columns or rows of all tables
+                    for (String sql : new String[] {
+                        "SELECT(id)", "INSERT, UPDATE(b)", "REFERENCES(id)",
+                        "SELECT FILTER (WHERE id > 1)",
+                        "UPDATE(b) FILTER (WHERE id > 1), DELETE",
+                        "USAGE", "EXECUTE"
+                    }) {
+                        checkSyntax(s, "GRANT " + sql
+                                    + " ON ALL TABLES IN SCHEMA public TO "
+                                    + grantee);
+                        checkSyntax(s, "REVOKE " + sql
+                                    + " ON ALL TABLES IN SCHEMA public FROM "
+                                    + grantee + " RESTRICT");
+                    }
+
+                    checkSyntax(s, "GRANT SELECT ON ALL TABLES IN SCHEMA"
+                                + " public FILTER (WHERE id > 1) TO "
+                                + grantee);
+                    checkOnly(name, null, rights);
                     s.execute("GRANT " + right[0] + " IN SCHEMA public TO "
                               + grantee);
                     checkOnly(name, right, rights);
@@ -819,6 +839,16 @@ public class GrantTest extends TestCase {
 
                 s.execute("REVOKE ALL ON k FROM r RESTRICT");
             }
+        }
+    }
+
+    private static void checkSyntax(Statement s, String sql) {
+
+        try {
+            s.execute(sql);
+            fail(sql);
+        } catch (SQLException e) {
+            assertEquals(sql + ": " + e, "42581", e.getSQLState());
         }
     }
 

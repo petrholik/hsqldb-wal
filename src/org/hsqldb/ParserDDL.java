@@ -3707,6 +3707,7 @@ public class ParserDDL extends ParserRoutine {
         boolean                isAll         = false;
         boolean                isGrantOption = false;
         boolean                isFilter      = false;
+        boolean                isColumns     = false;
         boolean                cascade       = false;
 
         if (!grant) {
@@ -3760,6 +3761,7 @@ public class ParserDDL extends ParserRoutine {
                     case Tokens.UPDATE :
                         if (token.tokenType == Tokens.OPENBRACKET) {
                             columnNameSet = readColumnNames(false);
+                            isColumns     = true;
                         }
 
                     // fall through
@@ -3945,7 +3947,8 @@ public class ParserDDL extends ParserRoutine {
 
                     right.set(GrantConstants.EXECUTE);
                 } else {
-                    if (!isTable && !isAll) {
+                    // the tables have different columns
+                    if ((!isTable && !isAll) || isFilter || isColumns) {
                         throw unexpectedToken();
                     }
 

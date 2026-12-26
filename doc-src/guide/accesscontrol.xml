@@ -853,7 +853,9 @@ GRANT SELECT FILTER (WHERE EXTRACT(HOUR FROM CURRENT_TIMESTAMP) BETWEEN 9 AND 17
     <simpara>HyperSQL also adds the <literal>&lt;schema object set
     name&gt;</literal> option as an extension to the SQL Standard. This form
     grants the privileges to all the tables of the schema with a single GRANT
-    statement.</simpara>
+    statement. In this form, the privileges on tables cannot have a <literal>
+    &lt;privilege column list&gt;</literal> or a <literal>&lt;filter
+    clause&gt;</literal>.</simpara>
 
     <simpara>The <literal>&lt;filter clause&gt;</literal> can be specified
     after the <literal>&lt;object name&gt;</literal> to limit access for all
