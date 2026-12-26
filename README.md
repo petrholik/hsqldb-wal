@@ -102,6 +102,9 @@ with `hsqldb.nio_data_file=false`.
 
 ## Bugs fixed
 
+The [changelog](CHANGELOG.md) has the same list by version, with the commit and the test
+of each bug.
+
 ### Lost or damaged data
 
 - Committed rows were lost after a crash when the log contained
