@@ -3308,7 +3308,10 @@ public class Table extends TableBase implements SchemaObject {
 
         boolean enforceUnique = true;
 
-        systemUpdateIdentityValue(data);
+        // the values of a sequence with CYCLE do not show its position
+        if (identityColumn != -1 && !identitySequence.isCycle()) {
+            systemUpdateIdentityValue(data);
+        }
 
         if (isSystemVersioned) {
             enforceUnique = data[systemPeriodEndColumn].equals(
@@ -3357,7 +3360,7 @@ public class Table extends TableBase implements SchemaObject {
                     id                   = identitySequence.getValueObject();
                     data[identityColumn] = id;
                 } else {
-                    identitySequence.userUpdate(id.longValue());
+                    identitySequence.update(id);
                 }
             } else {
                 if (id == null) {
@@ -3488,7 +3491,7 @@ public class Table extends TableBase implements SchemaObject {
                 data[identityColumn] = id;
             } else {
                 if (identitySequence.getName() == null) {
-                    identitySequence.userUpdate(id.longValue());
+                    identitySequence.update(id);
                 }
             }
         }
@@ -3505,7 +3508,7 @@ public class Table extends TableBase implements SchemaObject {
 
             if (id != null) {
                 if (identitySequence.getName() == null) {
-                    identitySequence.systemUpdate(id.longValue());
+                    identitySequence.update(id);
                 }
             }
         }

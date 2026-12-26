@@ -32,11 +32,13 @@
 package org.hsqldb;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
 
 import org.hsqldb.HsqlNameManager.HsqlName;
 import org.hsqldb.error.Error;
 import org.hsqldb.error.ErrorCode;
 import org.hsqldb.rights.Grantee;
+import org.hsqldb.types.NumberType;
 import org.hsqldb.types.Type;
 import org.hsqldb.types.Types;
 
@@ -60,7 +62,7 @@ public final class NumberSequence implements SchemaObject {
     // last value
     private long lastValue;
 
-    // limit state
+    // there is no next value and the present value is the last one returned
     private boolean limitReached;
 
     // original start value - used in CREATE and ALTER commands
@@ -296,7 +298,7 @@ public final class NumberSequence implements SchemaObject {
           .append(' ')
           .append(Tokens.T_WITH)
           .append(' ')
-          .append(peek());
+          .append(getNextValueSQL());
 
         return sb.toString();
     }
@@ -323,7 +325,7 @@ public final class NumberSequence implements SchemaObject {
           .append(' ')
           .append(Tokens.T_WITH)
           .append(' ')
-          .append(seq.peek());
+          .append(seq.getNextValueSQL());
 
         return sb.toString();
     }
@@ -398,8 +400,9 @@ public final class NumberSequence implements SchemaObject {
             throw Error.error(ErrorCode.X_42597);
         }
 
-        startValue = value;
-        currValue  = lastValue = startValue;
+        startValue   = value;
+        currValue    = lastValue = startValue;
+        limitReached = false;
     }
 
     synchronized void setMinValue(long value) {
@@ -444,15 +447,53 @@ public final class NumberSequence implements SchemaObject {
     synchronized void setCurrentValueNoCheck(long value) {
         checkInTypeRange(value);
 
-        currValue = lastValue = value;
+        currValue    = lastValue = value;
+        limitReached = false;
+    }
+
+    /**
+     * Sets the next value from a stored statement. The value of a sequence
+     * that has no next value is after the limit.
+     */
+    synchronized void setNextValue(BigInteger value) {
+
+        long limit = increment > 0
+                     ? maxValue
+                     : minValue;
+
+        if (value.compareTo(BigInteger.valueOf(limit))
+                * Long.signum(increment) <= 0) {
+            setCurrentValueNoCheck(value.longValueExact());
+
+            return;
+        }
+
+        value        = value.subtract(BigInteger.valueOf(increment));
+        currValue    = lastValue = NumberType.compareToLongLimits(value) == 0
+                                   ? value.longValue()
+                                   : limit;
+        limitReached = true;
+    }
+
+    /**
+     * The next value for a stored statement, see setNextValue(BigInteger).
+     */
+    public synchronized String getNextValueSQL() {
+
+        return limitReached
+               ? BigInteger.valueOf(currValue)
+                           .add(BigInteger.valueOf(increment))
+                           .toString()
+               : String.valueOf(currValue);
     }
 
     synchronized void setStartValueNoCheck(long value) {
 
         checkInTypeRange(value);
 
-        startValue = value;
-        currValue  = lastValue = startValue;
+        startValue   = value;
+        currValue    = lastValue = startValue;
+        limitReached = false;
     }
 
     synchronized void setStartValueDefault() {
@@ -560,14 +601,56 @@ public final class NumberSequence implements SchemaObject {
         if (restartValueDefault) {
             currValue           = lastValue = startValue;
             restartValueDefault = false;
+            limitReached        = false;
         }
 
         if (minValue >= maxValue
                 || startValue < minValue
-                || startValue > maxValue
-                || currValue < minValue
-                || currValue > maxValue) {
+                || startValue > maxValue) {
             throw Error.error(ErrorCode.X_42597);
+        }
+
+        if (limitReached) {
+
+            // there can be a next value with the new limits
+            moveToNextValue();
+
+            return;
+        }
+
+        if (currValue < minValue || currValue > maxValue) {
+            throw Error.error(ErrorCode.X_42597);
+        }
+    }
+
+    /**
+     * The value after the present value.
+     */
+    private void moveToNextValue() {
+
+        boolean hasNext;
+
+        // the differences are numbers without a sign
+        if (increment > 0) {
+            hasNext = currValue <= maxValue
+                      && Long.compareUnsigned(maxValue - currValue, increment)
+                         >= 0;
+        } else {
+            hasNext = currValue >= minValue
+                      && Long.compareUnsigned(currValue - minValue, -increment)
+                         >= 0;
+        }
+
+        limitReached = false;
+
+        if (hasNext) {
+            currValue += increment;
+        } else if (isCycle) {
+            currValue = increment > 0
+                        ? minValue
+                        : maxValue;
+        } else {
+            limitReached = true;
         }
     }
 
@@ -584,6 +667,8 @@ public final class NumberSequence implements SchemaObject {
         copy.isCycle    = isCycle;
         copy.isAlways   = isAlways;
 
+        copy.limitReached = limitReached;
+
         return copy;
     }
 
@@ -599,59 +684,48 @@ public final class NumberSequence implements SchemaObject {
         maxValue   = other.maxValue;
         isCycle    = other.isCycle;
         isAlways   = other.isAlways;
+
+        limitReached = other.limitReached;
     }
 
     /**
-     * getter for a given value
+     * Moves the sequence after the given value of an identity column. The
+     * sequence is not changed by a value outside its limits, as it does not
+     * generate it. This is used for the rows inserted by a user and for the
+     * rows read from the log or the source of a text table, with the same
+     * result.
      */
-    synchronized long userUpdate(long value) {
+    synchronized void update(Number number) {
 
-        if (value == currValue) {
-            currValue += increment;
-
-            return value;
+        if (number instanceof BigDecimal
+                && NumberType.compareToLongLimits((BigDecimal) number) != 0) {
+            return;
         }
 
+        long value = number.longValue();
+
+        if (limitReached || value < minValue || value > maxValue) {
+            return;
+        }
+
+        // to the last value of the sequence that is not after the given value
         if (increment > 0) {
-            if (value > currValue) {
-                currValue += ((value - currValue + increment) / increment)
-                             * increment;
-            }
-        } else {
             if (value < currValue) {
-                currValue += ((value - currValue + increment) / increment)
-                             * increment;
+                return;
             }
-        }
 
-        return value;
-    }
-
-    /**
-     * Updates are necessary for text tables
-     * For memory tables, the logged and scripted RESTART WITH will override
-     * this.
-     * No checks as values may have overridden the sequence defaults
-     */
-    synchronized long systemUpdate(long value) {
-
-        if (value == currValue) {
-            currValue += increment;
-
-            return value;
-        }
-
-        if (increment > 0) {
-            if (value > currValue) {
-                currValue = value + increment;
-            }
+            currValue = value
+                        - Long.remainderUnsigned(value - currValue, increment);
         } else {
-            if (value < currValue) {
-                currValue = value + increment;
+            if (increment == 0 || value > currValue) {
+                return;
             }
+
+            currValue = value
+                        + Long.remainderUnsigned(currValue - value, -increment);
         }
 
-        return value;
+        moveToNextValue();
     }
 
     synchronized Number getValueObject() {
@@ -689,35 +763,9 @@ public final class NumberSequence implements SchemaObject {
             throw Error.error(ErrorCode.X_2200H);
         }
 
-        long nextValue;
-
-        if (increment > 0) {
-            if (currValue > maxValue - increment) {
-                if (isCycle) {
-                    nextValue = minValue;
-                } else {
-                    limitReached = true;
-                    nextValue    = minValue;
-                }
-            } else {
-                nextValue = currValue + increment;
-            }
-        } else {
-            if (currValue < minValue - increment) {
-                if (isCycle) {
-                    nextValue = maxValue;
-                } else {
-                    limitReached = true;
-                    nextValue    = minValue;
-                }
-            } else {
-                nextValue = currValue + increment;
-            }
-        }
-
         long result = currValue;
 
-        currValue = nextValue;
+        moveToNextValue();
 
         return result;
     }
@@ -728,14 +776,17 @@ public final class NumberSequence implements SchemaObject {
     synchronized void reset() {
 
         // no change if called before getValue() or called twice
-        lastValue = currValue = startValue;
+        lastValue    = currValue = startValue;
+        limitReached = false;
     }
 
     /**
-     * get next value without incrementing
+     * get next value without incrementing, null when there is no next value
      */
-    synchronized public long peek() {
-        return currValue;
+    synchronized public Long peek() {
+        return limitReached
+               ? null
+               : Long.valueOf(currValue);
     }
 
     /**
@@ -759,6 +810,7 @@ public final class NumberSequence implements SchemaObject {
             throw Error.error(ErrorCode.X_42597);
         }
 
-        startValue = currValue = lastValue = value;
+        startValue   = currValue = lastValue = value;
+        limitReached = false;
     }
 }

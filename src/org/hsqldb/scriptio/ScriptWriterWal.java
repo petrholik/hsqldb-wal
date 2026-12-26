@@ -183,7 +183,7 @@ public class ScriptWriterWal extends ScriptWriterBase {
 
         String sql = "ALTER SEQUENCE " + seq.getSchemaName().statementName
                      + '.' + seq.getName().statementName + " RESTART WITH "
-                     + seq.peek();
+                     + seq.getNextValueSQL();
 
         startRecord(STATEMENT, session);
         body.writeString(seq.getSchemaName().name);

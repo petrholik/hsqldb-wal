@@ -1345,7 +1345,11 @@
       the column definition has the ALWAYS specification, a value can be
       specified but the OVERRIDING SYSTEM VALUES must be specified in the
       INSERT statement. In the example below, the OVERRIDING clause is
-      required because a user value is provided.</para>
+      required because a user value is provided. The unnamed sequence
+      generator continues after a value specified by the user, if the value is
+      within its limits and after the values that it has already generated.
+      When this is its last value, an INSERT without a value results in an
+      error.</para>
 
       <informalexample>
         <programlisting> INSERT INTO t1 (id, name) OVERRIDING SYSTEM VALUE VALUES ( 14, 'Test Value')
@@ -3111,8 +3115,8 @@ ALTER TABLE t DROP (a, IF EXISTS b) RESTRICT</programlisting>
       <para>Define a named sequence generator. A SEQUENCE object generates a
       sequence of integers according to the specified rules. The simple
       definition without the options defines a sequence of numbers in INTEGER
-      type starting at 1 and incrementing by 1. By default, the
-      <literal>CYCLE</literal> property is set and the minimum and maximum
+      type starting at 0 and incrementing by 1. By default, the
+      <literal>NO CYCLE</literal> property is set and the minimum and maximum
       limits are the minimum and maximum limits of the type of returned
       values. There are self-explanatory options for changing various
       properties of the sequence. The <literal>MAXVALUE</literal> and
@@ -3121,7 +3125,9 @@ ALTER TABLE t DROP (a, IF EXISTS b) RESTRICT</programlisting>
       highest or lowest value in range, the next value will respectively be
       the lowest or highest value in range. If <literal>NO CYCLE</literal> is
       specified, the use of the sequence generator results in an error once
-      the limit has been reached.</para>
+      the limit has been reached. It can be used again after its limit is
+      changed or it is restarted with <literal>ALTER SEQUENCE</literal>. The
+      increment cannot be 0.</para>
 
       <para>The integer types: SMALLINT, INTEGER, BIGINT, DECIMAL and NUMERIC
       can be used as the type of the sequence. DECIMAL and NUMERIC types must

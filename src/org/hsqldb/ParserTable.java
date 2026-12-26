@@ -31,6 +31,9 @@
 
 package org.hsqldb;
 
+import java.math.BigDecimal;
+import java.math.BigInteger;
+
 import org.hsqldb.HsqlNameManager.HsqlName;
 import org.hsqldb.error.Error;
 import org.hsqldb.error.ErrorCode;
@@ -2346,9 +2349,7 @@ public class ParserTable extends ParserDML {
                     read();
 
                     if (readIfThis(Tokens.WITH)) {
-                        long value = readBigint();
-
-                        sequence.setCurrentValueNoCheck(value);
+                        readRestartValue(sequence);
                     } else {
                         sequence.setStartValueDefault();
                     }
@@ -2361,9 +2362,7 @@ public class ParserTable extends ParserDML {
                     read();
                     readThis(Tokens.BY);
 
-                    long value = readBigint();
-
-                    sequence.setIncrement(value);
+                    sequence.setIncrement(readIncrement());
                     break;
                 }
 
@@ -2446,6 +2445,46 @@ public class ParserTable extends ParserDML {
         }
 
         sequence.checkValues();
+    }
+
+    /**
+     * The value of RESTART WITH. In a statement stored by the database, it can
+     * be after the limit of a sequence that has no next value.
+     */
+    void readRestartValue(NumberSequence sequence) {
+
+        if (session.isProcessingScript() || session.isProcessingLog()) {
+            boolean minus = readIfThis(Tokens.MINUS_OP);
+
+            checkIsValue();
+
+            if (token.dataType.isNumberType()) {
+                BigInteger value =
+                    new BigDecimal(token.tokenValue.toString()).toBigInteger();
+
+                read();
+                sequence.setNextValue(minus
+                                      ? value.negate()
+                                      : value);
+
+                return;
+            }
+        }
+
+        sequence.setCurrentValueNoCheck(readBigint());
+    }
+
+    long readIncrement() {
+
+        long value = readBigint();
+
+        if (value == 0
+                && !session.isProcessingScript()
+                && !session.isProcessingLog()) {
+            throw Error.error(ErrorCode.X_42597);
+        }
+
+        return value;
     }
 
     private void readIndex(Table table, HsqlArrayList<Constraint> indexList) {

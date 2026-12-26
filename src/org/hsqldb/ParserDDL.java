@@ -3194,9 +3194,7 @@ public class ParserDDL extends ParserRoutine {
                     read();
 
                     if (readIfThis(Tokens.WITH)) {
-                        long value = readBigint();
-
-                        sequence.setCurrentValueNoCheck(value);
+                        readRestartValue(sequence);
                     } else {
                         sequence.reset();
                     }
@@ -3217,9 +3215,7 @@ public class ParserDDL extends ParserRoutine {
                             read();
                             readThis(Tokens.BY);
 
-                            long value = readBigint();
-
-                            sequence.setIncrement(value);
+                            sequence.setIncrement(readIncrement());
                             break;
                         }
 

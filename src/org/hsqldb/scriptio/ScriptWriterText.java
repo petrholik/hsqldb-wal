@@ -297,7 +297,7 @@ public class ScriptWriterText extends ScriptWriterBase {
         rowOut.writeByte('.');
         rowOut.writeString(seq.getName().statementName);
         rowOut.writeBytes(BYTES_SEQUENCE_MID);
-        rowOut.writeLong(seq.peek());
+        rowOut.writeString(seq.getNextValueSQL());
         rowOut.writeBytes(BYTES_LINE_SEP);
         writeRowOutToFile();
 
