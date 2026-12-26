@@ -277,8 +277,9 @@ public final class ExpressionLike extends ExpressionLogical {
             return;
         }
 
+        // no row can be read here
         if (likeObject.isEquivalentToUnknownPredicate()) {
-            setAsConstantValue(session, parent);
+            setAsConstantValue((Object) null, parent);
 
             likeObject = null;
 
@@ -297,16 +298,8 @@ public final class ExpressionLike extends ExpressionLogical {
             return;
         }
 
+        // IS NOT NULL is not the same, it is FALSE and not UNKNOWN for a NULL
         if (likeObject.isEquivalentToNotNullPredicate()) {
-            Expression notNull = new ExpressionLogical(
-                OpTypes.IS_NULL,
-                nodes[LEFT]);
-
-            opType      = OpTypes.NOT;
-            nodes       = new Expression[UNARY];
-            nodes[LEFT] = notNull;
-            likeObject  = null;
-
             return;
         }
 
