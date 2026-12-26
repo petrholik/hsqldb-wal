@@ -183,6 +183,7 @@ public class StatementDML extends StatementDMQL {
             int[] insertColMap,
             int[] updateColMap,
             boolean[] checkColumns,
+            boolean[] updateCheckColumns,
             Expression mergeCondition,
             Expression insertExpr,
             Expression[] updateExpr,
@@ -206,10 +207,7 @@ public class StatementDML extends StatementDMQL {
         this.insertCheckColumns   = checkColumns;
         this.insertColumnMap      = insertColMap;
         this.updateColumnMap      = updateColMap;
-        this.updateCheckColumns   = updateColMap == null
-                                    ? targetTable.getNewColumnCheckList()
-                                    : targetTable.getColumnCheckList(
-                                        updateColMap);
+        this.updateCheckColumns   = updateCheckColumns;
         this.insertExpression     = insertExpr;
         this.updateExpressions    = updateExpr;
         this.targetRangeVariables = rangeVars;

@@ -1258,8 +1258,9 @@ public class ParserDML extends ParserDQL {
         boolean[]                 insertColumnCheckList;
         int[]                     insertColumnMap = null;
         int[]                     updateColumnMap = null;
-        int[]                     baseUpdateColumnMap;
+        boolean[]                 updateColumnCheckList;
         Table                     table;
+        Table                     baseTable;
         RangeVariable             targetRange;
         RangeVariable             sourceRange;
         Expression                mergeCondition;
@@ -1274,6 +1275,9 @@ public class ParserDML extends ParserDQL {
 
         targetRange = readRangeVariableForDataChange(StatementTypes.MERGE);
         table       = targetRange.rangeTable;
+        baseTable   = table.isTriggerUpdatable()
+                      ? table
+                      : table.getBaseTable();
 
         readThis(Tokens.USING);
         compileContext.setOuterRanges(rangeGroups);
@@ -1308,6 +1312,7 @@ public class ParserDML extends ParserDQL {
         // parse WHEN clause(s) and convert lists to arrays
         insertColumnMap       = table.getColumnMap();
         insertColumnCheckList = table.getNewColumnCheckList();
+        updateColumnCheckList = table.getNewColumnCheckList();
 
         OrderedHashSet<Expression> updateTargetSet    = new OrderedHashSet<>();
         OrderedHashSet<String>     insertColNames     = new OrderedHashSet<>();
@@ -1400,27 +1405,14 @@ public class ParserDML extends ParserDQL {
 
             updateColIndexList.toArray(updateColumnMap);
 
+            updateColumnCheckList = table.getColumnCheckList(updateColumnMap);
+
             if (conditions[1] == null) {
                 conditions[1] = Expression.EXPR_TRUE;
             }
         }
 
         if (updateExpressions.length != 0) {
-            Table baseTable = table.isTriggerUpdatable()
-                              ? table
-                              : table.getBaseTable();
-
-            baseUpdateColumnMap = updateColumnMap;
-
-            if (table != baseTable) {
-                baseUpdateColumnMap = new int[updateColumnMap.length];
-
-                ArrayUtil.projectRow(
-                    table.getBaseTableColumnMap(),
-                    updateColumnMap,
-                    baseUpdateColumnMap);
-            }
-
             resolveUpdateExpressions(
                 table,
                 fullRangeGroup,
@@ -1448,11 +1440,47 @@ public class ParserDML extends ParserDQL {
             throw Error.error(ErrorCode.X_42568);
         }
 
+        if (table != baseTable) {
+
+            // the rows of the base table are changed, not those of the view
+            QuerySpecification baseSelect = table.getQueryExpression()
+                    .getMainSelect();
+
+            mergeCondition = ExpressionLogical.andExpressions(
+                baseSelect.queryCondition,
+                mergeCondition.replaceColumnReferences(
+                    session,
+                    targetRange,
+                    baseSelect.exprColumns));
+
+            for (int i = 0; i < updateExpressions.length; i++) {
+                updateExpressions[i] =
+                    updateExpressions[i].replaceColumnReferences(
+                        session,
+                        targetRange,
+                        baseSelect.exprColumns);
+            }
+
+            for (int i = 0; i < conditions.length; i++) {
+                if (conditions[i] != null) {
+                    conditions[i] = conditions[i].replaceColumnReferences(
+                        session,
+                        targetRange,
+                        baseSelect.exprColumns);
+                }
+            }
+
+            fullRangeVars[1] = baseSelect.rangeVariables[0];
+
+            fullRangeVars[1].resetConditions();
+            fullRangeVars[1].addAllColumns();
+        }
+
         if (insertExpression != null) {
 
             // all the rows of the source are needed, also those that do not
             // satisfy the condition
-            targetRange.setJoinType(true, false);
+            fullRangeVars[1].setJoinType(true, false);
         }
 
         fullRangeVars[1].addJoinCondition(mergeCondition);
@@ -1519,6 +1547,17 @@ public class ParserDML extends ParserDQL {
             }
         }
 
+        if (table != baseTable) {
+            insertColumnMap = projectColumnMap(table, insertColumnMap);
+            updateColumnMap = projectColumnMap(table, updateColumnMap);
+
+            for (int i = 0; i < updateExpressions.length; i++) {
+                if (baseTable.colGenerated[updateColumnMap[i]]) {
+                    throw Error.error(ErrorCode.X_42513);
+                }
+            }
+        }
+
         StatementDMQL cs = new StatementDML(
             session,
             targets,
@@ -1528,6 +1567,7 @@ public class ParserDML extends ParserDQL {
             insertColumnMap,
             updateColumnMap,
             insertColumnCheckList,
+            updateColumnCheckList,
             mergeCondition,
             insertExpression,
             updateExpressions,
@@ -1538,6 +1578,22 @@ public class ParserDML extends ParserDQL {
             compileContext);
 
         return cs;
+    }
+
+    private static int[] projectColumnMap(Table view, int[] columnMap) {
+
+        if (columnMap == null) {
+            return null;
+        }
+
+        int[] newColumnMap = new int[columnMap.length];
+
+        ArrayUtil.projectRow(
+            view.getBaseTableColumnMap(),
+            columnMap,
+            newColumnMap);
+
+        return newColumnMap;
     }
 
     /**
@@ -1593,6 +1649,11 @@ public class ParserDML extends ParserDQL {
             } else {
                 if (conditions[2] != null) {
                     throw Error.error(ErrorCode.X_42547);
+                }
+
+                // INSTEAD OF triggers are needed for all actions or for none
+                if (table.isTriggerDeletable() != table.isTriggerUpdatable()) {
+                    throw Error.error(ErrorCode.X_42545);
                 }
 
                 if (condition == null) {
