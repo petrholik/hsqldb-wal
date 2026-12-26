@@ -143,6 +143,9 @@ with `hsqldb.nio_data_file=false`.
   could not read, so it did not open again.
 - In a table without a primary key, a crash after a `DELETE` of one of several rows with
   equal values and equal LOBs could take the LOB of another one of them.
+- A database with a system-versioned table that has a primary key did not open after a
+  crash when a row was updated twice since the last checkpoint, or lost all changes from
+  the second update on.
 
 ### Wrong results
 
@@ -186,7 +189,7 @@ file. The price is a warning about `sun.misc.Unsafe` on recent Java versions.
 
 ## How it is tested
 
-I added a lot of tests: 111 JUnit tests of the log, crash recovery, checkpoints,
+I added a lot of tests: 117 JUnit tests of the log, crash recovery, checkpoints,
 defragmentation, backups and `ALTER TABLE`, and a round trip that runs all of
 HSQLDB's own SQL scripts, stops the database without a checkpoint, opens it again
 from the log and compares the content.

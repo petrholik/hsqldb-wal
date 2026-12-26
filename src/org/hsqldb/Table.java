@@ -3288,13 +3288,19 @@ public class Table extends TableBase implements SchemaObject {
         PersistentStore store = getRowStore(session);
 
         if (hasPrimaryKey()) {
-            Index index        = getPrimaryIndex();
-            int[] colsSequence = index.getDefaultColumnMap();
+            Index index = getPrimaryIndex();
+
+            // The old versions of a row have the same key and the current one
+            // is last. Only TRUNCATE deletes old versions, with all the others.
             RowIterator it = index.findFirstRow(
                 session,
                 store,
                 data,
-                colsSequence);
+                index.getColumnCount(),
+                0,
+                OpTypes.EQUAL,
+                isSystemVersioned,
+                null);
 
             it.next();
 

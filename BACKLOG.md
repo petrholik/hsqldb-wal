@@ -90,6 +90,13 @@ Candidates to report to HSQLDB, each with its test:
   remaining row then has the LOB that is not in use, and the next checkpoint
   deletes it: "lob is no longer valid". Same in 2.7.3 and r6863
   (`EqualLobRowsReplayTest`).
+- The log has only the key of a row that is deleted from a table with a
+  primary key. In a system-versioned table the old versions of the row have
+  the same key, and the replay deleted the first of them, not the current
+  row. The INSERT of the new version then failed: after two updates of a row
+  and a crash, the database does not open with
+  `hsqldb.full_log_replay=true`, and without it the rest of the log is
+  dropped. Same in 2.7.3 and r6863 (`SystemVersionedReplayTest`).
 
 ## Known upstream behaviour
 
