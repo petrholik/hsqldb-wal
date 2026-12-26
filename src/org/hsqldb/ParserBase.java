@@ -146,6 +146,33 @@ public class ParserBase {
         read();
     }
 
+    /**
+     * Returns the number of times the given name is used, without a prefix,
+     * after the current token.
+     */
+    int countSimpleNames(String name) {
+
+        int position = getPosition();
+        int count    = 0;
+
+        while (true) {
+            scanner.scanNext();
+
+            if (token.tokenType == Tokens.X_ENDPARSE || token.isMalformed) {
+                break;
+            }
+
+            if (token.namePrefix == null && name.equals(token.tokenString)) {
+                count++;
+            }
+        }
+
+        scanner.position(position);
+        scanner.scanNext();
+
+        return count;
+    }
+
     String getLastPart() {
         return scanner.getPart(partPosition, scanner.getTokenPosition());
     }

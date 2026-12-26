@@ -2783,7 +2783,8 @@ public class QuerySpecification extends QueryExpression {
 
         if (isBaseMergeable
                 && baseQueryExpression != null
-                && baseQueryExpression.isMergeable) {
+                && baseQueryExpression.isMergeable
+                && !((TableDerived) table).isShared) {
             QuerySpecification baseSelect = baseQueryExpression.getMainSelect();
 
             rangeVariables[0] = baseSelect.rangeVariables[0];

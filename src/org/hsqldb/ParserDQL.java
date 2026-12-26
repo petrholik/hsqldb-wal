@@ -1160,6 +1160,8 @@ public class ParserDQL extends ParserBase {
                     XreadRecursiveFeatures(td);
                 }
 
+                td.isShared = countSimpleNames(queryName.name) > 1;
+
                 compileContext.registerSubquery(queryName.name, td);
                 compileContext.registerSubquery(
                     SqlInvariants.RECURSIVE_TABLE,

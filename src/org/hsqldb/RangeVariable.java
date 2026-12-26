@@ -984,7 +984,10 @@ public class RangeVariable {
             if (queryExpression instanceof QuerySpecification) {
                 QuerySpecification qs = (QuerySpecification) queryExpression;
 
-                if (qs.isGrouped || qs.isAggregated || qs.isOrderSensitive) {
+                if (qs.isGrouped
+                        || qs.isAggregated
+                        || qs.isOrderSensitive
+                        || ((TableDerived) rangeTable).isShared) {
 
                     //
                 } else {

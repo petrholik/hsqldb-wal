@@ -66,6 +66,9 @@ public class TableDerived extends Table {
     int             depth;
     boolean         canRecompile = false;
 
+    // used more than once in the statement, must not be changed for one use
+    boolean isShared;
+
     public TableDerived(Database database, HsqlName name, int type) {
 
         super(database, name, type);
