@@ -99,6 +99,7 @@ public class QueryExpression implements RangeGroup {
     ResultMetaData resultMetaData;
     boolean[]      accessibleColumns;
     boolean        hasDuplicateColumns;
+    boolean        isJoinedTable;
 
     //
     View             view;

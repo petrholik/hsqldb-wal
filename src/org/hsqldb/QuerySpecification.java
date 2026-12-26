@@ -92,6 +92,9 @@ public class QuerySpecification extends QueryExpression {
 
     /** all columns, when there is only a table or a joined table */
     ExpressionColumn joinedTableColumns;
+
+    // number of columns of a joined table without the additional ones
+    private int joinedColumnCount;
     GroupSet                             groupSet;
     private int                          groupByColumnCount;    // (0 or more)
     private int                          keyedColumnCount;    // at the end of the group columns
@@ -426,6 +429,10 @@ public class QuerySpecification extends QueryExpression {
 
         resolveRangeVariables(session, rangeGroups);
         resolveColumnReferencesForAsterisk();
+
+        if (isJoinedTable) {
+            addJoinedColumns();
+        }
 
         // must be after asterisk expansion
         resolveColumnReferencesInGroupingSets(session, rangeGroups);
@@ -764,6 +771,57 @@ public class QuerySpecification extends QueryExpression {
         return oldSize == newSize;
     }
 
+    /**
+     * Adds the columns joined with USING or NATURAL JOIN of each table to the
+     * columns of a joined table in parentheses. They can be selected with the
+     * name of the table and are different from each other in an outer join.
+     */
+    private void addJoinedColumns() {
+
+        joinedColumnCount = indexLimitVisible;
+
+        for (int i = 0; i < joinedColumnCount; i++) {
+            Expression e = exprColumnList.get(i);
+
+            if (e.opType == OpTypes.COALESCE) {
+                for (int j = 0; j < e.nodes.length; j++) {
+                    addJoinedColumn(
+                        e.nodes[j].getRangeVariable(),
+                        e.nodes[j].getColumnIndex());
+                }
+            }
+        }
+
+        // those of the joined tables inside this one
+        for (int i = 0; i < rangeVariables.length; i++) {
+            RangeVariable range = rangeVariables[i];
+
+            if (range.hasTableAlias()) {
+                continue;
+            }
+
+            for (int j = range.getVisibleColumnCount();
+                    j < range.rangeTable.getColumnCount(); j++) {
+                addJoinedColumn(range, j);
+            }
+        }
+    }
+
+    private void addJoinedColumn(RangeVariable range, int index) {
+        exprColumnList.add(
+            indexLimitVisible++,
+            new ExpressionColumn(range, index));
+    }
+
+    /**
+     * Returns the number of the columns that are selected by an asterisk.
+     */
+    int getVisibleColumnCount() {
+        return isJoinedTable
+               ? joinedColumnCount
+               : indexLimitVisible;
+    }
+
     private void resolveColumnReferencesForAsterisk() {
 
         for (int pos = 0; pos < indexLimitVisible; ) {
@@ -937,10 +995,9 @@ public class QuerySpecification extends QueryExpression {
 
         for (int i = rangeVariableList.size() - 1; i >= 0; i--) {
             RangeVariable range = rangeVariableList.get(i);
-            OrderedHashMap<String, ColumnSchema> columnList =
-                range.rangeTable.columnList;
+            int           count = range.getVisibleColumnCount();
 
-            for (int j = 0; j < columnList.size(); j++) {
+            for (int j = 0; j < count; j++) {
                 String  name         = range.getColumnAlias(j).name;
                 boolean columnInList = nameSet.contains(name);
                 boolean namedJoin = range.namedJoinColumns != null
@@ -2421,7 +2478,7 @@ public class QuerySpecification extends QueryExpression {
 
         IntValueHashMap<String> aliases = new IntValueHashMap<>();
 
-        for (int i = 0; i < indexLimitVisible; i++) {
+        for (int i = 0; i < getVisibleColumnCount(); i++) {
             Expression expression = exprColumns[i];
             String     alias      = expression.getAlias();
 

@@ -527,7 +527,9 @@ public class StoredStatementsTest extends TestCase {
             "(ta JOIN other.ta o ON ta.id = o.w - 76) q",
             "((ta JOIN tb USING (id)) JOIN other.ta o ON ta.x = o.id) q",
             "tb JOIN (SELECT id, id FROM ta) ON tb.x = 5",
-            "tb JOIN (VALUES (1, 2)) t(a, b) ON a = tb.id"
+            "tb JOIN (VALUES (1, 2)) t(a, b) ON a = tb.id",
+            "(ta LEFT JOIN tb USING (id)) JOIN other.ta o ON ta.id = o.w - 76",
+            "((ta JOIN tb USING (id)) LEFT JOIN other.ta o ON tb.id = o.id)"
         };
         String[] results = new String[tableNames.length];
 

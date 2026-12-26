@@ -35,8 +35,10 @@ import org.hsqldb.HsqlNameManager.HsqlName;
 import org.hsqldb.HsqlNameManager.SimpleName;
 import org.hsqldb.ParserDQL.CompileContext;
 import org.hsqldb.RangeVariable.RangeIteratorMain;
+import org.hsqldb.error.Error;
+import org.hsqldb.error.ErrorCode;
 import org.hsqldb.index.Index;
-import org.hsqldb.lib.HashMap;
+import org.hsqldb.lib.ArrayUtil;
 import org.hsqldb.lib.HashSet;
 import org.hsqldb.lib.HsqlArrayList;
 import org.hsqldb.lib.OrderedHashSet;
@@ -53,6 +55,12 @@ public class RangeVariableJoined extends RangeVariable {
 
     RangeVariable[] rangeArray;
 
+    // positions of the columns of each range in the joined table
+    int[][] columnPositions;
+
+    // statements made by older versions can have ambiguous names
+    boolean isStoredStatement;
+
     public RangeVariableJoined(
             Table table,
             SimpleName alias,
@@ -61,17 +69,17 @@ public class RangeVariableJoined extends RangeVariable {
             CompileContext compileContext) {
         super(table, alias, columnList, columnNameList, compileContext);
 
+        isStoredStatement = compileContext.isStoredStatement();
+
         setParameters();
     }
 
     private void setParameters() {
 
-        namedJoinColumnExpressions = new HashMap<>();
+        QuerySpecification qs = getQuery();
 
-        QuerySpecification qs =
-            (QuerySpecification) this.rangeTable.getQueryExpression();
-
-        this.rangeArray = qs.rangeVariables;
+        this.rangeArray      = qs.rangeVariables;
+        this.columnPositions = new int[rangeArray.length][];
 
         for (int i = 0; i < rangeArray.length; i++) {
             if (rangeArray[i].isLeftJoin) {
@@ -86,11 +94,37 @@ public class RangeVariableJoined extends RangeVariable {
                 hasLateral = true;
             }
 
-            if (rangeArray[i].namedJoinColumnExpressions != null) {
-                namedJoinColumnExpressions.putAll(
-                    rangeArray[i].namedJoinColumnExpressions);
+            columnPositions[i] =
+                new int[rangeArray[i].rangeTable.getColumnCount()];
+
+            ArrayUtil.fillArray(columnPositions[i], -1);
+        }
+
+        for (int i = 0; i < rangeTable.getColumnCount(); i++) {
+            Expression e = qs.exprColumns[i];
+
+            if (e.opType != OpTypes.COLUMN) {
+                continue;
+            }
+
+            int index = ArrayUtil.find(rangeArray, e.getRangeVariable());
+
+            if (columnPositions[index][e.getColumnIndex()] == -1) {
+                columnPositions[index][e.getColumnIndex()] = i;
             }
         }
+    }
+
+    private QuerySpecification getQuery() {
+        return (QuerySpecification) rangeTable.getQueryExpression();
+    }
+
+    /**
+     * The table can have more columns, with the values of the columns that are
+     * joined with USING or NATURAL JOIN in each of the tables.
+     */
+    int getVisibleColumnCount() {
+        return getQuery().getVisibleColumnCount();
     }
 
     public RangeVariable[] getBaseRangeVariables() {
@@ -122,10 +156,6 @@ public class RangeVariableJoined extends RangeVariable {
             Expression e,
             int position) {
         super.addNamedJoinColumnExpression(name, e, position);
-    }
-
-    public ExpressionColumn getColumnExpression(String name) {
-        return null;
     }
 
     public Table getTable() {
@@ -175,55 +205,38 @@ public class RangeVariableJoined extends RangeVariable {
             return super.findColumn(schemaName, tableName, columnName);
         }
 
-        int count    = 0;
-        int colIndex = -1;
+        int position = -1;
 
-        // this covers named column reference without tableName
-        if (tableName == null
-                && namedJoinColumnExpressions.containsKey(columnName)) {
-            return super.findColumn(null, null, columnName);
+        if (tableName == null) {
+            position = rangeTable.findColumn(columnName);
+
+            if (position != -1) {
+                return position;
+            }
         }
 
         for (int i = 0; i < rangeArray.length; i++) {
-            RangeVariable currentRange = rangeArray[i];
-
-            colIndex = currentRange.findColumn(
+            int index = rangeArray[i].findColumn(
                 schemaName,
                 tableName,
                 columnName);
 
-            if (currentRange.namedJoinColumnCheck == null) {
-                if (colIndex > -1) {
-                    count += colIndex;
-                } else {
-                    count += currentRange.rangeTable.getColumnCount();
-                }
-            } else {
-                int limit = colIndex > -1
-                            ? colIndex
-                            : currentRange.namedJoinColumnCheck.length;
-
-                for (int j = 0; j < limit; j++) {
-                    if (!currentRange.namedJoinColumnCheck[j]) {
-                        count++;
-                    }
-                }
+            if (index == -1) {
+                continue;
             }
 
-            if (colIndex > -1) {
+            if (position != -1) {
+                throw Error.error(ErrorCode.X_42580, columnName);
+            }
+
+            position = columnPositions[i][index];
+
+            if (isStoredStatement || !rangeTable.database.sqlEnforceRefs) {
                 break;
             }
         }
 
-        if (colIndex > -1) {
-            if (namedJoinColumnExpressions != null) {
-                count += namedJoinColumnExpressions.size();
-            }
-
-            return count;
-        }
-
-        return -1;
+        return position;
     }
 
     public SimpleName getColumnAlias(int i) {
@@ -276,33 +289,54 @@ public class RangeVariableJoined extends RangeVariable {
             RangeVariable subRange,
             Expression expression) {
 
-        int index = getFirstColumnIndex(subRange);
+        HsqlArrayList<Expression> list      = new HsqlArrayList<>();
+        int[]                     positions = getColumnPositions(subRange);
 
-        addTableColumns(
-            expression,
-            index,
-            subRange.rangeTable.getColumnCount());
-    }
+        for (int i = 0; i < positions.length; i++) {
+            String name = getColumnAlias(positions[i]).name;
 
-    protected int getFirstColumnIndex(RangeVariable subRange) {
-
-        if (subRange == this) {
-            return 0;
-        }
-
-        int count = 0;
-
-        for (int i = 0; i < rangeArray.length; i++) {
-            int index = rangeArray[i].getFirstColumnIndex(subRange);
-
-            if (index == -1) {
-                count += rangeArray[i].rangeTable.getColumnCount();
-            } else {
-                return count + index;
+            if (getColumnExpression(name) == null) {
+                list.add(new ExpressionColumn(this, positions[i]));
             }
         }
 
-        return -1;
+        expression.nodes = new Expression[list.size()];
+
+        list.toArray(expression.nodes);
+    }
+
+    /**
+     * The columns that are joined with USING or NATURAL JOIN do not belong to
+     * one of the tables.
+     */
+    int[] getColumnPositions(RangeVariable subRange) {
+
+        if (subRange == this) {
+            return super.getColumnPositions(subRange);
+        }
+
+        for (int i = 0; i < rangeArray.length; i++) {
+            int[] indexes = rangeArray[i].getColumnPositions(subRange);
+
+            if (indexes == null) {
+                continue;
+            }
+
+            int[] positions = new int[indexes.length];
+            int   count     = 0;
+
+            for (int j = 0; j < indexes.length; j++) {
+                String name = rangeArray[i].getColumnAlias(indexes[j]).name;
+
+                if (rangeArray[i].getColumnExpression(name) == null) {
+                    positions[count++] = columnPositions[i][indexes[j]];
+                }
+            }
+
+            return (int[]) ArrayUtil.resizeArrayIfDifferent(positions, count);
+        }
+
+        return null;
     }
 
     /**

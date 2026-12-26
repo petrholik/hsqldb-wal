@@ -5801,6 +5801,8 @@ public class ParserDQL extends ParserBase {
 
         QuerySpecification qs = XreadJoinedTableAsView();
 
+        qs.isJoinedTable = true;
+
         qs.resolveReferences(session, compileContext.getOuterRanges());
 
         if (qs.rangeVariables.length < 2) {

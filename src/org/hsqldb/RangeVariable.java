@@ -86,7 +86,6 @@ public class RangeVariable {
     boolean                          hasKeyedColumnInGroupBy;
     boolean[]                        usedColumns;
     boolean[]                        updatedColumns;
-    boolean[]                        namedJoinColumnCheck;
 
     //
     RangeVariableConditions[] joinConditions;
@@ -224,7 +223,7 @@ public class RangeVariable {
      */
     private void addNewColumnAliases() {
 
-        int count = rangeTable.getColumnCount();
+        int count = getVisibleColumnCount();
 
         if (columnAliasCount >= count) {
             return;
@@ -283,7 +282,7 @@ public class RangeVariable {
     public void setRangeTableVariables() {
 
         if (columnAliasNames != null
-                && rangeTable.getColumnCount() != columnAliasNames.length) {
+                && getVisibleColumnCount() != columnAliasNames.length) {
             throw Error.error(ErrorCode.X_42593);
         }
 
@@ -359,12 +358,6 @@ public class RangeVariable {
         }
 
         namedJoinColumnExpressions.put(name, e);
-
-        if (namedJoinColumnCheck == null) {
-            namedJoinColumnCheck = rangeTable.getNewColumnCheckList();
-        }
-
-        namedJoinColumnCheck[position] = true;
     }
 
     public ExpressionColumn getColumnExpression(String name) {
@@ -375,6 +368,13 @@ public class RangeVariable {
 
     public Table getTable() {
         return rangeTable;
+    }
+
+    /**
+     * Returns the number of the columns that can be selected by an asterisk.
+     */
+    int getVisibleColumnCount() {
+        return rangeTable.getColumnCount();
     }
 
     public boolean hasAnyTerminalCondition() {
@@ -509,7 +509,7 @@ public class RangeVariable {
             return set;
         }
 
-        for (int i = 0; i < rangeTable.columnList.size(); i++) {
+        for (int i = 0; i < getVisibleColumnCount(); i++) {
             String  name  = rangeTable.getColumn(i).getName().name;
             boolean added = set.add(name);
 
@@ -708,7 +708,7 @@ public class RangeVariable {
             HashSet<String> exclude) {
 
         Table table = getTable();
-        int   count = table.getColumnCount();
+        int   count = getVisibleColumnCount();
 
         for (int i = 0; i < count; i++) {
             ColumnSchema column     = table.getColumn(i);
@@ -738,20 +738,25 @@ public class RangeVariable {
             Expression expression) {
 
         if (subRange == this) {
-            Table table = getTable();
-            int   count = table.getColumnCount();
-
-            addTableColumns(expression, 0, count);
+            addTableColumns(expression, 0, getVisibleColumnCount());
         }
     }
 
-    protected int getFirstColumnIndex(RangeVariable subRange) {
+    /**
+     * Returns the positions of the columns of the range in the rows of this
+     * one, or null if it is not a part of it.
+     */
+    int[] getColumnPositions(RangeVariable subRange) {
 
-        if (subRange == this) {
-            return 0;
+        if (subRange != this) {
+            return null;
         }
 
-        return -1;
+        int[] positions = new int[getVisibleColumnCount()];
+
+        ArrayUtil.fillSequence(positions);
+
+        return positions;
     }
 
     protected void addTableColumns(
