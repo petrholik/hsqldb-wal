@@ -1954,8 +1954,7 @@ public class FunctionCustom extends FunctionSQL {
 
                 int arg = ((Number) data[0]).intValue();
 
-                if (Character.isValidCodePoint(arg)
-                        && Character.isValidCodePoint((char) arg)) {
+                if (arg >= 0 && arg <= Character.MAX_VALUE) {
                     return String.valueOf((char) arg);
                 }
 
@@ -2255,8 +2254,8 @@ public class FunctionCustom extends FunctionSQL {
                     }
                 }
 
-                int     start     = 0;
-                int     count     = ((Number) data[1]).intValue();
+                long    start     = 0;
+                long    count     = getLong(session, data, 1);
                 boolean hasLength = true;
                 boolean trailing  = false;
 

@@ -802,6 +802,10 @@ public class BinaryType extends Type {
             length = overlay.length(session);
         }
 
+        if (offset < 0) {
+            throw Error.error(ErrorCode.X_22011);
+        }
+
         switch (typeCode) {
 
             case Types.SQL_BINARY :
@@ -814,7 +818,12 @@ public class BinaryType extends Type {
                 binary = new BinaryData(
                     session,
                     binary,
-                    substring(session, data, offset + length, 0, false));
+                    substring(
+                        session,
+                        data,
+                        CharacterType.overlayEnd(offset, length),
+                        0,
+                        false));
 
                 return binary;
             }
@@ -829,7 +838,7 @@ public class BinaryType extends Type {
                     true);
                 LongPair tail = CharacterType.substringParams(
                     dataLength,
-                    offset + length,
+                    CharacterType.overlayEnd(offset, length),
                     0,
                     false);
                 InputStream stream = new SequenceInputStream(

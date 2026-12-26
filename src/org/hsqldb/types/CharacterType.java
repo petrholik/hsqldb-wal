@@ -856,7 +856,7 @@ public class CharacterType extends Type {
         if (otherType.typeCode == Types.SQL_CLOB) {
             long otherLength = ((ClobData) otherData).length(session);
 
-            if (offset + otherLength > ((String) data).length()) {
+            if (offset > ((String) data).length() - otherLength) {
                 return -1;
             }
 
@@ -873,7 +873,7 @@ public class CharacterType extends Type {
         } else if (otherType.isCharacterType()) {
             long otherLength = ((String) otherData).length();
 
-            if (offset + otherLength > ((String) data).length()) {
+            if (offset > ((String) data).length() - otherLength) {
                 return -1;
             }
 
@@ -884,7 +884,8 @@ public class CharacterType extends Type {
     }
 
     /**
-     * length must not be negative
+     * The length must not be negative. A segment that ends after the largest
+     * number ends with the data.
      */
     public static LongPair substringParams(
             long dataLength,
@@ -896,6 +897,10 @@ public class CharacterType extends Type {
 
         if (hasLength) {
             end = start + length;
+
+            if (end < start) {
+                end = Long.MAX_VALUE;
+            }
         } else {
             end = Math.max(dataLength, start);
         }
@@ -911,6 +916,18 @@ public class CharacterType extends Type {
         }
 
         return new LongPair(start, length);
+    }
+
+    /**
+     * Returns the position after the characters or bytes that are replaced
+     */
+    static long overlayEnd(long offset, long length) {
+
+        long end = offset + length;
+
+        return length > 0 && end < offset
+               ? Long.MAX_VALUE
+               : end;
     }
 
     public Object substring(
@@ -930,7 +947,7 @@ public class CharacterType extends Type {
                           : ((String) data).length();
 
         if (trailing) {
-            offset = dataLength - offset;
+            offset = dataLength - Math.max(offset, 0);
         }
 
         LongPair segment = substringParams(
@@ -1102,7 +1119,13 @@ public class CharacterType extends Type {
         return concat(
             session,
             temp,
-            substring(session, data, offset + length, 0, false, false));
+            substring(
+                session,
+                data,
+                overlayEnd(offset, length),
+                0,
+                false,
+                false));
     }
 
     public Object concat(Session session, Object a, Object b) {

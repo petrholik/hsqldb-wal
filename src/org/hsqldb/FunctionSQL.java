@@ -574,6 +574,31 @@ public class FunctionSQL extends Expression {
         return getValue(session, data);
     }
 
+    /**
+     * Returns the value of an argument of any numeric type
+     */
+    long getLong(Session session, Object[] data, int index) {
+
+        Object value = Type.SQL_BIGINT.convertToType(
+            session,
+            data[index],
+            nodes[index].dataType);
+
+        return ((Number) value).longValue();
+    }
+
+    /**
+     * Returns the position given by an argument, starting with 0
+     */
+    long getOffset(Session session, Object[] data, int index) {
+
+        long position = getLong(session, data, index);
+
+        return position == Long.MIN_VALUE
+               ? position
+               : position - 1;
+    }
+
     Object getValue(Session session, Object[] data) {
 
         switch (funcType) {
@@ -586,17 +611,11 @@ public class FunctionSQL extends Expression {
                 long offset = 0;
 
                 if (nodes.length > 3 && nodes[3] != null) {
-                    Object value = nodes[3].getValue(session);
-
-                    if (value == null) {
+                    if (data[3] == null) {
                         return null;
                     }
 
-                    offset = ((Number) value).longValue() - 1;
-
-                    if (offset < 0) {
-                        offset = 0;
-                    }
+                    offset = Math.max(getOffset(session, data, 3), 0);
                 }
 
                 CharacterType type = (CharacterType) nodes[1].dataType;
@@ -991,22 +1010,11 @@ public class FunctionSQL extends Expression {
                     return null;
                 }
 
-                Object value;
-
-                value = Type.SQL_BIGINT.convertToType(
-                    session,
-                    data[1],
-                    nodes[1].dataType);
-
-                long offset = ((Number) value).longValue();
+                long offset = getOffset(session, data, 1);
 
                 if (nodes[2] != null) {
                     hasLength = true;
-                    value = Type.SQL_BIGINT.convertToType(
-                        session,
-                        data[2],
-                        nodes[2].dataType);
-                    length    = ((Number) value).longValue();
+                    length    = getLong(session, data, 2);
                 }
 
                 if (nodes.length > 3
@@ -1019,16 +1027,16 @@ public class FunctionSQL extends Expression {
 
                 if (session.database.sqlSyntaxOra) {
                     if (name == Tokens.T_SUBSTR) {
-                        if (offset == 0) {
-                            offset = 1;
-                        } else if (offset < 0) {
-                            offset   = -offset + 1;
+                        if (offset == -1) {
+                            offset = 0;
+                        } else if (offset < -1) {
+
+                            // the position from the end is one more
+                            offset   = -(offset + 1);
                             trailing = true;
                         }
                     }
                 }
-
-                offset--;
 
                 return ((CharacterType) dataType).substring(
                     session,
@@ -1116,14 +1124,7 @@ public class FunctionSQL extends Expression {
                     return null;
                 }
 
-                Object value;
-
-                value = Type.SQL_BIGINT.convertToType(
-                    session,
-                    data[2],
-                    nodes[2].dataType);
-
-                long offset = ((Number) value).longValue() - 1;
+                long offset = getOffset(session, data, 2);
                 long length = 0;
 
                 if (nodes[3] != null) {
@@ -1131,11 +1132,7 @@ public class FunctionSQL extends Expression {
                         return null;
                     }
 
-                    value = Type.SQL_BIGINT.convertToType(
-                        session,
-                        data[3],
-                        nodes[3].dataType);
-                    length = ((Number) value).longValue();
+                    length = getLong(session, data, 3);
                 }
 
                 return ((CharacterType) dataType).overlay(
@@ -1156,14 +1153,7 @@ public class FunctionSQL extends Expression {
                     return null;
                 }
 
-                Object value;
-
-                value = Type.SQL_BIGINT.convertToType(
-                    session,
-                    data[1],
-                    nodes[1].dataType);
-
-                long offset = ((Number) value).longValue() - 1;
+                long offset = getOffset(session, data, 1);
                 long length = 0;
 
                 if (nodes[2] != null) {
@@ -1171,11 +1161,7 @@ public class FunctionSQL extends Expression {
                         return null;
                     }
 
-                    value = Type.SQL_BIGINT.convertToType(
-                        session,
-                        data[2],
-                        nodes[2].dataType);
-                    length = ((Number) value).longValue();
+                    length = getLong(session, data, 2);
                 }
 
                 return ((BinaryType) dataType).substring(
@@ -1236,14 +1222,7 @@ public class FunctionSQL extends Expression {
                     return null;
                 }
 
-                Object value;
-
-                value = Type.SQL_BIGINT.convertToType(
-                    session,
-                    data[2],
-                    nodes[2].dataType);
-
-                long offset = ((Number) value).longValue() - 1;
+                long offset = getOffset(session, data, 2);
                 long length = 0;
 
                 if (nodes[3] != null) {
@@ -1251,11 +1230,7 @@ public class FunctionSQL extends Expression {
                         return null;
                     }
 
-                    value = Type.SQL_BIGINT.convertToType(
-                        session,
-                        data[3],
-                        nodes[3].dataType);
-                    length = ((Number) value).longValue();
+                    length = getLong(session, data, 3);
                 }
 
                 return ((BinaryType) dataType).overlay(

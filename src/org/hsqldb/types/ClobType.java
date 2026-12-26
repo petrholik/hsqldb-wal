@@ -229,6 +229,10 @@ public final class ClobType extends CharacterType {
             Type otherType,
             long start) {
 
+        if (start > ((ClobData) data).length(session)) {
+            return -1L;
+        }
+
         if (otherType.typeCode == Types.SQL_CLOB) {
             return ((ClobData) data).position(
                 session,
