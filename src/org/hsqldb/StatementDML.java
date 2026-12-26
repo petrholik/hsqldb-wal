@@ -275,6 +275,14 @@ public class StatementDML extends StatementDMQL {
 
             case StatementTypes.INSERT :
                 insertFilter = getInsertFilter(session);
+
+                if (hasUpdate()) {
+                    updateFilter = getUpdateFilter(session);
+                    range.filterCondition = ExpressionLogical.andExpressions(
+                        selectFilter,
+                        updateFilter);
+                }
+
                 break;
 
             case StatementTypes.UPDATE_WHERE :
@@ -2224,14 +2232,37 @@ public class StatementDML extends StatementDMQL {
             return;
         }
 
+        if (!isAccepted(session, filter, data)) {
+            throw Error.error(ErrorCode.X_44000);
+        }
+    }
+
+    /**
+     * Checks that the user has the right to change an existing row that was
+     * found by its key, for which the condition of the range was not used.
+     */
+    void checkChangedRow(Session session, Row row) {
+
+        Expression filter = getChangedRange().filterCondition;
+
+        if (filter != null && !isAccepted(session, filter, row.getData())) {
+            throw Error.error(
+                ErrorCode.X_42501,
+                targetTable.getName().name);
+        }
+    }
+
+    private boolean isAccepted(
+            Session session,
+            Expression filter,
+            Object[] data) {
+
         RangeIterator it = session.sessionContext.getCheckIterator(
             getChangedRange());
 
         it.setCurrent(data);
 
-        if (!filter.testCondition(session)) {
-            throw Error.error(ErrorCode.X_44000);
-        }
+        return filter.testCondition(session);
     }
 
     static void performReferentialActions(

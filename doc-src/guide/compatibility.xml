@@ -391,7 +391,10 @@
           works exactly like an UPDATE statement for those rows. Referential
           constraints and other integrity checks are enforced and update
           triggers are activated. The row count returned is simply the total
-          number of rows inserted and updated.</para>
+          number of rows inserted and updated. The user needs the UPDATE right
+          to the columns that are set as well as the INSERT right, or the
+          UPDATE right to all columns for REPLACE. If the UPDATE right has a
+          FILTER, the existing row must satisfy it.</para>
 
           <para>With all the above statements, unique indexes are not
           considered the same as unique constraints for the alternative action

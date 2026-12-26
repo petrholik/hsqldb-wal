@@ -33,6 +33,7 @@ package org.hsqldb;
 
 import org.hsqldb.ParserDQL.CompileContext;
 import org.hsqldb.error.HsqlException;
+import org.hsqldb.lib.ArrayUtil;
 import org.hsqldb.navigator.RowIterator;
 import org.hsqldb.navigator.RowSetNavigator;
 import org.hsqldb.navigator.RowSetNavigatorClient;
@@ -98,6 +99,7 @@ public class StatementInsert extends StatementDML {
 
         setupChecks();
         setDatabaseObjects(session, compileContext);
+        setReplacedColumns();
         checkAccessRights(session);
 
         isSimpleInsert = insertExpression != null
@@ -146,6 +148,7 @@ public class StatementInsert extends StatementDML {
 
         setupChecks();
         setDatabaseObjects(session, compileContext);
+        setReplacedColumns();
         checkAccessRights(session);
     }
 
@@ -215,6 +218,8 @@ public class StatementInsert extends StatementDML {
                             if (specialAction == StatementInsert.isIgnore) {
                                 break;
                             }
+
+                            checkChangedRow(session, row);
 
                             if (changeNavigator == null) {
                                 changeNavigator =
@@ -317,6 +322,18 @@ public class StatementInsert extends StatementDML {
                 count);
 
         return resultOut;
+    }
+
+    /**
+     * REPLACE needs the right to update all columns. The columns are not added
+     * to the references of the statement, as it does not name them.
+     */
+    private void setReplacedColumns() {
+        if (specialAction == isReplace) {
+            updateCheckColumns = targetTable.getNewColumnCheckList();
+
+            ArrayUtil.fillArray(updateCheckColumns, true);
+        }
     }
 
     boolean hasUpdate() {
