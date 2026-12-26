@@ -1928,19 +1928,12 @@ public class FunctionCustom extends FunctionSQL {
             }
 
             case FUNC_ASCIISTR : {
-                String arg;
-
                 if (data[0] == null) {
                     return null;
                 }
 
-                if (nodes[0].dataType.isLobType()) {
-                    arg = ((ClobData) data[0]).getSubString(session, 0, 1);
-                } else {
-                    arg = (String) data[0];
-                }
-
-                return StringConverter.stringToUnicodeEscaped(arg);
+                return StringConverter.stringToUnicodeEscaped(
+                    getStringArgument(session, data, 0));
             }
 
             case FUNC_CHAR :
