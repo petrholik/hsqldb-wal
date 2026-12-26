@@ -1044,24 +1044,14 @@ public class Expression implements Cloneable {
                         nodes[i].dataType);
                 }
 
-                if (nodeDataType != null) {
-                    for (int i = 0; i < nodes.length; i++) {
-                        if (nodes[i].dataType == null) {
-                            nodes[i].valueData =
-                                nodeDataType.convertToDefaultType(
-                                    session,
-                                    nodes[i].valueData);
-                        } else {
-                            nodes[i].valueData = nodeDataType.convertToType(
-                                session,
-                                nodes[i].valueData,
-                                nodes[i].dataType);
-                        }
-                    }
-                }
-
+                // other elements are converted when they are evaluated
                 for (int i = 0; i < nodes.length; i++) {
-                    nodes[i].dataType = nodeDataType;
+                    if (nodes[i].dataType == null) {
+                        nodes[i].dataType = nodeDataType;
+                    } else if (nodes[i].opType == OpTypes.VALUE
+                               && !nodeDataType.isLobType()) {
+                        nodes[i].setDataType(session, nodeDataType);
+                    }
                 }
 
                 dataType = new ArrayType(
@@ -1530,10 +1520,13 @@ public class Expression implements Cloneable {
             }
 
             case OpTypes.ARRAY : {
+                Type     type  = dataType.collectionBaseType();
                 Object[] array = new Object[nodes.length];
 
                 for (int i = 0; i < nodes.length; i++) {
-                    array[i] = nodes[i].getValue(session);
+                    array[i] = type == null
+                               ? nodes[i].getValue(session)
+                               : nodes[i].getValue(session, type);
                 }
 
                 return array;
