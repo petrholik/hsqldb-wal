@@ -104,7 +104,7 @@ public class ExpressionOrderBy extends Expression {
 
     public void resolveTypes(Session session, Expression parent) {
 
-        nodes[LEFT].resolveTypes(session, parent);
+        nodes[LEFT].resolveTypes(session, this);
 
         if (nodes[LEFT].isUnresolvedParam()) {
             throw Error.error(ErrorCode.X_42567);

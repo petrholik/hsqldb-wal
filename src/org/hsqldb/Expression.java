@@ -2289,7 +2289,13 @@ public class Expression implements Cloneable {
         for (int i = 0; i < nodes.length; i++) {
             if (nodes[i] == existing) {
                 replacement.alias = nodes[i].alias;
-                nodes[i]          = replacement;
+
+                // the part of a condition that remains
+                if (existing.hasAggregate) {
+                    replacement.hasAggregate = true;
+                }
+
+                nodes[i] = replacement;
 
                 return;
             }
