@@ -785,12 +785,7 @@ public class QuerySpecification extends QueryExpression {
                                 tablename);
 
                         if (range != null) {
-                            HashSet<String> exclude = getAllNamedJoinColumns();
-
-                            rangeVariables[i].addTableColumns(
-                                range,
-                                e,
-                                exclude);
+                            rangeVariables[i].addTableColumns(range, e);
 
                             resolved = true;
                             break;
@@ -929,25 +924,6 @@ public class QuerySpecification extends QueryExpression {
 
         parent.setAggregate();
         e.setCorrelatedReferences(this);
-    }
-
-    private HashSet<String> getAllNamedJoinColumns() {
-
-        HashSet<String> set = null;
-
-        for (int i = 0; i < rangeVariableList.size(); i++) {
-            RangeVariable range = rangeVariableList.get(i);
-
-            if (range.namedJoinColumns != null) {
-                if (set == null) {
-                    set = new HashSet<>();
-                }
-
-                set.addAll(range.namedJoinColumns);
-            }
-        }
-
-        return set;
     }
 
     public Expression getEquiJoinExpressions(

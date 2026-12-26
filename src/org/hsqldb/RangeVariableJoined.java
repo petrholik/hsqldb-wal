@@ -274,16 +274,14 @@ public class RangeVariableJoined extends RangeVariable {
 
     public void addTableColumns(
             RangeVariable subRange,
-            Expression expression,
-            HashSet<String> exclude) {
+            Expression expression) {
 
         int index = getFirstColumnIndex(subRange);
 
         addTableColumns(
             expression,
             index,
-            subRange.rangeTable.getColumnCount(),
-            exclude);
+            subRange.rangeTable.getColumnCount());
     }
 
     protected int getFirstColumnIndex(RangeVariable subRange) {

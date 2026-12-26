@@ -728,16 +728,20 @@ public class RangeVariable {
         return position;
     }
 
+    /**
+     * Adds the columns of the range without those that are joined with USING
+     * or NATURAL JOIN. A column that is not joined can have the same name as a
+     * joined column of other tables.
+     */
     public void addTableColumns(
             RangeVariable subRange,
-            Expression expression,
-            HashSet<String> exclude) {
+            Expression expression) {
 
         if (subRange == this) {
             Table table = getTable();
             int   count = table.getColumnCount();
 
-            addTableColumns(expression, 0, count, exclude);
+            addTableColumns(expression, 0, count);
         }
     }
 
@@ -753,8 +757,7 @@ public class RangeVariable {
     protected void addTableColumns(
             Expression expression,
             int start,
-            int count,
-            HashSet<String> exclude) {
+            int count) {
 
         Table                     table = getTable();
         HsqlArrayList<Expression> list  = new HsqlArrayList<>();
@@ -765,7 +768,8 @@ public class RangeVariable {
                                       ? column.getName().name
                                       : columnAliases.get(i);
 
-            if (exclude != null && exclude.contains(columnName)) {
+            if (namedJoinColumnExpressions != null
+                    && namedJoinColumnExpressions.containsKey(columnName)) {
                 continue;
             }
 
