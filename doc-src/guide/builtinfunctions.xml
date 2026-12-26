@@ -512,7 +512,7 @@
     <simpara><emphasis role="bold">POSITION</emphasis></simpara>
 
     <para><literal>POSITION ( &lt;char value expr 1&gt; IN &lt;char value expr
-    2&gt; [ USING CHARACTERS ] )</literal></para>
+    2&gt; [ USING { CHARACTERS | OCTETS } ] )</literal></para>
 
     <para><literal>POSITION ( &lt;binary value expr 1&gt; IN &lt;binary value
     expr 2&gt; )</literal></para>
@@ -520,7 +520,9 @@
     <para>The character and binary versions of POSITION search the string
     value of the second argument for the first occurrence of the first
     argument string. If the search is successful, the position in the string
-    is returned as a BIGINT. Otherwise zero is returned. (SQL:2023)</para>
+    is returned as a BIGINT. Otherwise zero is returned. If <literal>USING
+    OCTETS</literal> is specified for a character string, the position of the
+    first of the two octets of the character is returned. (SQL:2023)</para>
 
     <indexterm significance="preferred" type="sql">
       <primary>RAWTOHEX function</primary>
@@ -796,8 +798,8 @@
     <simpara><emphasis role="bold">SUBSTRING</emphasis></simpara>
 
     <para><literal>SUBSTRING ( &lt;char value expr&gt; FROM &lt;start
-    position&gt; [ FOR &lt;string length&gt; ] [ USING CHARACTERS ]
-    )</literal></para>
+    position&gt; [ FOR &lt;string length&gt; ] [ USING { CHARACTERS | OCTETS }
+    ] )</literal></para>
 
     <para><literal>SUBSTRING ( &lt;binary value expr&gt; FROM &lt;start
     position&gt; [ FOR &lt;string length&gt; ] )</literal></para>
@@ -806,7 +808,10 @@
     consists of the characters of the <literal>&lt;char value expr&gt;
     </literal>from <literal>&lt;start position&gt;</literal>. If the
     optional<literal> &lt;string length&gt;</literal> is specified, only
-    <literal>&lt;string length&gt; </literal>characters are returned.</para>
+    <literal>&lt;string length&gt; </literal>characters are returned. If
+    <literal>USING OCTETS</literal> is specified, the start position and the
+    length are numbers of octets, two for each character, and the characters
+    with both octets in this range are returned.</para>
 
     <para>The binary version of SUBSTRING returns a binary string in the same
     manner. (SQL:2023)</para>

@@ -600,6 +600,19 @@ public class FunctionSQL extends Expression {
                : position - 1;
     }
 
+    /**
+     * Returns true if the optional argument with the unit of the length or the
+     * position is OCTETS.
+     */
+    private boolean isUsingOctets(int index) {
+
+        return index < nodes.length
+               && nodes[index] != null
+               && nodes[index].valueData instanceof Number
+               && ((Number) nodes[index].valueData).intValue()
+                  == Tokens.OCTETS;
+    }
+
     Object getValue(Session session, Object[] data) {
 
         switch (funcType) {
@@ -627,10 +640,9 @@ public class FunctionSQL extends Expression {
                     nodes[0].dataType,
                     offset) + 1;
 
-                if (nodes[2] != null
-                        && ((Number) nodes[2].valueData).intValue()
-                           == Tokens.OCTETS) {
-                    result *= 2;
+                // each character has two octets
+                if (isUsingOctets(2) && result > 0) {
+                    result = result * 2 - 1;
                 }
 
                 return ValuePool.getLong(result);
@@ -648,12 +660,6 @@ public class FunctionSQL extends Expression {
                     (BlobData) data[0],
                     nodes[0].dataType,
                     0) + 1;
-
-                if (nodes[2] != null
-                        && ((Number) nodes[2].valueData).intValue()
-                           == Tokens.OCTETS) {
-                    result *= 2;
-                }
 
                 return ValuePool.getLong(result);
             }
@@ -674,6 +680,10 @@ public class FunctionSQL extends Expression {
                 long result = ((CharacterType) nodes[0].dataType).size(
                     session,
                     data[0]);
+
+                if (isUsingOctets(1)) {
+                    result *= 2;
+                }
 
                 return ValuePool.getLong(result);
             }
@@ -1018,12 +1028,19 @@ public class FunctionSQL extends Expression {
                     length    = getLong(session, data, 2);
                 }
 
-                if (nodes.length > 3
-                        && nodes[3] != null
-                        && ((Number) nodes[2].valueData).intValue()
-                           == Tokens.OCTETS) {
+                if (isUsingOctets(3)) {
+                    if (length < 0) {
+                        throw Error.error(ErrorCode.X_22011);
+                    }
 
-                    // not clear what the rules on USING OCTECTS are with UTF
+                    // the characters with both octets in the range
+                    long end = offset > Long.MAX_VALUE - length
+                               ? Long.MAX_VALUE
+                               : offset + length;
+
+                    offset = Math.floorDiv(offset, 2L)
+                             + Math.floorMod(offset, 2L);
+                    length = Math.max(Math.floorDiv(end, 2L) - offset, 0);
                 }
 
                 if (session.database.sqlSyntaxOra) {
@@ -1992,8 +2009,7 @@ public class FunctionSQL extends Expression {
                   .append(' ')
                   .append(nodes[1].getConstantSQL(false));
 
-                if (nodes[2] != null
-                        && Boolean.TRUE.equals(nodes[2].valueData)) {
+                if (isUsingOctets(2)) {
                     sb.append(' ')
                       .append(Tokens.T_USING)
                       .append(' ')
@@ -2029,8 +2045,16 @@ public class FunctionSQL extends Expression {
             case FUNC_CHAR_LENGTH : {
                 sb.append(Tokens.T_CHAR_LENGTH)
                   .append('(')
-                  .append(nodes[0].getConstantSQL(false))
-                  .append(')');
+                  .append(nodes[0].getConstantSQL(false));
+
+                if (isUsingOctets(1)) {
+                    sb.append(' ')
+                      .append(Tokens.T_USING)
+                      .append(' ')
+                      .append(Tokens.T_OCTETS);
+                }
+
+                sb.append(')');
                 break;
             }
 
@@ -2175,13 +2199,11 @@ public class FunctionSQL extends Expression {
                       .append(nodes[2].getConstantSQL(false));
                 }
 
-                if (nodes.length > 3 && nodes[3] != null) {
-                    if (Boolean.TRUE.equals(nodes[3].valueData)) {
-                        sb.append(' ')
-                          .append(Tokens.T_USING)
-                          .append(' ')
-                          .append(Tokens.T_OCTETS);
-                    }
+                if (isUsingOctets(3)) {
+                    sb.append(' ')
+                      .append(Tokens.T_USING)
+                      .append(' ')
+                      .append(Tokens.T_OCTETS);
                 }
 
                 sb.append(')');
@@ -2232,15 +2254,6 @@ public class FunctionSQL extends Expression {
                       .append(Tokens.T_FOR)
                       .append(' ')
                       .append(nodes[3].getConstantSQL(false));
-                }
-
-                if (nodes.length > 4 && nodes[4] != null) {
-                    if (Boolean.TRUE.equals(nodes[4].valueData)) {
-                        sb.append(' ')
-                          .append(Tokens.T_USING)
-                          .append(' ')
-                          .append(Tokens.T_OCTETS);
-                    }
                 }
 
                 sb.append(')');
