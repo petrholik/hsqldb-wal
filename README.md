@@ -125,9 +125,13 @@ with `hsqldb.nio_data_file=false`.
   finishes the replacement.
 - After `ALTER TABLE t ADD c CLOB DEFAULT 'x'` on a table with rows, a crash before
   the next checkpoint left a database that did not open, or that dropped the rest of
-  the log. The rows now share one LOB for the default. DDL that converts values of
-  each row to LOBs, such as `ALTER COLUMN v CLOB`, still has this problem: run
-  `CHECKPOINT` right after it.
+  the log. The rows now share one LOB for the default. `ALTER COLUMN v CLOB`,
+  generated LOB columns and `CREATE TABLE ... AS (SELECT ...) WITH DATA` had the same
+  problem.
+- After a crash, schema statements in the log were executed again and could give other
+  values than before: a new time for `ADD c TIMESTAMP DEFAULT CURRENT_TIMESTAMP`, other
+  numbers for the rows of a new `IDENTITY` column, and no rows for a table made from a
+  query on a temporary table. The log now has these values.
 - A statement sent while another session ran a long `ALTER TABLE` or
   `CREATE INDEX` on the same table could run on the old copy of the table once the
   DDL finished. An `INSERT` reported success and its row was gone, or it failed with
@@ -159,6 +163,8 @@ with `hsqldb.nio_data_file=false`.
   already in the table.
 - A column used by a generated column could not be dropped, not even with `CASCADE`:
   the error was "object not found".
+- `CREATE TABLE ... AS (SELECT ...) WITH DATA` left an empty table when the query
+  failed.
 
 ### Online backup (`BACKUP DATABASE ... NOT BLOCKING`)
 
@@ -191,7 +197,7 @@ file. The price is a warning about `sun.misc.Unsafe` on recent Java versions.
 
 ## How it is tested
 
-I added a lot of tests: 122 JUnit tests of the log, crash recovery, checkpoints,
+I added a lot of tests: 134 JUnit tests of the log, crash recovery, checkpoints,
 defragmentation, backups and `ALTER TABLE`, and a round trip that runs all of
 HSQLDB's own SQL scripts, stops the database without a checkpoint, opens it again
 from the log and compares the content.
@@ -217,10 +223,10 @@ properly.
   too, run `SET FILES WRITE DELAY FALSE`.
 - `JDBCDataSource` is no longer `javax.naming.Referenceable`, so your own code cannot
   bind it to JNDI.
-- **Run `SHUTDOWN` before you go back to plain HSQLDB.** It does not understand the
-  new log: it opens the database without any error, but everything written since
-  the last checkpoint is missing. After a `SHUTDOWN` there is no log and plain
-  HSQLDB opens the database as it is.
+- **Run `SHUTDOWN` before you go back to plain HSQLDB**, or to an older version of this
+  fork. HSQLDB does not understand the new log: it opens the database without any
+  error, but everything written since the last checkpoint is missing. After a
+  `SHUTDOWN` there is no log and plain HSQLDB opens the database as it is.
 
 ## Building
 

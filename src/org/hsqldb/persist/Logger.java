@@ -1045,15 +1045,24 @@ public class Logger implements EventLogInterface {
      * Records a Log entry for the specified SQL statement, on behalf of
      * the specified Session object.
      */
+    public void writeOtherStatement(Session session, String statement) {
+        writeOtherStatement(session, statement, null);
+    }
+
+    /**
+     * Records a schema statement with the rows that it has made, if any. Other
+     * sessions can't write to the log until all the rows are in it.
+     */
     public synchronized void writeOtherStatement(
             Session session,
-            String statement) {
+            String statement,
+            LoggedRows rows) {
 
         if (loggingEnabled) {
             checkLogFailure();
 
             try {
-                log.writeOtherStatement(session, statement);
+                log.writeOtherStatement(session, statement, rows);
             } catch (HsqlException e) {
                 setLogFailure(e);
 

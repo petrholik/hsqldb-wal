@@ -41,6 +41,9 @@ import org.hsqldb.lib.HsqlArrayList;
 import org.hsqldb.lib.OrderedHashSet;
 import org.hsqldb.map.ValuePool;
 import org.hsqldb.navigator.RowIterator;
+import org.hsqldb.persist.LoggedRows;
+import org.hsqldb.persist.Logger;
+import org.hsqldb.persist.PersistentStore;
 import org.hsqldb.result.Result;
 import org.hsqldb.rights.Grantee;
 import org.hsqldb.rights.GranteeManager;
@@ -48,6 +51,7 @@ import org.hsqldb.rights.Right;
 import org.hsqldb.rights.User;
 import org.hsqldb.types.Charset;
 import org.hsqldb.types.Collation;
+import org.hsqldb.types.LobData;
 import org.hsqldb.types.Type;
 
 /**
@@ -65,6 +69,13 @@ public class StatementSchema extends Statement {
      */
     private static final Result grantedNothingResult =
         Result.newUpdateCountResult(0);
+
+    // IF NOT EXISTS has found the table, there is nothing to log
+    private static final Result tableExistsResult = Result.newUpdateCountResult(
+        0);
+
+    // CREATE TABLE ... AS (query)
+    boolean isTableFromQuery;
 
     int      order;
     Object[] arguments = ValuePool.emptyObjectArray;
@@ -279,12 +290,38 @@ public class StatementSchema extends Statement {
         }
     }
 
+    /**
+     * Inserts the rows of a table made from a query from the log.
+     */
+    private static void insertLoggedRows(Session session, Table table) {
+
+        PersistentStore store = table.getRowStore(session);
+        Type[]          types = table.getColumnTypes();
+
+        for (Object[] data;
+                (data = session.sessionData.loggedRows.read(types)) != null; ) {
+            table.insertData(session, store, data, true);
+
+            for (int i = 0; i < types.length; i++) {
+                if (types[i].isLobType() && data[i] != null) {
+                    session.database.lobManager.adjustUsageCount(
+                        session,
+                        ((LobData) data[i]).getId(),
+                        1);
+                }
+            }
+        }
+    }
+
     public Result execute(Session session) {
 
         Result result;
 
-        if (!session.isProcessingLog()) {
-            session.sessionData.defaultLobIds = null;
+        // the parts of a statement are not logged, but the statement is
+        if (isLogged
+                && type != StatementTypes.LOG_SCHEMA_STATEMENT
+                && !session.isProcessingLog()) {
+            session.sessionData.loggedRows = null;
         }
 
         try {
@@ -309,10 +346,10 @@ public class StatementSchema extends Statement {
                     SqlInvariants.INFORMATION_SCHEMA_HSQLNAME;
             }
 
-            if (isLogged && result != grantedNothingResult) {
-                session.database.logger.writeOtherStatement(
-                    session,
-                    session.sessionData.addDefaultLobIds(sql));
+            if (isLogged
+                    && result != grantedNothingResult
+                    && result != tableExistsResult) {
+                logStatement(session);
             }
         } catch (Throwable e) {
             return Result.newErrorResult(e, sql);
@@ -323,6 +360,43 @@ public class StatementSchema extends Statement {
         }
 
         return result;
+    }
+
+    /**
+     * Logs the statement, with the rows that its replay would not make again.
+     * For a table made from a query, this is its definition with all its rows.
+     */
+    private void logStatement(Session session) {
+
+        LoggedRows rows   = session.sessionData.loggedRows;
+        Logger     logger = session.database.logger;
+
+        if (session.isProcessingLog()) {
+            return;
+        }
+
+        if (rows != null && rows.isAllRows()) {
+
+            // the replay does not take the numbers in the rows from sequences
+            Table table = session.database.schemaManager.getUserTable(
+                rows.getTableName());
+            NumberSequence sequence = table.identitySequence;
+
+            if (sequence != null && sequence.getName() != null) {
+                logger.writeSequenceStatement(session, sequence);
+            }
+
+            session.logSequences();
+        }
+
+        logger.writeOtherStatement(
+            session,
+            isTableFromQuery
+            ? ((Table) arguments[0]).getSQL()
+            : sql,
+            rows);
+
+        session.sessionData.loggedRows = null;
     }
 
     Result getResult(Session session) {
@@ -1569,7 +1643,7 @@ public class StatementSchema extends Statement {
                     setOrCheckObjectName(session, null, table.getName(), true);
                 } catch (HsqlException e) {
                     if (ifNotExists != null && ifNotExists.booleanValue()) {
-                        return Result.updateZeroResult;
+                        return tableExistsResult;
                     } else {
                         return Result.newErrorResult(e, sql);
                     }
@@ -1608,14 +1682,22 @@ public class StatementSchema extends Statement {
                         table = tableWorks.getTable();
                     }
 
-                    if (statement != null) {
+                    if (session.isProcessingLog()
+                            && session.sessionData.loggedRows != null) {
+                        insertLoggedRows(session, table);
+                    } else if (statement != null) {
                         Result result = statement.execute(session);
 
                         if (result.isError()) {
-                            return result;
+                            throw result.getException();
                         }
 
                         table.insertIntoTable(session, result);
+
+                        if (!table.isTemp()) {
+                            session.sessionData.loggedRows =
+                                LoggedRows.newAllRows(table.getName());
+                        }
 
                         if (table.hasLobColumn) {
                             RowIterator it = table.rowIterator(session);

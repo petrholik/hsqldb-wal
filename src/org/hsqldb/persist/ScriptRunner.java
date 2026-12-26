@@ -166,6 +166,13 @@ public class ScriptRunner {
                     case StatementLineTypes.ANY_STATEMENT :
                         String sqlStatement = scr.getLoggedStatement();
 
+                        LoggedRows rows = LoggedRows.newReplay(
+                            sqlStatement,
+                            scr,
+                            current);
+
+                        current.sessionData.loggedRows = rows;
+
                         current.sessionData.readDefaultLobIds(sqlStatement);
 
                         try {
@@ -178,6 +185,27 @@ public class ScriptRunner {
                                 0);
                         } catch (Throwable e) {
                             result = Result.newErrorResult(e);
+                        }
+
+                        current.sessionData.loggedRows = null;
+
+                        if (rows != null && rows.isIncomplete()) {
+
+                            // like a transaction without COMMIT
+                            database.logger.logInfoEvent(
+                                "log ends in the rows of a statement,"
+                                + " which is not done: " + sqlStatement);
+
+                            return;
+                        }
+
+                        if (rows != null
+                                && !rows.isEnded()
+                                && !result.isError()) {
+                            throw Error.error(
+                                ErrorCode.ERROR_IN_LOG_FILE,
+                                "rows not used by the statement at record "
+                                + scr.getLineNumber());
                         }
 
                         if (result.isError()) {

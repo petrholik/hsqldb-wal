@@ -650,7 +650,7 @@ public class RowStoreAVLDisk extends RowStoreAVL {
             PersistentStore other,
             int[] colIndex,
             int adjust,
-            Object[] defaultLobs) {
+            Object[] defaults) {
 
         if (!(other instanceof RowStoreAVLDisk)) {
             return false;
@@ -696,7 +696,7 @@ public class RowStoreAVLDisk extends RowStoreAVL {
                 row,
                 colIndex,
                 adjust,
-                defaultLobs);
+                defaults);
 
             checkMovedRow(session, data);
             pointerLookup.addUnsorted(
@@ -731,7 +731,7 @@ public class RowStoreAVLDisk extends RowStoreAVL {
                         row,
                         colIndex,
                         adjust,
-                        defaultLobs));
+                        defaults));
             }
 
             if (!builders[i].isUsable()) {
@@ -754,7 +754,7 @@ public class RowStoreAVLDisk extends RowStoreAVL {
             lastLimit,
             colIndex,
             adjust,
-            defaultLobs);
+            defaults);
         elementCount.set(pointerLookup.size());
 
         if (pointerLookup.size() > 16 * 1024) {
@@ -843,13 +843,7 @@ public class RowStoreAVLDisk extends RowStoreAVL {
             if (adjust > 0) {
                 ColumnSchema column = table.getColumn(colIndex[i]);
 
-                if (column.isIdentity()
-                        || column.isGenerated()
-                        || column.isSystemPeriod()) {
-                    return false;
-                }
-
-                if (!isDefaultLob(column) && !column.isDefaultStable()) {
+                if (column.isSystemPeriod() || !isDefaultConstant(column)) {
                     return false;
                 }
             } else if (adjust == 0) {
@@ -985,7 +979,7 @@ public class RowStoreAVLDisk extends RowStoreAVL {
             long lastLimit,
             int[] colIndex,
             int adjust,
-            Object[] defaultLobs) {
+            Object[] defaults) {
 
         Table  table      = (Table) this.table;
         Type[] types      = table.getColumnTypes();
@@ -1009,7 +1003,7 @@ public class RowStoreAVLDisk extends RowStoreAVL {
                     oldRow,
                     colIndex,
                     adjust,
-                    defaultLobs));
+                    defaults));
             int  size  = getNewStorageSize(row);
             long pos   = pointerLookup.getLongValue(i);
             long limit = i + 1 < count

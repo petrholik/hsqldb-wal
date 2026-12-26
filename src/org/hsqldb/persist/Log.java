@@ -638,9 +638,23 @@ public class Log {
      * setModified().
      */
     void writeOtherStatement(Session session, String s) {
+        writeOtherStatement(session, s, null);
+    }
+
+    /**
+     * Writes a statement with the rows that it has made, if any.
+     */
+    void writeOtherStatement(Session session, String s, LoggedRows rows) {
 
         setModified(session);
-        dbLogWriter.writeOtherStatement(session, s);
+
+        if (rows == null) {
+            dbLogWriter.writeOtherStatement(
+                session,
+                LoggedRows.getStatement(s));
+        } else {
+            rows.write(database, session, s, dbLogWriter);
+        }
 
         if (maxLogSize > 0 && dbLogWriter.size() > maxLogSize) {
             database.logger.setCheckpointRequired();

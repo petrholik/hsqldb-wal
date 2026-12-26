@@ -1577,7 +1577,15 @@ public class TableWorks {
             table.getColumn(colIndex).getName());
         table.checkColumnInCheckConstraint(colIndex);
         table.checkColumnInFKConstraint(colIndex);
-        checkConvertColDataType(oldCol, newCol);
+
+        // values converted to LOBs are checked when they are moved: each
+        // conversion creates a new LOB, and the replay can't create any
+        if (!newCol.getDataType().isLobType()
+                && !(session.isProcessingLog()
+                     && session.sessionData.loggedRows != null)) {
+            checkConvertColDataType(oldCol, newCol);
+        }
+
         retypeColumn(newCol, colIndex);
     }
 

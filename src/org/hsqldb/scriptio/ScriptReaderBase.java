@@ -37,6 +37,7 @@ import org.hsqldb.Session;
 import org.hsqldb.Table;
 import org.hsqldb.persist.PersistentStore;
 import org.hsqldb.persist.RowInsertInterface;
+import org.hsqldb.types.Type;
 
 /**
  * Base class for all script readers.
@@ -81,6 +82,24 @@ public abstract class ScriptReaderBase {
     NumberSequence                 currentSequence;
     String                         currentSchema;
     RowInsertInterface.ErrorLogger errorLogger;
+
+    // the types of the row expected by readStatementRow()
+    Type[] statementRowTypes;
+
+    /**
+     * Reads the next row, or the COMMIT, that follows a schema statement with
+     * rows.
+     */
+    public boolean readStatementRow(Session session, Type[] types) {
+
+        statementRowTypes = types;
+
+        try {
+            return readLoggedStatement(session);
+        } finally {
+            statementRowTypes = null;
+        }
+    }
 
     public String getFileNamePath() {
         return fileNamePath;

@@ -104,18 +104,23 @@ Candidates to report to HSQLDB, each with its test:
   COMMIT`, `TRUNCATE SCHEMA`, `TRUNCATE TABLE ... VERSIONING TO` and `DROP
   SYSTEM VERSIONING` never release the LOBs of the removed rows, so the
   .lobs file does not get smaller. Same in r6863 (`TruncateLobTest`).
+- Schema statements are logged as text and executed again in the replay.
+  This fails when they create a LOB for each row (`ALTER COLUMN v CLOB`, a
+  generated LOB column, `CREATE TABLE ... AS (SELECT CAST(v AS CLOB) ...)
+  WITH DATA`), as the replay cannot create LOBs: the database does not open
+  or drops the rest of the log. It gives other values for `DEFAULT
+  CURRENT_TIMESTAMP`, `CURRENT_USER` and `RAND()`, for conversions that use
+  the time zone of the session or the current date, and for the numbers of a
+  new `IDENTITY` or sequence column in a table without a primary key.
+  `CREATE TABLE ... AS` loses the rows of temporary tables, and a query on a
+  `SESSION` table stops the replay. `TRUNCATE ... VERSIONING TO TIMESTAMP`
+  removes rows up to that time in UTC instead of the time zone of the
+  session. The values are now logged with the statement, see `LoggedRows`.
+  Same in 2.7.3 and r6863 (`SchemaStatementReplayTest`).
+- `CREATE TABLE ... AS (query) WITH DATA` leaves the empty table in the
+  schema when the query fails, and it is not in the log. Same in 2.7.3 and
+  r6863 (`SchemaStatementReplayTest`).
 
 ## Known upstream behaviour
 
-### DDL that converts values to LOBs is not replayed after a crash
-
-`ALTER TABLE t ALTER COLUMN v CLOB` on a VARCHAR column, adding a generated
-LOB column and `CREATE TABLE ... AS (SELECT CAST(v AS CLOB) ...) WITH DATA`
-create a LOB for each row. When the database crashes before the next
-checkpoint, the statement fails in the replay of the .log with "The table
-data is read only" (`LobManager.setChars`). With
-`hsqldb.full_log_replay=true` the database does not open; without it the
-statement and the rest of the log, with commits made after it, are dropped.
-Same in HSQLDB 2.7.3. A `CHECKPOINT` right after the statement avoids it.
-The fix for ADD with a default does not help here, as each row has its own
-LOB.
+No known bugs at the moment.

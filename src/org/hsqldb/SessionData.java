@@ -51,6 +51,7 @@ import org.hsqldb.lib.LongKeyLongValueHashMap;
 import org.hsqldb.lib.ReaderInputStream;
 import org.hsqldb.navigator.RowSetNavigator;
 import org.hsqldb.navigator.RowSetNavigatorClient;
+import org.hsqldb.persist.LoggedRows;
 import org.hsqldb.persist.PersistentStore;
 import org.hsqldb.persist.PersistentStoreCollectionSession;
 import org.hsqldb.result.Result;
@@ -92,8 +93,13 @@ public class SessionData {
     static final long noLobFloor  = -1;
     long              newLobFloor = noLobFloor;
 
+    // the data that a schema statement has added to a table and its replay
+    // would not make again: set by the statement to be logged, and for the
+    // replay, or null
+    public LoggedRows loggedRows;
+
     // ids of the LOBs an ALTER TABLE ADD uses as defaults, 0 for a null
-    // default, or null: logged with the statement and set for its replay
+    // default, or null: only in the logs of 2.7.5-wal.9 and wal.10
     private static final String defaultLobsStart = " /*LOB_IDS";
     private static final String defaultLobsEnd   = "*/";
     public long[]               defaultLobIds;
@@ -308,27 +314,6 @@ public class SessionData {
                 it.remove();
             }
         }
-    }
-
-    /**
-     * Returns the statement to log: with the ids of the LOBs it uses as
-     * defaults, in a comment at its end, which older versions ignore.
-     */
-    String addDefaultLobIds(String sql) {
-
-        if (defaultLobIds == null) {
-            return sql;
-        }
-
-        StringBuilder sb = new StringBuilder(sql);
-
-        sb.append(defaultLobsStart);
-
-        for (int i = 0; i < defaultLobIds.length; i++) {
-            sb.append(' ').append(defaultLobIds[i]);
-        }
-
-        return sb.append(defaultLobsEnd).toString();
     }
 
     /**

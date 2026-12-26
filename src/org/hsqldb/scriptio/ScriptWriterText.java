@@ -51,6 +51,7 @@ import org.hsqldb.lib.FileAccess;
 import org.hsqldb.lib.java.JavaSystem;
 import org.hsqldb.rowio.RowOutputInterface;
 import org.hsqldb.rowio.RowOutputTextLog;
+import org.hsqldb.types.Type;
 
 import static java.nio.charset.StandardCharsets.ISO_8859_1;
 
@@ -207,6 +208,24 @@ public class ScriptWriterText extends ScriptWriterBase {
         rowOut.writeString(table.getName().statementName);
         rowOut.writeBytes(BYTES_VALUES);
         rowOut.writeData(row, table.getColumnTypes());
+        rowOut.writeBytes(BYTES_TERM);
+        rowOut.writeBytes(BYTES_LINE_SEP);
+        writeRowOutToFile();
+    }
+
+    public void writeStatementRow(
+            Session session,
+            HsqlName table,
+            Type[] types,
+            Object[] data) {
+
+        // the schema is that of the statement
+        rowOut.reset();
+        rowOut.setMode(RowOutputTextLog.MODE_INSERT);
+        rowOut.writeBytes(BYTES_INSERT_INTO);
+        rowOut.writeString(table.statementName);
+        rowOut.writeBytes(BYTES_VALUES);
+        rowOut.writeData(types.length, types, data, null, null);
         rowOut.writeBytes(BYTES_TERM);
         rowOut.writeBytes(BYTES_LINE_SEP);
         writeRowOutToFile();

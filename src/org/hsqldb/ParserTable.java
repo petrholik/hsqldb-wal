@@ -666,6 +666,8 @@ public class ParserTable extends ParserDML {
             readName,
             writeLockNames);
 
+        st.isTableFromQuery = true;
+
         return st;
     }
 

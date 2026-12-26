@@ -312,10 +312,17 @@ public class ColumnSchema extends ColumnBase implements SchemaObject {
      * no default, a literal, or a value such as CURRENT_TIMESTAMP or USER.
      */
     public boolean isDefaultStable() {
-        return defaultExpression == null
-               || defaultExpression.getType() == OpTypes.VALUE
+        return isDefaultLiteral()
                || (defaultExpression.getClass() == FunctionSQL.class
                    && ((FunctionSQL) defaultExpression).isValueFunction());
+    }
+
+    /**
+     * Returns true if the default is always the same: none or a literal.
+     */
+    public boolean isDefaultLiteral() {
+        return defaultExpression == null
+               || defaultExpression.getType() == OpTypes.VALUE;
     }
 
     /**

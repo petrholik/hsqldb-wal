@@ -314,6 +314,15 @@ public class ScriptReaderWal extends ScriptReaderBase {
 
                 return;
 
+            case ScriptWriterWal.STATEMENT_ROW :
+                if (statementRowTypes != null) {
+                    statementType = StatementLineTypes.INSERT_STATEMENT;
+                    rowData       = rowIn.readData(statementRowTypes);
+
+                    return;
+                }
+
+            // fall through
             default :
                 throw Error.error(ErrorCode.ERROR_IN_LOG_FILE,
                                   "record type " + type + " at record "

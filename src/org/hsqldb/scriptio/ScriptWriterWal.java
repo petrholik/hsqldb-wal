@@ -44,6 +44,7 @@ import org.hsqldb.Session;
 import org.hsqldb.Table;
 import org.hsqldb.lib.HsqlByteArrayOutputStream;
 import org.hsqldb.rowio.RowOutputBinary;
+import org.hsqldb.types.Type;
 
 /**
  * Writes the .log file of a database in the binary write-ahead log format.<p>
@@ -63,6 +64,8 @@ import org.hsqldb.rowio.RowOutputBinary;
  * <li>DELETE: schema and name of the table, and the primary key columns of
  *   the row, or all columns when the table has no primary key
  * <li>COMMIT
+ * <li>STATEMENT_ROW: a row that belongs to the STATEMENT before it, whose last
+ *   row is followed by a COMMIT, see {@link org.hsqldb.persist.LoggedRows}
  * </ul>
  * The rows of a transaction are written at commit, followed by its COMMIT
  * record. The row data uses the binary encoding of the .data file.<p>
@@ -86,6 +89,9 @@ public class ScriptWriterWal extends ScriptWriterBase {
     static final byte INSERT    = 2;
     static final byte DELETE    = 3;
     static final byte COMMIT    = 4;
+
+    // not known to versions before 2.7.5-wal.11
+    static final byte STATEMENT_ROW = 5;
 
     //
     private final long                epoch;
@@ -198,6 +204,17 @@ public class ScriptWriterWal extends ScriptWriterBase {
         if (writeDelay == 0) {
             sync();
         }
+    }
+
+    public void writeStatementRow(
+            Session session,
+            HsqlName table,
+            Type[] types,
+            Object[] data) {
+
+        startRecord(STATEMENT_ROW, session);
+        body.writeData(types.length, types, data, null, null);
+        writeRecord();
     }
 
     private void startRecord(byte type, Session session) {

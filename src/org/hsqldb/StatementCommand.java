@@ -287,11 +287,28 @@ public class StatementCommand extends Statement {
      * The log is replayed as the system user, so SET INITIAL SCHEMA and
      * SET PASSWORD without a user name are logged as ALTER USER statements
      * with the name of the session user. External users are not persisted,
-     * so changes to them are not logged.
+     * so changes to them are not logged. The replay also has another current
+     * time and time zone, so TRUNCATE ... VERSIONING is logged with its time.
      */
     private String getLogSQL(Session session) {
 
         switch (type) {
+
+            case StatementTypes.TRUNCATE : {
+                TimestampData timestamp = (TimestampData) arguments[3];
+
+                if (timestamp == null) {
+                    return sql;
+                }
+
+                HsqlName name = (HsqlName) arguments[0];
+
+                return Tokens.T_TRUNCATE + ' ' + Tokens.T_TABLE + ' '
+                       + name.getSchemaQualifiedStatementName() + ' '
+                       + Tokens.T_VERSIONING + ' ' + Tokens.T_TO + ' '
+                       + Type.SQL_TIMESTAMP_WITH_TIME_ZONE.convertToSQLString(
+                           timestamp);
+            }
 
             case StatementTypes.SET_USER_LOCAL :
             case StatementTypes.SET_USER_INITIAL_SCHEMA :

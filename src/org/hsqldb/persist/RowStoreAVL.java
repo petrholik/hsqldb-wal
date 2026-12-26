@@ -578,17 +578,33 @@ public abstract class RowStoreAVL implements PersistentStore {
             int adjust) {
 
         try {
-            Table       table = (Table) this.table;
-            RowIterator it    = getReadableRows(session, other);
+            Table       table  = (Table) this.table;
+            LoggedRows  logged = null;
+            RowIterator it     = getReadableRows(session, other);
 
-            if (it.next()) {
-                Object[] defaultLobs = adjust > 0
-                                       ? getDefaultLobs(session, colIndex)
-                                       : null;
+            if (session.isProcessingLog()
+                    && colIndex.length > 0
+                    && !table.isTemp()) {
+                logged = session.sessionData.loggedRows;
+            }
+
+            if (logged != null && logged.isAllRows()) {
+                Type[] types = table.getColumnTypes();
+
+                for (Object[] data; (data = logged.read(types)) != null; ) {
+                    table.systemSetIdentityColumn(session, data);
+                    indexRow(
+                        session,
+                        (Row) getNewCachedObject(session, data, false));
+                }
+            } else if (it.next()) {
+                Object[] defaults = adjust > 0
+                                    ? getDefaults(session, colIndex, logged)
+                                    : null;
 
                 addedChecks = getAddedChecks(session, other, adjust);
 
-                if (!copyRows(session, other, colIndex, adjust, defaultLobs)) {
+                if (!copyRows(session, other, colIndex, adjust, defaults)) {
                     do {
                         Object[] data = getMovedData(
                             session,
@@ -596,7 +612,7 @@ public abstract class RowStoreAVL implements PersistentStore {
                             it.getCurrentRow(),
                             colIndex,
                             adjust,
-                            defaultLobs);
+                            defaults);
 
                         checkMovedRow(session, data);
 
@@ -609,6 +625,8 @@ public abstract class RowStoreAVL implements PersistentStore {
                         indexRow(session, newrow);
                     } while (it.next());
                 }
+
+                setLoggedRows(session, other, colIndex, adjust, defaults);
             }
 
             if (table.isTemp()) {
@@ -684,7 +702,7 @@ public abstract class RowStoreAVL implements PersistentStore {
             PersistentStore other,
             int[] colIndex,
             int adjust,
-            Object[] defaultLobs) {
+            Object[] defaults) {
         return false;
     }
 
@@ -700,18 +718,20 @@ public abstract class RowStoreAVL implements PersistentStore {
     private static RowIterator getReadableRows(
             Session session,
             PersistentStore store) {
+        return getReadIndex(store).firstRow(session, store, null, 0, null);
+    }
+
+    private static Index getReadIndex(PersistentStore store) {
 
         Index[] indexes = store.getAccessorKeys();
-        Index   index   = indexes[0];
 
         for (int i = 0; i < indexes.length; i++) {
             if (indexes[i].isClustered()) {
-                index = indexes[i];
-                break;
+                return indexes[i];
             }
         }
 
-        return index.firstRow(session, store, null, 0, null);
+        return indexes[0];
     }
 
     /**
@@ -724,7 +744,7 @@ public abstract class RowStoreAVL implements PersistentStore {
             Row row,
             int[] colIndex,
             int adjust,
-            Object[] defaultLobs) {
+            Object[] defaults) {
 
         Table    table   = (Table) this.table;
         Object[] olddata = row.getData();
@@ -747,8 +767,8 @@ public abstract class RowStoreAVL implements PersistentStore {
                 table.systemSetIdentityColumn(session, data);
             } else if (adjust > 0) {
                 ColumnSchema column = table.getColumn(colIndex[i]);
-                Object value = isDefaultLob(column)
-                               ? defaultLobs[i]
+                Object value = isDefaultConstant(column)
+                               ? defaults[i]
                                : table.getColumnDefaultOrGeneratedValue(
                                    session,
                                    column,
@@ -764,70 +784,174 @@ public abstract class RowStoreAVL implements PersistentStore {
     }
 
     /**
-     * Whether an added column has a LOB default, which its rows share.
+     * Whether all the rows get the same value in an added column. It is
+     * computed once for the statement. Rows share one LOB, as rows copied with
+     * INSERT ... SELECT do.
      */
-    static boolean isDefaultLob(ColumnSchema column) {
-        return column.getDataType().isLobType()
-               && !column.isGenerated()
-               && !column.isSystemPeriod();
+    static boolean isDefaultConstant(ColumnSchema column) {
+        return !column.isGenerated()
+               && !column.isIdentity()
+               && column.isDefaultStable();
     }
 
     /**
-     * Returns the default of each added LOB column, null for the other
-     * columns. One LOB is created for each column and all the rows share it,
-     * as rows copied with INSERT ... SELECT do. The LOB ids are logged with
-     * the statement: its replay uses the same LOBs, which have their own
-     * records in the log, as it cannot create any.
+     * Returns the values that the rows get in the added columns, null for the
+     * columns whose values differ. In the replay they are those that were
+     * logged with the statement.
      */
-    private Object[] getDefaultLobs(Session session, int[] colIndex) {
+    private Object[] getDefaults(
+            Session session,
+            int[] colIndex,
+            LoggedRows logged) {
 
-        Table    table = (Table) this.table;
-        Object[] lobs  = new Object[colIndex.length];
-        int      count = 0;
+        Table  table = (Table) this.table;
+        Type[] types = getTypes(colIndex);
 
-        for (int i = 0; i < colIndex.length; i++) {
-            if (isDefaultLob(table.getColumn(colIndex[i]))) {
-                count++;
-            }
+        if (logged != null) {
+            return logged.readDefaults(types);
         }
 
-        if (count == 0) {
-            return lobs;
-        }
-
-        long[]  ids    = session.sessionData.defaultLobIds;
-        boolean replay = session.isProcessingLog() && ids != null
-                         && ids.length == count;
-
-        if (!replay) {
-            ids = new long[count];
-        }
+        Object[] values = new Object[colIndex.length];
+        long[]   lobIds = session.isProcessingLog()
+                          ? session.sessionData.defaultLobIds
+                          : null;
 
         for (int i = 0, n = 0; i < colIndex.length; i++) {
             ColumnSchema column = table.getColumn(colIndex[i]);
 
-            if (!isDefaultLob(column)) {
+            if (!isDefaultConstant(column)) {
                 continue;
             }
 
-            if (!replay) {
-                lobs[i] = column.getDefaultValue(session);
+            if (lobIds != null && n < lobIds.length && types[i].isLobType()) {
+                long id = lobIds[n++];
 
-                if (lobs[i] != null) {
-                    ids[n] = ((LobData) lobs[i]).getId();
+                if (id != 0) {
+                    values[i] = types[i].isBinaryType()
+                                ? (Object) new BlobDataID(id)
+                                : new ClobDataID(id);
                 }
-            } else if (ids[n] != 0) {
-                lobs[i] = column.getDataType().isBinaryType()
-                          ? (Object) new BlobDataID(ids[n])
-                          : new ClobDataID(ids[n]);
+            } else {
+                values[i] = table.getColumnDefaultOrGeneratedValue(
+                    session,
+                    column,
+                    null);
             }
-
-            n++;
         }
 
-        session.sessionData.defaultLobIds = ids;
+        return values;
+    }
 
-        return lobs;
+    private Type[] getTypes(int[] colIndex) {
+
+        Type[] types = new Type[colIndex.length];
+
+        for (int i = 0; i < colIndex.length; i++) {
+            types[i] = table.getColumnTypes()[colIndex[i]];
+        }
+
+        return types;
+    }
+
+    /**
+     * Sets what must be logged with the statement, so that its replay makes
+     * the same rows.
+     */
+    private void setLoggedRows(
+            Session session,
+            PersistentStore other,
+            int[] colIndex,
+            int adjust,
+            Object[] defaults) {
+
+        Table table = (Table) this.table;
+
+        if (session.isProcessingLog()
+                || colIndex.length == 0
+                || adjust < 0
+                || table.isTemp()
+                || table.isText()) {
+            return;
+        }
+
+        boolean isLiteral = true;
+
+        for (int i = 0; i < colIndex.length; i++) {
+            ColumnSchema column = table.getColumn(colIndex[i]);
+            boolean isReproducible;
+
+            if (adjust == 0) {
+                isReproducible =
+                    isConversionReproducible(
+                        other.getTable().getColumnTypes()[colIndex[i]],
+                        column.getDataType()) && !column.isIdentity();
+            } else if (isDefaultConstant(column)) {
+                isReproducible = true;
+
+                if (!column.isDefaultLiteral()
+                        || column.isSystemPeriod()
+                        || (column.getDataType().isLobType()
+                            && defaults[i] != null)) {
+                    isLiteral = false;
+                }
+            } else if (column.isGenerated()) {
+                isReproducible = column.getGeneratingExpression()
+                                       .isReproducible();
+            } else {
+                isReproducible = column.isIdentity()
+                                 && column.getIdentitySequence().getName()
+                                    == null
+                                 && isReadOrderReproducible(other);
+            }
+
+            if (!isReproducible) {
+                session.sessionData.loggedRows = LoggedRows.newAllRows(
+                    table.getName());
+
+                return;
+            }
+        }
+
+        if (!isLiteral) {
+            session.sessionData.loggedRows = LoggedRows.newDefaults(
+                table.getName(),
+                getTypes(colIndex),
+                defaults);
+        }
+    }
+
+    /**
+     * Returns true if a value is always converted to the same one. Values
+     * converted to a LOB get a new one each, and conversions of datetime
+     * values can use the time zone and the current date of the session.
+     */
+    private static boolean isConversionReproducible(
+            Type oldType,
+            Type newType) {
+
+        if (oldType.isLobType()
+                || newType.isLobType()
+                || oldType.isArrayType()
+                || newType.isArrayType()) {
+            return false;
+        }
+
+        return oldType.typeCode == newType.typeCode
+               || (!oldType.isDateTimeType() && !newType.isDateTimeType());
+    }
+
+    /**
+     * Returns true if the rows are read in the order of the primary key. The
+     * order of rows without one is that of their positions in the files or in
+     * the memory, which can be different after the replay.
+     */
+    private static boolean isReadOrderReproducible(PersistentStore store) {
+
+        Table table = (Table) store.getTable();
+
+        return table.hasPrimaryKey()
+               && !table.isSystemVersioned()
+               && getReadIndex(store) == store.getAccessorKeys()[0];
     }
 
     /**

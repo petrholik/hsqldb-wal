@@ -1724,6 +1724,29 @@ public class Expression implements Cloneable {
         return s;
     }
 
+    /**
+     * Returns true if the value depends only on the values of the columns, and
+     * not on the session, for example on its time zone, and is not a LOB.
+     */
+    public boolean isReproducible() {
+
+        if (dataType == null
+                || dataType.isLobType()
+                || dataType.isDateTimeType()
+                || dataType.isArrayType()
+                || opType == OpTypes.FUNCTION) {
+            return false;
+        }
+
+        for (int i = 0; i < nodes.length; i++) {
+            if (nodes[i] != null && !nodes[i].isReproducible()) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     public void resolveCheckOrGenExpression(
             Session session,
             RangeGroup rangeGroup,

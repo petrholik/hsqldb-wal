@@ -313,6 +313,14 @@ public class ScriptReaderText extends ScriptReaderBase {
             }
         }
 
+        if (statementRowTypes != null
+                && statementType == StatementLineTypes.INSERT_STATEMENT) {
+            currentTable = null;
+            rowData      = rowIn.readData(statementRowTypes);
+
+            return;
+        }
+
         String name   = rowIn.getTableName();
         String schema = session.getCurrentSchemaHsqlName().name;
 

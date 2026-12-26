@@ -58,6 +58,7 @@ import org.hsqldb.navigator.RowSetNavigator;
 import org.hsqldb.result.Result;
 import org.hsqldb.types.DateTimeType;
 import org.hsqldb.types.TimestampData;
+import org.hsqldb.types.Type;
 
 /*
  * @todo - can lock the database engine as readonly in a wrapper for this when
@@ -543,6 +544,15 @@ public abstract class ScriptWriterBase implements Runnable {
             NumberSequence seq);
 
     public abstract void writeCommitStatement(Session session);
+
+    /**
+     * Writes a row that belongs to the schema statement before it.
+     */
+    public abstract void writeStatementRow(
+            Session session,
+            HsqlName table,
+            Type[] types,
+            Object[] data);
 
     //
     private Object timerTask;
