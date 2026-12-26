@@ -1784,6 +1784,7 @@ public class Session implements SessionInterface {
         StatementQuery statement = (StatementQuery) result.getStatement();
 
         sessionContext.rowUpdateStatement.setRowActionProperties(
+            this,
             result,
             actionType,
             statement,

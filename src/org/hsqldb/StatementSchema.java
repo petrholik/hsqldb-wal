@@ -1333,14 +1333,18 @@ public class StatementSchema extends Statement {
                                     sql);
                             }
 
-                            Expression[] filters = right.getFiltersArray();
+                            String[] filters = right.getFiltersArray();
 
                             // only check the expression resolves
                             for (int i = 0; i < filters.length; i++) {
                                 if (filters[i] != null) {
-                                    Expression expr = filters[i].duplicate();
+                                    ParserDQL parser = new ParserDQL(
+                                        session,
+                                        new Scanner(session, filters[i]),
+                                        null);
 
-                                    expr.resolveGrantFilter(session, t);
+                                    parser.readFilterExpression()
+                                          .resolveGrantFilter(session, t);
                                 }
                             }
                         }

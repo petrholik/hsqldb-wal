@@ -31,7 +31,6 @@
 
 package org.hsqldb.rights;
 
-import org.hsqldb.Expression;
 import org.hsqldb.HsqlNameManager.HsqlName;
 import org.hsqldb.SchemaObject;
 import org.hsqldb.Table;
@@ -67,10 +66,6 @@ public final class Right {
     OrderedHashSet<HsqlName>              updateColumnSet;
     OrderedHashSet<HsqlName>              referencesColumnSet;
     OrderedHashSet<HsqlName>              triggerColumnSet;
-    Expression                            selectFilter;
-    Expression                            insertFilter;
-    Expression                            deleteFilter;
-    Expression                            updateFilter;
     String                                selectFilterSQL;
     String                                insertFilterSQL;
     String                                deleteFilterSQL;
@@ -131,65 +126,54 @@ public final class Right {
 
         right.add(this);
 
-        right.selectFilter    = selectFilter;
         right.selectFilterSQL = selectFilterSQL;
-        right.deleteFilter    = deleteFilter;
         right.deleteFilterSQL = deleteFilterSQL;
-        right.insertFilter    = insertFilter;
         right.insertFilterSQL = insertFilterSQL;
-        right.updateFilter    = updateFilter;
         right.updateFilterSQL = updateFilterSQL;
 
         return right;
     }
 
-    public void setFilterExpression(Expression filter, String sql) {
+    /**
+     * The filters are stored as SQL and compiled for each statement that uses
+     * them.
+     */
+    public void setFilterSQL(String sql) {
 
         if (canAccess(GrantConstants.SELECT)) {
-            selectFilter    = filter;
             selectFilterSQL = sql;
         }
 
         if (canAccess(GrantConstants.DELETE)) {
-            deleteFilter    = filter;
             deleteFilterSQL = sql;
         }
 
         if (canAccess(GrantConstants.INSERT)) {
-            insertFilter    = filter;
             insertFilterSQL = sql;
         }
 
         if (canAccess(GrantConstants.UPDATE)) {
-            updateFilter    = filter;
             updateFilterSQL = sql;
         }
     }
 
-    public void setFilterExpression(
-            int rightType,
-            Expression filter,
-            String sql) {
+    public void setFilterSQL(int rightType, String sql) {
 
         switch (rightType) {
 
             case GrantConstants.SELECT :
-                selectFilter    = filter;
                 selectFilterSQL = sql;
                 break;
 
             case GrantConstants.DELETE :
-                deleteFilter    = filter;
                 deleteFilterSQL = sql;
                 break;
 
             case GrantConstants.INSERT :
-                insertFilter    = filter;
                 insertFilterSQL = sql;
                 break;
 
             case GrantConstants.UPDATE :
-                updateFilter    = filter;
                 updateFilterSQL = sql;
                 break;
 
@@ -231,8 +215,7 @@ public final class Right {
                 selectColumnSet.addAll(right.selectColumnSet);
             }
 
-            if (right.selectFilter != null) {
-                selectFilter    = right.selectFilter;
+            if (right.selectFilterSQL != null) {
                 selectFilterSQL = right.selectFilterSQL;
             }
         }
@@ -810,38 +793,38 @@ public final class Right {
         return true;
     }
 
-    public Expression getFilterExpression(int action) {
+    public String getFilterSQL(int action) {
 
         switch (action) {
 
             case GrantConstants.SELECT :
-                return selectFilter;
+                return selectFilterSQL;
 
             case GrantConstants.DELETE :
-                return deleteFilter;
+                return deleteFilterSQL;
 
             case GrantConstants.INSERT :
-                return insertFilter;
+                return insertFilterSQL;
 
             case GrantConstants.UPDATE :
-                return updateFilter;
+                return updateFilterSQL;
 
             default :
                 throw Error.runtimeError(ErrorCode.U_S0500, "Right");
         }
     }
 
-    public Expression[] getFiltersArray() {
-        return new Expression[]{ selectFilter, deleteFilter, insertFilter,
-                                 updateFilter, };
+    public String[] getFiltersArray() {
+        return new String[]{ selectFilterSQL, deleteFilterSQL, insertFilterSQL,
+                             updateFilterSQL };
     }
 
     boolean hasFilter() {
 
-        return selectFilter != null
-               || deleteFilter != null
-               || insertFilter != null
-               || updateFilter != null;
+        return selectFilterSQL != null
+               || deleteFilterSQL != null
+               || insertFilterSQL != null
+               || updateFilterSQL != null;
     }
 
     /**

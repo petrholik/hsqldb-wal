@@ -3722,10 +3722,7 @@ public class ParserDDL extends ParserRoutine {
                             if (filter != null) {
                                 String sql = recorder.getSQL();
 
-                                right.setFilterExpression(
-                                    rightType,
-                                    filter,
-                                    sql);
+                                right.setFilterSQL(rightType, sql);
 
                                 isFilter = true;
                             }
@@ -3936,7 +3933,7 @@ public class ParserDDL extends ParserRoutine {
                 if (filter != null) {
                     String sql = recorder.getSQL();
 
-                    right.setFilterExpression(filter, sql);
+                    right.setFilterSQL(sql);
                 }
             }
 

@@ -247,15 +247,6 @@ public class RangeVariable {
         periodCondition = condition;
     }
 
-    public void setFilterExpression(Session session, Expression expr) {
-
-        if (expr != null) {
-            resolveFilterExpression(session, expr);
-
-            filterCondition = expr;
-        }
-    }
-
     /**
      * The names in the filter of a GRANT are those of the table. They must not
      * be looked up in the alias and the column list used by the statement.
@@ -265,11 +256,12 @@ public class RangeVariable {
         RangeVariable range = new RangeVariable(rangeTable, rangePosition);
         RangeVariable[] ranges = new RangeVariable[]{ range };
 
-        expr.resolveColumnReferences(
-            session,
-            new RangeGroupSimple(ranges, false),
-            RangeGroup.emptyArray,
-            null);
+        ExpressionColumn.checkColumnsResolved(
+            expr.resolveColumnReferences(
+                session,
+                new RangeGroupSimple(ranges, false),
+                RangeGroup.emptyArray,
+                null));
         expr.replaceRangeVariables(ranges, new RangeVariable[]{ this });
         expr.resolveTypes(session, null);
 

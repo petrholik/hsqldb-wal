@@ -434,18 +434,16 @@ public abstract class StatementDMQL extends Statement {
                                  .checkSelect(
                                      range.rangeTable,
                                      range.usedColumns);
-            Expression expr = right.getFilterExpression(GrantConstants.SELECT);
 
-            if (expr != null) {
-                expr = expr.duplicate();
-
-                range.setFilterExpression(session, expr);
-                addSubqueries(expr);
-            }
+            range.filterCondition = getFilter(
+                session,
+                right,
+                GrantConstants.SELECT,
+                range);
         }
 
-        Expression expr = null;
-        Right      right;
+        Right right  = null;
+        int   action = 0;
 
         switch (type) {
 
@@ -456,7 +454,7 @@ public abstract class StatementDMQL extends Statement {
             case StatementTypes.INSERT : {
                 right = session.getGrantee()
                                .checkInsert(targetTable, insertCheckColumns);
-                expr = right.getFilterExpression(GrantConstants.INSERT);
+                action = GrantConstants.INSERT;
                 break;
             }
 
@@ -464,15 +462,15 @@ public abstract class StatementDMQL extends Statement {
                 break;
 
             case StatementTypes.DELETE_WHERE : {
-                right = session.getGrantee().checkDelete(targetTable);
-                expr  = right.getFilterExpression(GrantConstants.DELETE);
+                right  = session.getGrantee().checkDelete(targetTable);
+                action = GrantConstants.DELETE;
                 break;
             }
 
             case StatementTypes.UPDATE_WHERE : {
                 right = session.getGrantee()
                                .checkUpdate(targetTable, updateCheckColumns);
-                expr = right.getFilterExpression(GrantConstants.UPDATE);
+                action = GrantConstants.UPDATE;
                 break;
             }
 
@@ -482,31 +480,95 @@ public abstract class StatementDMQL extends Statement {
                 break;
         }
 
-        if (expr != null) {
-            expr = expr.duplicate();
+        if (right != null) {
+            Expression filter = getFilter(
+                session,
+                right,
+                action,
+                targetRangeVariables[0]);
 
-            targetRangeVariables[0].setFilterExpression(session, expr);
-            addSubqueries(expr);
+            if (filter != null) {
+                targetRangeVariables[0].filterCondition = filter;
+            }
         }
     }
 
     /**
-     * The subqueries of a FILTER are materialised with those of the statement.
+     * Returns the FILTER of a right for the rows of the range, or null. It is
+     * compiled for each statement, because its range variables need positions
+     * that the statement does not use, and because the objects it uses may
+     * have changed since the GRANT.
      */
-    void addSubqueries(Expression expr) {
+    Expression getFilter(
+            Session session,
+            Right right,
+            int action,
+            RangeVariable range) {
 
-        OrderedHashSet<TableDerived> set = expr.collectAllSubqueries(null);
+        String sql = right.getFilterSQL(action);
 
-        if (set == null) {
-            return;
+        if (sql == null) {
+            return null;
         }
 
-        for (int i = 0; i < set.size(); i++) {
-            subqueries = (TableDerived[]) ArrayUtil.toAdjustedArray(
-                subqueries,
-                set.get(i),
-                subqueries.length,
-                1);
+        ParserDQL parser = new ParserDQL(
+            session,
+            new Scanner(session, sql),
+            null);
+
+        parser.compileContext.setNextRangeVarIndex(rangeIteratorCount);
+
+        Expression filter = parser.readFilterExpression();
+
+        range.resolveFilterExpression(session, filter);
+
+        rangeIteratorCount = parser.compileContext.getRangeVarCount();
+
+        addSubqueries(filter, parser.compileContext.getRoutines());
+
+        return filter;
+    }
+
+    /**
+     * The subqueries of a FILTER are materialised before those of the
+     * statement, which may read the table with the FILTER. The tables they
+     * read are locked too.
+     */
+    private void addSubqueries(Expression filter, Routine[] filterRoutines) {
+
+        OrderedHashSet<HsqlName>     names = new OrderedHashSet<>();
+        OrderedHashSet<TableDerived> set   = filter.collectAllSubqueries(null);
+
+        for (int i = 0; i < readTableNames.length; i++) {
+            names.add(readTableNames[i]);
+        }
+
+        if (set != null) {
+            for (int i = 0; i < set.size(); i++) {
+                TableDerived td = set.get(i);
+
+                subqueries = (TableDerived[]) ArrayUtil.toAdjustedArray(
+                    subqueries,
+                    td,
+                    i,
+                    1);
+
+                if (td.queryExpression != null) {
+                    td.queryExpression.getBaseTableNames(names);
+                }
+            }
+        }
+
+        for (int i = 0; i < filterRoutines.length; i++) {
+            names.addAll(filterRoutines[i].getTableNamesForRead());
+        }
+
+        names.removeAll(writeTableNames);
+
+        if (names.size() > readTableNames.length) {
+            readTableNames = new HsqlName[names.size()];
+
+            names.toArray(readTableNames);
         }
     }
 

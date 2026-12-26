@@ -34,6 +34,7 @@ package org.hsqldb;
 import org.hsqldb.HsqlNameManager.HsqlName;
 import org.hsqldb.error.Error;
 import org.hsqldb.error.ErrorCode;
+import org.hsqldb.error.HsqlException;
 import org.hsqldb.lib.ArrayUtil;
 import org.hsqldb.lib.HsqlArrayList;
 import org.hsqldb.lib.OrderedHashSet;
@@ -306,6 +307,7 @@ public class StatementResultUpdate extends StatementDML {
     }
 
     void setRowActionProperties(
+            Session session,
             Result result,
             int action,
             StatementQuery statement,
@@ -327,7 +329,18 @@ public class StatementResultUpdate extends StatementDML {
             setUpdateColumnMap();
         }
 
+        subqueries = TableDerived.emptyArray;
+
         setTableNames();
+
+        try {
+
+            // adds the tables that are read by the FILTER of the right
+            checkAccessRights(session);
+        } catch (HsqlException e) {
+
+            // thrown again when the statement is executed
+        }
 
         // used for statement logging - needs improvements to list only the updated values
         this.sql               = statement.getSQL();
@@ -395,9 +408,10 @@ public class StatementResultUpdate extends StatementDML {
      */
     void checkAccessRights(Session session) {
 
-        subqueries = TableDerived.emptyArray;
-        rowFilter  = null;
-        dataFilter = null;
+        subqueries         = TableDerived.emptyArray;
+        rangeIteratorCount = 1;
+        rowFilter          = null;
+        dataFilter         = null;
 
         if (!baseTable.isTemp()) {
             baseTable.checkDataReadOnly();

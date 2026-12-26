@@ -33,6 +33,7 @@ package org.hsqldb;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -41,6 +42,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import junit.framework.TestCase;
 
@@ -165,6 +169,183 @@ public class RowFilterTest extends TestCase {
         checkFilter("t.x = 1", counts);
     }
 
+    /** the filter reads tables that the user has no rights to */
+    public void testSubquery() throws Exception {
+
+        st.execute("CREATE TABLE g(b INT)");
+        st.execute("INSERT INTO g VALUES (0), (1), (1), (3)");
+        st.execute("CREATE FUNCTION fu(i INT) RETURNS BOOLEAN RETURN i = 1");
+
+        for (String filter : new String[] {
+            "x IN (SELECT a FROM f)",
+            "t.x = (SELECT MAX(a) FROM f)",
+            "id NOT IN (SELECT 9 FROM f) AND x = ANY (SELECT a FROM f)",
+            "x IN (SELECT a FROM f WHERE a IN (SELECT b FROM g WHERE b > 0))",
+            "x IN (SELECT a FROM f JOIN (SELECT DISTINCT b FROM g) z ON a = b)",
+            "EXISTS (SELECT * FROM g WHERE b = 3) AND x = 1",
+            "NOT EXISTS (SELECT * FROM f, g WHERE b > 3) AND t.x = 1",
+            "(SELECT MAX(a) FROM f) = x",
+            "(x, y + 1) = (SELECT a, a + 1 FROM f) AND id < 9",
+            "(SELECT COUNT(*) FROM f, f f2, g) = 4 AND x = 1",
+            "CASE WHEN EXISTS (SELECT * FROM f) THEN x ELSE id END = 1"
+            + " AND id > 1",
+            "x = (SELECT MIN(b) FROM g WHERE b >= (SELECT MAX(a) FROM f))",
+            "x IN (WITH z AS (SELECT a FROM f) SELECT z.a FROM z, z z2)",
+            "fu(x) AND (SELECT fu(MAX(a)) FROM f)"
+        }) {
+            checkFilter(filter, queries);
+            checkFilter(filter, counts);
+        }
+    }
+
+    /** the filter uses the current tables, not those of the time of GRANT */
+    public void testChangedTables() throws Exception {
+
+        String rows   = "[[2, 1], [7, 1]]";
+        String select = "SELECT id, x FROM t";
+
+        createTable("x IN (SELECT a FROM f) AND t.x > 0");
+
+        PreparedStatement ps = userConnection.prepareStatement(select);
+
+        assertEquals(rows, query(user, select).toString());
+        assertEquals(rows, rows(ps.executeQuery()).toString());
+
+        String[] changes = {
+            "ALTER TABLE f ADD COLUMN c INT",
+            "ALTER TABLE f ADD COLUMN d INT DEFAULT 5 BEFORE a",
+            "ALTER TABLE f ALTER COLUMN a SET DATA TYPE BIGINT",
+            "CREATE INDEX fa ON f(a)",
+            "ALTER TABLE f DROP COLUMN d",
+            "ALTER TABLE t ADD COLUMN c INT DEFAULT 1 BEFORE x",
+            "CREATE INDEX tx ON t(x)",
+            "ALTER TABLE t ALTER COLUMN x SET DATA TYPE BIGINT",
+            "ALTER TABLE t DROP COLUMN c",
+            "ALTER TABLE t ADD CONSTRAINT p CHECK (x < 100)",
+            "SET TABLE f TYPE CACHED"
+        };
+
+        for (String change : changes) {
+            st.execute(change);
+            assertEquals(change, rows, query(user, select).toString());
+            assertEquals(change, rows, rows(ps.executeQuery()).toString());
+
+            // the filter reads the rows that the table has now
+            st.execute("INSERT INTO f(a) VALUES (5)");
+            assertEquals(change, "[[1, 5], [2, 1], [7, 1]]",
+                         query(user, select).toString());
+            assertEquals(change, "[[1, 5], [2, 1], [7, 1]]",
+                         rows(ps.executeQuery()).toString());
+            st.execute("DELETE FROM f WHERE a = 5");
+            assertEquals(change, rows, query(user, select).toString());
+        }
+
+        // a filter that is no longer valid accepts nothing
+        String[][] invalid = {
+            { "ALTER TABLE f RENAME TO f2", "ALTER TABLE f2 RENAME TO f" },
+            { "ALTER TABLE f ALTER COLUMN a RENAME TO e",
+              "ALTER TABLE f ALTER COLUMN e RENAME TO a" },
+            { "ALTER TABLE t ALTER COLUMN x RENAME TO e",
+              "ALTER TABLE t ALTER COLUMN e RENAME TO x" },
+            { "ALTER TABLE t RENAME TO t2", "ALTER TABLE t2 RENAME TO t" },
+            { "DROP TABLE f", "CREATE TABLE f(a INT)" }
+        };
+
+        for (String[] change : invalid) {
+            st.execute(change[0]);
+
+            for (String table : new String[]{ "t", "t2" }) {
+                try {
+                    query(user, "SELECT * FROM " + table);
+                    fail(change[0]);
+                } catch (SQLException e) {
+                    assertEquals(change[0] + e, "42501", e.getSQLState());
+                }
+            }
+
+            st.execute(change[1]);
+            query(user, select);
+        }
+
+        assertEquals("[]", query(user, select).toString());
+        st.execute("INSERT INTO f VALUES (1)");
+        assertEquals(rows, query(user, select).toString());
+    }
+
+    /** the tables of the filter are locked as those of the statement */
+    public void testLocks() throws Exception {
+
+        createTable("x IN (SELECT a FROM f)");
+        st.execute("CREATE TABLE t2(id INT PRIMARY KEY, x INT, y INT)");
+        st.execute("INSERT INTO t2 VALUES (1, 1, 1)");
+        st.execute("GRANT SELECT, UPDATE FILTER (WHERE x IN (SELECT a FROM f))"
+                   + " ON t2 TO r");
+
+        Connection other = DriverManager.getConnection(url, "SA", "");
+
+        other.setAutoCommit(false);
+
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+
+        try (Statement change = other.createStatement();
+                Statement update = userConnection.createStatement(
+                    ResultSet.TYPE_FORWARD_ONLY, ResultSet.CONCUR_UPDATABLE)) {
+            change.execute("DELETE FROM f");
+
+            Future<List<String>> rows = executor.submit(
+                () -> query(user, "SELECT id FROM t"));
+
+            waitForLock(other);
+            assertEquals("[[2], [7]]", rows.get().toString());
+
+            ResultSet rs = update.executeQuery("SELECT * FROM t2");
+
+            rs.next();
+            change.execute("DELETE FROM f");
+
+            Future<Void> updated = executor.submit(() -> {
+                rs.updateInt("Y", 50);
+                rs.updateRow();
+
+                return null;
+            });
+
+            waitForLock(other);
+            updated.get();
+            assertEquals("[[50]]", query(st, "SELECT y FROM t2").toString());
+            rs.close();
+        } finally {
+            other.close();
+            executor.shutdownNow();
+        }
+    }
+
+    /** the user has to wait for the other session, which then rolls back */
+    private void waitForLock(Connection other) throws Exception {
+
+        for (int i = 0; i < 500; i++) {
+            if (!query(st, "SELECT 1 FROM INFORMATION_SCHEMA.SYSTEM_SESSIONS"
+                       + " WHERE LATCH_COUNT > 0").isEmpty()) {
+                other.rollback();
+
+                return;
+            }
+
+            Thread.sleep(10);
+        }
+
+        other.rollback();
+        fail("the statement does not wait");
+    }
+
+    private void createTable(String filter) throws SQLException {
+
+        st.execute("CREATE TABLE t(id INT PRIMARY KEY, x INT, y INT)");
+        st.execute("INSERT INTO t VALUES (1, 5, 1), (2, 1, 1), (5, 2, 1),"
+                   + " (6, NULL, 3), (7, 1, 1), (9, 9, 9)");
+        st.execute("GRANT SELECT ON t FILTER (WHERE " + filter + ") TO r");
+    }
+
     private int tables;
 
     private void checkFilter(String filter,
@@ -217,9 +398,19 @@ public class RowFilterTest extends TestCase {
     private static List<String> query(Statement st,
                                       String sql) throws SQLException {
 
+        try {
+            return rows(st.executeQuery(sql));
+        } catch (SQLException e) {
+            throw new SQLException(sql + ": " + e.getMessage(),
+                                   e.getSQLState(), e);
+        }
+    }
+
+    private static List<String> rows(ResultSet result) throws SQLException {
+
         List<String> rows = new ArrayList<>();
 
-        try (ResultSet rs = st.executeQuery(sql)) {
+        try (ResultSet rs = result) {
             Object[] row = new Object[rs.getMetaData().getColumnCount()];
 
             while (rs.next()) {
@@ -234,9 +425,6 @@ public class RowFilterTest extends TestCase {
 
                 rows.add(Arrays.toString(row));
             }
-        } catch (SQLException e) {
-            throw new SQLException(sql + ": " + e.getMessage(),
-                                   e.getSQLState(), e);
         }
 
         Collections.sort(rows);

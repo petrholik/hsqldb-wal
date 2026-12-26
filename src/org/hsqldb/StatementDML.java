@@ -290,26 +290,6 @@ public class StatementDML extends StatementDMQL {
         }
     }
 
-    Expression getFilter(
-            Session session,
-            Right right,
-            int action,
-            RangeVariable range) {
-
-        Expression filter = right.getFilterExpression(action);
-
-        if (filter == null) {
-            return null;
-        }
-
-        filter = filter.duplicate();
-
-        range.resolveFilterExpression(session, filter);
-        addSubqueries(filter);
-
-        return filter;
-    }
-
     Result getResult(Session session) {
 
         Result result = null;

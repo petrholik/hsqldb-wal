@@ -2458,6 +2458,16 @@ public class ParserDQL extends ParserBase {
         }
     }
 
+    /**
+     * Reads the SQL of a filter that is stored in a Right.
+     */
+    Expression readFilterExpression() {
+
+        read();
+
+        return XreadFilterExpressionOrNull();
+    }
+
     Expression XreadFilterExpressionOrNull() {
 
         int        position  = getPosition();
