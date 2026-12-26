@@ -167,6 +167,9 @@ with `hsqldb.nio_data_file=false`.
   the error was "object not found".
 - `CREATE TABLE ... AS (SELECT ...) WITH DATA` left an empty table when the query
   failed.
+- The collation `Serbian_Latin` sorted letters with a caron as if they had none. A database
+  that uses it with `CACHED` tables needs a `SHUTDOWN SCRIPT` with the old version first,
+  as its indexes have the old order.
 
 ### Online backup (`BACKUP DATABASE ... NOT BLOCKING`)
 
@@ -212,7 +215,7 @@ file. The price is a warning about `sun.misc.Unsafe` on recent Java versions.
 
 ## How it is tested
 
-I added a lot of tests: 151 JUnit tests of the log, crash recovery, checkpoints,
+I added a lot of tests: 154 JUnit tests of the log, crash recovery, checkpoints,
 defragmentation, backups and `ALTER TABLE`, and a round trip that runs all of
 HSQLDB's own SQL scripts, stops the database without a checkpoint, opens it again
 from the log and compares the content.

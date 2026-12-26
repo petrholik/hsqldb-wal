@@ -76,7 +76,7 @@ public class Collation implements SchemaObject {
         nameToJavaName.put("Arabic", "ar");
         nameToJavaName.put("Assamese", "as-IN");
         nameToJavaName.put("Azerbaijani_Latin", "az-AZ");
-        nameToJavaName.put("Azerbaijani_Cyrillic", "az-cyrillic");
+        nameToJavaName.put("Azerbaijani_Cyrillic", "az-AZ");
         nameToJavaName.put("Belarusian", "be-BY");
         nameToJavaName.put("Bulgarian", "bg-BG");
         nameToJavaName.put("Bengali", "bn-IN");
@@ -146,8 +146,8 @@ public class Collation implements SchemaObject {
         nameToJavaName.put("Slovenian", "sl-SI");
         nameToJavaName.put("Somali", "so-SO");
         nameToJavaName.put("Albanian", "sq-AL");
-        nameToJavaName.put("Serbian_Cyrillic", "sr-YU");
-        nameToJavaName.put("Serbian_Latin", "sh-BA");
+        nameToJavaName.put("Serbian_Cyrillic", "sr-RS");
+        nameToJavaName.put("Serbian_Latin", "sr-Latn-RS");
         nameToJavaName.put("Swedish", "sv-SE");
         nameToJavaName.put("Swahili", "sw-KE");
         nameToJavaName.put("Tamil", "ta-IN");
@@ -161,7 +161,7 @@ public class Collation implements SchemaObject {
         nameToJavaName.put("Ukrainian", "uk-UA");
         nameToJavaName.put("Urdu", "ur-PK");
         nameToJavaName.put("Uzbek_Latin", "uz-UZ");
-        nameToJavaName.put("Venda", "ven-ZA");
+        nameToJavaName.put("Venda", "ve-ZA");
         nameToJavaName.put("Vietnamese", "vi-VN");
         nameToJavaName.put("Yoruba", "yo-NG");
         nameToJavaName.put("Chinese", "zh-CN");
@@ -177,6 +177,12 @@ public class Collation implements SchemaObject {
 
             dbNameToJavaName.put(dbName, javaName);
         }
+
+        // names used by the databases of earlier versions
+        dbNameToJavaName.put("AZ_CYRILLIC", "az-AZ");
+        dbNameToJavaName.put("SR_YU", "sr-RS");
+        dbNameToJavaName.put("SH_BA", "sr-Latn-RS");
+        dbNameToJavaName.put("VEN_ZA", "ve-ZA");
     }
 
     static final Collation defaultCollation           = new Collation(true);
@@ -221,14 +227,13 @@ public class Collation implements SchemaObject {
 
     private Collation(
             String name,
-            String language,
-            String country,
+            Locale locale,
             int strength,
             int decomposition,
             boolean ucc) {
 
-        locale   = new Locale(language, country);
-        collator = Collator.getInstance(locale);
+        this.locale = locale;
+        collator    = Collator.getInstance(locale);
 
         if (strength >= 0) {
             collator.setStrength(strength);
@@ -375,20 +380,35 @@ public class Collation implements SchemaObject {
             }
         }
 
-        parts = StringUtil.split(javaName, "-");
-
-        String language = parts[0];
-        String country  = parts.length == 2
-                          ? parts[1]
-                          : "";
-
         return new Collation(
             name,
-            language,
-            country,
+            getLocale(javaName),
             strength,
             decomposition,
             ucc);
+    }
+
+    /**
+     * The name is language, language-country or language-script-country.
+     */
+    private static Locale getLocale(String javaName) {
+
+        String[] parts = StringUtil.split(javaName, "-");
+
+        switch (parts.length) {
+
+            case 1 :
+                return new Locale(parts[0]);
+
+            case 2 :
+                return new Locale(parts[0], parts[1]);
+
+            default :
+                return new Locale.Builder().setLanguage(parts[0])
+                                           .setScript(parts[1])
+                                           .setRegion(parts[2])
+                                           .build();
+        }
     }
 
     public void setPadding(boolean padSpace) {

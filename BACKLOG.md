@@ -154,6 +154,12 @@ Candidates to report to HSQLDB, each with its test:
   ignores the pool size (`JDBCDataSourceFactoryTest`, `JDBCPoolTest`). The 9
   failing tests of `JDBCPoolTest` were unfinished: they expected empty
   strings from all getters.
+- Four collations have names of locales that Java does not know:
+  `az-cyrillic`, `sr-YU`, `sh-BA` and `ven-ZA`. `Serbian_Latin` is sorted by
+  the default rules because of it, with "č" as a variant of "c". The other
+  three sort as before. `TestCollation` failed for these names, and for
+  three more that are correct but not in every Java version
+  (`CollationNamesTest`).
 
 ## Known upstream behaviour
 
