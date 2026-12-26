@@ -2202,11 +2202,30 @@ public class FunctionCustom extends FunctionSQL {
                     data[1],
                     nodes[1].getDataType());
 
-                String        string = (String) data[0];
-                int           count  = ((Number) data[1]).intValue();
-                StringBuilder sb = new StringBuilder(string.length() * count);
+                int count = Math.max(((Number) data[1]).intValue(), 0);
 
-                for (int i = 0; i < count; i++) {
+                if (dataType.isBinaryType()) {
+                    BlobData binary = (BlobData) data[0];
+                    int length = getRepeatedLength(
+                        binary.length(session),
+                        count);
+                    byte[] bytes  = binary.getBytes(session, 0, length > 0
+                            ? length / count
+                            : 0);
+                    byte[] result = new byte[length];
+
+                    for (int i = 0; i < length; i += bytes.length) {
+                        System.arraycopy(bytes, 0, result, i, bytes.length);
+                    }
+
+                    return new BinaryData(result, false);
+                }
+
+                String string = getStringArgument(session, data, 0);
+                int    length = getRepeatedLength(string.length(), count);
+                StringBuilder sb = new StringBuilder(length);
+
+                while (sb.length() < length) {
                     sb.append(string);
                 }
 
@@ -2285,7 +2304,7 @@ public class FunctionCustom extends FunctionSQL {
                     data[0],
                     nodes[0].getDataType());
 
-                int    count = ((Number) data[0]).intValue();
+                int    count = Math.max(((Number) data[0]).intValue(), 0);
                 char[] array = new char[count];
 
                 ArrayUtil.fillArray(array, 0, ' ');
@@ -2476,13 +2495,14 @@ public class FunctionCustom extends FunctionSQL {
                     return null;
                 }
 
+                if (nodes[2] != null && data[2] == null) {
+                    return null;
+                }
+
                 String value;
 
                 if (nodes[0].dataType.typeCode == Types.SQL_CLOB) {
-                    value = (String) Type.SQL_VARCHAR.convertToType(
-                        session,
-                        data[0],
-                        nodes[0].dataType);
+                    value = getStringArgument(session, data, 0);
                 } else if (nodes[0].dataType.isCharacterType()) {
                     value = (String) data[0];
                 } else {
@@ -2495,8 +2515,10 @@ public class FunctionCustom extends FunctionSQL {
                     nodes[1].dataType)).intValue();
                 String pad = " ";
 
+                length = Math.max(length, 0);
+
                 if (nodes[2] != null) {
-                    pad = nodes[2].dataType.convertToString(data[2]);
+                    pad = getStringArgument(session, data, 2);
 
                     if (pad.isEmpty()) {
                         pad = " ";
@@ -3923,9 +3945,15 @@ public class FunctionCustom extends FunctionSQL {
                     nodes[0].dataType = Type.SQL_VARCHAR;
                 }
 
+                if (nodes[1].dataType == null) {
+                    nodes[1].dataType = Type.SQL_INTEGER;
+                }
+
                 boolean isChar = nodes[0].dataType.isCharacterType();
 
-                if (!isChar && !nodes[0].dataType.isBinaryType()) {
+                if (!isChar
+                        && (!nodes[0].dataType.isBinaryType()
+                            || nodes[0].dataType.isBitType())) {
                     throw Error.error(ErrorCode.X_42561);
                 }
 
@@ -4135,7 +4163,7 @@ public class FunctionCustom extends FunctionSQL {
 
                     if (value != null) {
                         dataType = ((CharacterType) dataType).getCharacterType(
-                            value.longValue());
+                            Math.max(value.longValue(), 1));
                     }
                 }
 
@@ -5031,6 +5059,19 @@ public class FunctionCustom extends FunctionSQL {
                    type.precision,
                    type.getCollation())
                : type;
+    }
+
+    /**
+     * Returns the length of a string of the given length repeated a number of
+     * times
+     */
+    private static int getRepeatedLength(long length, int count) {
+
+        if (length > 0 && count > Integer.MAX_VALUE / length) {
+            throw Error.error(ErrorCode.X_22001);
+        }
+
+        return (int) length * count;
     }
 
     private static String getStringArgument(

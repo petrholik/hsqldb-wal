@@ -441,7 +441,8 @@
     <literal>&lt;length&gt;</literal> characters. The string contains the
     characters of <literal>&lt;char value expr 1&gt;</literal> padded to the
     left with spaces. If <literal>&lt;length&gt;</literal> is smaller than the
-    length of the string argument, the argument is truncated. If the optional
+    length of the string argument, the argument is truncated, and if it is
+    negative, the result is an empty string. If the optional
     <literal>&lt;char value expr 2&gt;</literal> is specified, this string is
     used for padding, instead of spaces. (SQL:2023)</para>
 
@@ -662,8 +663,12 @@
     <para><literal>REPEAT ( &lt;char value expr&gt;, &lt;count&gt; )
     </literal></para>
 
-    <para>Returns a character string based on<literal> &lt;char value
-    expr&gt;</literal>, repeated <literal>&lt;count&gt;</literal> times.
+    <para><literal>REPEAT ( &lt;binary value expr&gt;, &lt;count&gt; )
+    </literal></para>
+
+    <para>Returns a character or binary string based on the first argument,
+    repeated <literal>&lt;count&gt;</literal> times. The result is an empty
+    string if <literal>&lt;count&gt;</literal> is zero or negative.
     (JDBC)</para>
 
     <indexterm significance="preferred" type="sql">
@@ -720,7 +725,8 @@
     <literal>&lt;length&gt;</literal> characters. The string begins with the
     characters of <literal>&lt;char value expr 1&gt;</literal> padded to the
     right with spaces. If <literal>&lt;length&gt;</literal> is smaller than
-    the length of the string argument, the argument is truncated. If the
+    the length of the string argument, the argument is truncated, and if it is
+    negative, the result is an empty string. If the
     optional <literal>&lt;char value expr 2&gt;</literal> is specified, this
     string is used for padding, instead of spaces. (SQL:2023)</para>
 
@@ -765,7 +771,8 @@
     <para><literal>SPACE ( &lt;count&gt; ) </literal></para>
 
     <para>Returns a character string consisting of <literal>&lt;count&gt;
-    </literal>spaces. (JDBC)</para>
+    </literal>spaces. It is empty if <literal>&lt;count&gt;</literal> is
+    negative. (JDBC)</para>
 
     <indexterm significance="preferred" type="sql">
       <primary>SUBSTR function</primary>
