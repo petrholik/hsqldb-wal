@@ -182,6 +182,8 @@ with `hsqldb.nio_data_file=false`.
 - A general error lost the original exception. It is now the cause.
 - `PERFORM CHECK ALL TABLE INDEX` failed with `hsqldb.large_data=true`.
 - A connection that only read data still wrote to the log.
+- On Linux, a server could not be started right after a shutdown now and then, the port
+  was still in use. The next connection failed with "Connection refused".
 
 ## Changes from the original HSQLDB
 
@@ -197,7 +199,7 @@ file. The price is a warning about `sun.misc.Unsafe` on recent Java versions.
 
 ## How it is tested
 
-I added a lot of tests: 134 JUnit tests of the log, crash recovery, checkpoints,
+I added a lot of tests: 136 JUnit tests of the log, crash recovery, checkpoints,
 defragmentation, backups and `ALTER TABLE`, and a round trip that runs all of
 HSQLDB's own SQL scripts, stops the database without a checkpoint, opens it again
 from the log and compares the content.

@@ -1,2 +1,0 @@
-org.hsqldb.test.TestDataCube#testAggregatedReorder2
-org.hsqldb.test.TestDataCube#testFunctionGroupBy2

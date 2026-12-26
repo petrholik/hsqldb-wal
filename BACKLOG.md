@@ -120,6 +120,14 @@ Candidates to report to HSQLDB, each with its test:
 - `CREATE TABLE ... AS (query) WITH DATA` leaves the empty table in the
   schema when the query fails, and it is not in the log. Same in 2.7.3 and
   r6863 (`SchemaStatementReplayTest`).
+- On Linux, `Server.shutdown()` returns while the port is still in use: a
+  closed server socket keeps it until the server thread has left `accept()`.
+  A server started at once on the same port fails with "Address already in
+  use", in about 2.5% of the restarts of 40 servers side by side (235 of
+  9888 with r6863). This was the reason of the tests of `TestDataCube` and
+  `TestStoredProcedure` that failed now and then with "Connection refused".
+  The shutdown waits for the thread now, and the thread of an earlier start
+  does not stop a server that was started again (`ServerRestartTest`).
 
 ## Known upstream behaviour
 

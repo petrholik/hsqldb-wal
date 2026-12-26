@@ -44,6 +44,8 @@ import java.sql.DriverManager;
 import java.util.Enumeration;
 import java.util.Properties;
 import java.util.StringTokenizer;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import org.hsqldb.Database;
 import org.hsqldb.DatabaseManager;
@@ -281,6 +283,9 @@ public class Server implements HsqlSocketRequestHandler, Notified {
 
 //
     private Thread             serverThread;
+
+    // open while the server thread waits for connections
+    private volatile CountDownLatch acceptEnded = new CountDownLatch(0);
     private Throwable          serverError;
     private volatile int       serverState;
     private volatile boolean   isSilent;
@@ -2107,6 +2112,8 @@ public class Server implements HsqlSocketRequestHandler, Notified {
         // At this point, we have a valid server socket and
         // a valid hosted database set, so it's OK to start
         // listening for connections.
+        acceptEnded = new CountDownLatch(1);
+
         setState(ServerConstants.SERVER_STATE_ONLINE);
         print(sw.elapsedTimeToMessage("Startup sequence completed"));
         printServerOnlineMessage();
@@ -2121,10 +2128,14 @@ public class Server implements HsqlSocketRequestHandler, Notified {
              * in that case the socket.close() elsewhere will not
              * interrupt this accept().
              */
-            while (socket != null) {
-                try {
-                    handleConnection(socket.accept());
-                } catch (java.io.InterruptedIOException iioe) {}
+            try {
+                while (socket != null) {
+                    try {
+                        handleConnection(socket.accept());
+                    } catch (java.io.InterruptedIOException iioe) {}
+                }
+            } finally {
+                acceptEnded.countDown();
             }
         } catch (IOException ioe) {
             if (getState() == ServerConstants.SERVER_STATE_ONLINE) {
@@ -2135,7 +2146,34 @@ public class Server implements HsqlSocketRequestHandler, Notified {
         } catch (Throwable t) {
             printWithThread(t.toString());
         } finally {
+            shutdownFromServerThread();
+        }
+    }
+
+    /**
+     * Shuts down this server when its thread ends, unless this is done already.
+     * The server can be started again by then, with another thread.
+     */
+    private synchronized void shutdownFromServerThread() {
+
+        if (Thread.currentThread() == serverThread) {
             shutdown(false);    // or maybe getServerError() != null?
+        }
+    }
+
+    /**
+     * On Linux, a closed server socket keeps its port until the thread that
+     * waits for connections has left accept(). A server started right after the
+     * shutdown of this one could not open the port.
+     */
+    private void waitForServerSocketRelease() {
+
+        try {
+            if (!acceptEnded.await(1, TimeUnit.SECONDS)) {
+                printWithThread("server thread is still in accept()");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
     }
 
@@ -2233,6 +2271,7 @@ public class Server implements HsqlSocketRequestHandler, Notified {
         StopWatch sw = new StopWatch();
 
         releaseServerSocket();
+        waitForServerSocketRelease();
         DatabaseManager.deRegisterServer(this);
 
         if (dbPath != null) {
