@@ -2780,6 +2780,9 @@ public class ParserDQL extends ParserBase {
 
     Expression XreadDynamicParameterOrNull() {
 
+        // the parameter is removed if the parser goes back to this position
+        int position = getPosition();
+
         switch (token.tokenType) {
 
             case Tokens.COLON :
@@ -2791,7 +2794,7 @@ public class ParserDQL extends ParserBase {
                         OpTypes.DYNAMIC_PARAM,
                         pos);
 
-                    compileContext.addParameter(p, getPosition());
+                    compileContext.addParameter(p, position);
 
                     return p;
                 } else if (isUndelimitedSimpleName()) {
@@ -2800,7 +2803,7 @@ public class ParserDQL extends ParserBase {
                         OpTypes.DYNAMIC_PARAM,
                         pos);
 
-                    compileContext.addParameter(p, getPosition());
+                    compileContext.addParameter(p, position);
 
                     Token newToken = new Token();
 
@@ -2821,7 +2824,7 @@ public class ParserDQL extends ParserBase {
                     OpTypes.DYNAMIC_PARAM,
                     pos);
 
-                compileContext.addParameter(p, getPosition());
+                compileContext.addParameter(p, position);
 
                 Token changedToken = new Token();
 
