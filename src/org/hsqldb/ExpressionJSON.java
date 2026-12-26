@@ -260,14 +260,23 @@ public interface ExpressionJSON {
 
     class ExpressionJSONArrayFromQuery extends ExpressionJSONFunction {
 
+        final boolean isJSON;
+
         public ExpressionJSONArrayFromQuery(
                 Expression expressionQuery,
+                boolean isJSON,
                 boolean nullOnNull,
                 Type dataType) {
 
             super(nullOnNull, dataType);
 
-            nodes = new Expression[]{ expressionQuery };
+            this.isJSON = isJSON;
+            nodes       = new Expression[]{ expressionQuery };
+        }
+
+        boolean equals(Expression other) {
+            return super.equals(other)
+                   && isJSON == ((ExpressionJSONArrayFromQuery) other).isJSON;
         }
 
         public Object getValue(Session session) {
@@ -280,7 +289,7 @@ public interface ExpressionJSON {
                 sb,
                 values,
                 nodes[LEFT].dataType,
-                false,
+                isJSON,
                 nullOnNull);
 
             return getResult(session, sb);

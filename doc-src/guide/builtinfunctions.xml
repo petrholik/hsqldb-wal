@@ -1053,18 +1053,23 @@
     <para>The optional <literal>&lt;JSON constructor null clause&gt;</literal>
     indicates whether NULL values are represented as JSON nulls or are omitted
     from the result. The default behaviour is <literal>ABSENT ON
-    NULL</literal> for <literal>JSON_ARRAY</literal>, and <literal>NULL ON
-    NULL</literal> for <literal>JSON_OBJECT</literal>.</para>
+    NULL</literal> for <literal>JSON_ARRAYAGG</literal>, and <literal>NULL ON
+    NULL</literal> for the other functions.</para>
 
     <para><literal>&lt;JSON null clause&gt; ::= NULL ON NULL | ABSENT ON
     NULL</literal></para>
 
     <para>The optional <literal>&lt;JSON output clause&gt;</literal> allows
-    you to change the maximum length of the returned string from the default
-    32K bytes.</para>
+    you to change the maximum length of the returned string or to return a
+    CLOB.</para>
 
-    <para><literal>&lt;JSON output clause&gt; ::= RETURNING
-    VARCHAR(N)</literal></para>
+    <para><literal>&lt;JSON output clause&gt; ::= RETURNING { VARCHAR(N) |
+    CLOB }</literal></para>
+
+    <para>The name of a member of a JSON object can be an expression of any
+    type and is converted to a string. A name cannot be NULL. The rows with a
+    NULL name are omitted from the result of
+    <literal>JSON_OBJECTAGG</literal>.</para>
 
     <para>JSON function calls can be nested to construct more complex objects
     containing arrays, objects, and arrays of objects.</para>
@@ -1076,14 +1081,14 @@
     <simpara><emphasis role="bold">JSON_ARRAY</emphasis></simpara>
 
     <para><literal>JSON_ARRAY ( &lt;JSON value expr&gt;, ... [&lt;JSON null
-    caluse&gt;] [&lt;JSON output caluse&gt;])</literal></para>
+    clause&gt;] [&lt;JSON output clause&gt;])</literal></para>
 
     <para>The first form of <literal>JSON_ARRAY</literal> is a variable
     argument function, It converts the values from a series of value
     expression into a single JSON array.</para>
 
     <para><literal>JSON_ARRAY ( &lt;query expression&gt; [ FORMAT JSON ]
-    [&lt;JSON null caluse&gt;] [&lt;JSON output caluse&gt;])</literal></para>
+    [&lt;JSON null clause&gt;] [&lt;JSON output clause&gt;])</literal></para>
 
     <para>The second form of <literal>JSON_ARRAY</literal> converts the values
     from a single &lt;query expression&gt; into a JSON array.
@@ -1115,7 +1120,8 @@ C1
     <simpara><emphasis role="bold">JSON_ARRAYAGG</emphasis></simpara>
 
     <para><literal>JSON_ARRAYAGG ( &lt;JSON value expr&gt; [&lt;order by
-    clause&gt;] [&lt;JSON null caluse&gt;] )</literal></para>
+    clause&gt;] [&lt;JSON null clause&gt;] [&lt;JSON output clause&gt;]
+    )</literal></para>
 
     <para><literal>JSON_ARRAYAGG</literal> is an aggregate function similar to
     the <literal>ARRAY_AGG</literal> SQL function, It evaluates a value
@@ -1140,7 +1146,8 @@ C1
     <simpara><emphasis role="bold">JSON_OBJECT</emphasis></simpara>
 
     <para><literal>JSON_OBJECT ( &lt;JSON name and value&gt;, ... [&lt;JSON
-    null caluse&gt;] [ { WITH | WITHOUT } UNIQUE [ KEYS] ] )</literal></para>
+    null clause&gt;] [ { WITH | WITHOUT } UNIQUE [ KEYS] ] [&lt;JSON output
+    clause&gt;] )</literal></para>
 
     <para><literal>JSON_OBJECT</literal> is a variable argument function, It
     combines a series of keys and values into a single JSON object. Returns a
@@ -1183,7 +1190,8 @@ SWE        {"SWE":"Sweden"}
     <simpara><emphasis role="bold">JSON_OBJECTAGG</emphasis></simpara>
 
     <para><literal>JSON_OBJECTAGG ( &lt;JSON name and value&gt; [&lt;JSON null
-    caluse&gt;] [ { WITH | WITHOUT } UNIQUE [ KEYS] ] )</literal></para>
+    clause&gt;] [ { WITH | WITHOUT } UNIQUE [ KEYS] ] [&lt;JSON output
+    clause&gt;] )</literal></para>
 
     <para><literal>JSON_OBJECTAGG</literal> is an aggregate function similar
     to the <literal>ARRAY_AGG</literal> SQL function, It constructs a JSON

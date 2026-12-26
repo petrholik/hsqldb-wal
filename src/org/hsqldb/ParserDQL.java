@@ -2356,6 +2356,7 @@ public class ParserDQL extends ParserBase {
                             || token.tokenType == Tokens.OFFSET
                             || token.tokenType == Tokens.FETCH;
             boolean minus    = token.tokenType == Tokens.MINUS_EXCEPT;
+            boolean json     = !hasAs && isJSONClause();
             int     position = getPosition();
 
             alias = HsqlNameManager.getSimpleName(
@@ -2376,6 +2377,12 @@ public class ParserDQL extends ParserBase {
                     rewind(position);
                 }
             } else if (!hasAs && minus) {
+                rewind(position);
+            } else if (json) {
+
+                // after the query of JSON_ARRAY
+                alias = null;
+
                 rewind(position);
             }
         }
@@ -3460,52 +3467,21 @@ public class ParserDQL extends ParserBase {
 
         HsqlArrayList<Expression> list       = new HsqlArrayList<>();
         Expression                qe         = null;
+        boolean                   isJSON     = false;
         boolean                   nullOnNull = true;
         Type                      dataType   = Type.SQL_VARCHAR_LONG;
 
         readThis(Tokens.OPENBRACKET);
 
-        int position = getPosition();
+        if (token.tokenType != Tokens.CLOSEBRACKET && !isJSONClause()) {
+            qe = readJSONQueryOrNull();
 
-        loop:
-        while (true) {
-            Expression value;
-
-            switch (token.tokenType) {
-
-                case Tokens.ABSENT :
-                case Tokens.NULL :
-                case Tokens.CLOSEBRACKET :
-                    break loop;
-
-                case Tokens.COMMA :
-                    if (list.isEmpty()) {
-                        throw unexpectedToken();
-                    }
-
-                    read();
-            }
-
-            try {
-                value = XreadValueExpression();
-
-                list.add(value);
-            } catch (HsqlException e) {
-                if (list.size() > 0) {
-                    throw e;
-                }
-
-                rewind(position);
-                break loop;
-            }
-        }
-
-        if (list.isEmpty()) {
-            if (token.tokenType != Tokens.CLOSEBRACKET) {
-                TableDerived td = XreadSubqueryTableBody(
-                    OpTypes.ARRAY_SUBQUERY);
-
-                qe = new Expression(OpTypes.ARRAY_SUBQUERY, td);
+            if (qe == null) {
+                do {
+                    list.add(readJSONValue());
+                } while (readIfThis(Tokens.COMMA));
+            } else {
+                isJSON = readIfFormatJSON();
             }
         }
 
@@ -3525,6 +3501,7 @@ public class ParserDQL extends ParserBase {
         } else {
             return new ExpressionJSON.ExpressionJSONArrayFromQuery(
                 qe,
+                isJSON,
                 nullOnNull,
                 dataType);
         }
@@ -3540,7 +3517,7 @@ public class ParserDQL extends ParserBase {
 
         readThis(Tokens.OPENBRACKET);
 
-        valueExpr = XreadValueExpression();
+        valueExpr = readJSONValue();
 
         if (token.tokenType == Tokens.ORDER) {
             read();
@@ -3583,61 +3560,12 @@ public class ParserDQL extends ParserBase {
         Type                      dataType   = Type.SQL_VARCHAR_LONG;
 
         readThis(Tokens.OPENBRACKET);
-        loop:
-        while (true) {
-            Expression nameExpr;
-            Expression valueExpr;
-            boolean    isKey = false;
 
-            switch (token.tokenType) {
-
-                case Tokens.ABSENT :
-                case Tokens.NULL :
-                case Tokens.WITH :
-                case Tokens.WITHOUT :
-                case Tokens.CLOSEBRACKET :
-                    break loop;
-
-                case Tokens.COMMA :
-                    if (list.isEmpty()) {
-                        throw unexpectedToken();
-                    }
-
-                    read();
-            }
-
-            if (readIfThis(Tokens.KEY)) {
-                isKey = true;
-            }
-
-            int position = getPosition();
-
-            nameExpr = XreadValueExpression();
-
-            if (nameExpr.opType == OpTypes.JSON_FUNCTION) {
-                rewind(position);
-
-                throw unexpectedToken();
-            }
-
-            if (!readIfThis(Tokens.VALUE)) {
-                if (isKey) {
-                    throw unexpectedToken();
-                }
-
-                readThis(Tokens.COLON);
-            }
-
-            valueExpr = XreadValueExpression();
-
-            if (readIfThis(Tokens.FORMAT)) {
-                readThis(Tokens.JSON);
-
-                valueExpr = new ExpressionJSON.ExpressionJSONWrapper(valueExpr);
-            }
-
-            list.add(nameExpr);
-            list.add(valueExpr);
+        if (token.tokenType != Tokens.CLOSEBRACKET && !isJSONClause()) {
+            do {
+                list.add(readJSONName());
+                list.add(readJSONValue());
+            } while (readIfThis(Tokens.COMMA));
         }
 
         nullOnNull = readJSONNullClause(nullOnNull);
@@ -3660,7 +3588,6 @@ public class ParserDQL extends ParserBase {
 
         boolean                  nullOnNull = true;
         boolean                  uniqueKeys = false;
-        boolean                  isKey      = false;
         Type                     dataType   = Type.SQL_VARCHAR_LONG;
         Expression               nameExpr;
         Expression               valueExpr;
@@ -3669,29 +3596,8 @@ public class ParserDQL extends ParserBase {
 
         readThis(Tokens.OPENBRACKET);
 
-        int position = getPosition();
-
-        if (readIfThis(Tokens.KEY)) {
-            isKey = true;
-        }
-
-        nameExpr = XreadValueExpression();
-
-        if (nameExpr.opType == OpTypes.JSON_FUNCTION) {
-            rewind(position);
-
-            throw unexpectedToken();
-        }
-
-        if (!readIfThis(Tokens.VALUE)) {
-            if (isKey) {
-                throw unexpectedToken();
-            }
-
-            readThis(Tokens.COLON);
-        }
-
-        valueExpr  = XreadValueExpression();
+        nameExpr     = readJSONName();
+        valueExpr    = readJSONValue();
         arrayAggName = new ExpressionArrayAggregate(
             OpTypes.ARRAY_AGG,
             false,
@@ -3729,6 +3635,170 @@ public class ParserDQL extends ParserBase {
             nullOnNull,
             uniqueKeys,
             dataType);
+    }
+
+    /**
+     * Reads the name of a member and the colon or VALUE after it.
+     */
+    private Expression readJSONName() {
+
+        int     position = getPosition();
+        boolean isKey    = readIfThis(Tokens.KEY);
+
+        // a column with the name KEY
+        if (isKey
+                && (token.tokenType == Tokens.COLON
+                    || token.tokenType == Tokens.VALUE
+                    || token.tokenType == Tokens.PERIOD)) {
+            rewind(position);
+
+            isKey = false;
+        }
+
+        position = getPosition();
+
+        Expression e = XreadValueExpression();
+
+        if (e.opType == OpTypes.JSON_FUNCTION) {
+            rewind(position);
+
+            throw unexpectedToken();
+        }
+
+        if (!readIfThis(Tokens.VALUE)) {
+            if (isKey) {
+                throw unexpectedToken();
+            }
+
+            readThis(Tokens.COLON);
+        }
+
+        return e;
+    }
+
+    private Expression readJSONValue() {
+
+        Expression e = XreadValueExpression();
+
+        return readIfFormatJSON()
+               ? new ExpressionJSON.ExpressionJSONWrapper(e)
+               : e;
+    }
+
+    /**
+     * Reads the query of JSON_ARRAY. A query that starts with a parenthesis is
+     * a value, unless it is a part of a longer query.
+     */
+    private Expression readJSONQueryOrNull() {
+
+        int position = getPosition();
+
+        switch (token.tokenType) {
+
+            case Tokens.OPENBRACKET :
+                XreadValueExpression();
+
+                switch (token.tokenType) {
+
+                    case Tokens.EXCEPT :
+                    case Tokens.FETCH :
+                    case Tokens.INTERSECT :
+                    case Tokens.LIMIT :
+                    case Tokens.MINUS_EXCEPT :
+                    case Tokens.OFFSET :
+                    case Tokens.ORDER :
+                    case Tokens.UNION :
+                        rewind(position);
+                        break;
+
+                    default :
+                        rewind(position);
+
+                        return null;
+                }
+
+                break;
+
+            case Tokens.SELECT :
+            case Tokens.TABLE :
+            case Tokens.VALUES :
+            case Tokens.WITH :
+                break;
+
+            default :
+                return null;
+        }
+
+        return new Expression(
+            OpTypes.ARRAY_SUBQUERY,
+            XreadSubqueryTableBody(OpTypes.ARRAY_SUBQUERY));
+    }
+
+    private boolean readIfFormatJSON() {
+
+        if (readIfThis(Tokens.FORMAT)) {
+            readThis(Tokens.JSON);
+
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * True for the clauses after the values of the JSON functions. The first
+     * words are also the names of columns and tables.
+     */
+    private boolean isJSONClause() {
+
+        int     position = getPosition();
+        int     type     = token.tokenType;
+        boolean result   = false;
+
+        if (isDelimitedIdentifier()) {
+            return false;
+        }
+
+        switch (type) {
+
+            case Tokens.FORMAT :
+                read();
+
+                result = token.tokenType == Tokens.JSON;
+                break;
+
+            case Tokens.RETURNING :
+                read();
+
+                result = !isDelimitedIdentifier()
+                         && Type.getTypeNr(token.tokenString)
+                            != Integer.MIN_VALUE;
+                break;
+
+            case Tokens.ABSENT :
+            case Tokens.NULL :
+                read();
+
+                if (readIfThis(Tokens.ON)) {
+                    result = token.tokenType == Tokens.NULL;
+                }
+
+                break;
+
+            case Tokens.WITH :
+            case Tokens.WITHOUT :
+                read();
+
+                result = token.tokenType == Tokens.UNIQUE;
+                break;
+
+            default :
+                return false;
+        }
+
+        rewind(position);
+
+        return result;
     }
 
     boolean readJSONNullClause(boolean defaultValue) {
