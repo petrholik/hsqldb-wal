@@ -585,6 +585,8 @@ public final class NumberType extends Type {
      *  large enough to express any value result, while the scale depends on the
      *  operation:<br>
      *  For ADD/SUBTRACT/DIVIDE, the scale is the larger of the two<br>
+     *  TINYINT/SMALLINT/INTEGER divided by an integral type return INTEGER,
+     *  BIGINT divided by an integral type returns BIGINT<br>
      *  For MULTIPLY, the scale is the sum of the two scales<br>
      */
     public Type getCombinedType(Session session, Type other, int operation) {
@@ -629,7 +631,8 @@ public final class NumberType extends Type {
         if (operation != OpTypes.DIVIDE || session.database.sqlAvgScale == 0) {
             int sum;
 
-            if (operation == OpTypes.DIVIDE) {
+            if (operation == OpTypes.DIVIDE
+                    && ((NumberType) other).typeWidth <= BIGINT_WIDTH) {
                 sum = typeWidth;
             } else {
                 sum = typeWidth + ((NumberType) other).typeWidth;
@@ -1704,14 +1707,21 @@ public final class NumberType extends Type {
             case Types.TINYINT :
             case Types.SQL_SMALLINT :
             case Types.SQL_INTEGER : {
-                int ai = ((Number) a).intValue();
-                int bi = ((Number) b).intValue();
+                long al = ((Number) a).longValue();
+                long bl = ((Number) b).longValue();
 
-                if (bi == 0) {
+                if (bl == 0) {
                     throw Error.error(ErrorCode.X_22012);
                 }
 
-                return ValuePool.getInt(ai / bi);
+                // the divisor can be a BIGINT
+                long value = al / bl;
+
+                if (value > Integer.MAX_VALUE) {
+                    throw Error.error(ErrorCode.X_22003);
+                }
+
+                return ValuePool.getInt((int) value);
             }
 
             case Types.SQL_BIGINT : {
@@ -1720,6 +1730,10 @@ public final class NumberType extends Type {
 
                 if (bl == 0) {
                     throw Error.error(ErrorCode.X_22012);
+                }
+
+                if (al == Long.MIN_VALUE && bl == -1) {
+                    throw Error.error(ErrorCode.X_22003);
                 }
 
                 return ValuePool.getLong(al / bl);
@@ -1739,22 +1753,51 @@ public final class NumberType extends Type {
         a = truncate(a, scale);
         b = ((NumberType) otherType).truncate(b, otherType.scale);
 
-        Object temp = divide(null, a, b);
+        // the type of the divisor can be wider than this type
+        NumberType type  = (NumberType) getAggregateType(otherType);
+        Object     value;
 
-        switch (typeCode) {
+        switch (type.typeCode) {
 
             case Types.SQL_REAL :
             case Types.SQL_FLOAT :
-            case Types.SQL_DOUBLE :
+            case Types.SQL_DOUBLE : {
+                double ad = ((Number) a).doubleValue();
+                double bd = ((Number) b).doubleValue();
+
+                if (bd == 0) {
+                    throw Error.error(ErrorCode.X_22012);
+                }
+
+                value = ValuePool.getDouble(Double.doubleToLongBits(ad % bd));
+                break;
+            }
+
             case Types.SQL_NUMERIC :
-            case Types.SQL_DECIMAL :
-                temp = truncate(temp, 0);
+            case Types.SQL_DECIMAL : {
+                BigDecimal bd = convertToDecimal(b);
+
+                if (bd.signum() == 0) {
+                    throw Error.error(ErrorCode.X_22012);
+                }
+
+                value = convertToDecimal(a).remainder(bd);
+                break;
+            }
+
+            default : {
+                long al = ((Number) a).longValue();
+                long bl = ((Number) b).longValue();
+
+                if (bl == 0) {
+                    throw Error.error(ErrorCode.X_22012);
+                }
+
+                value = type.convertToDefaultType(null, Long.valueOf(al % bl));
+            }
         }
 
-        temp = multiply(temp, b);
-        temp = subtract(session, a, temp, this);
-
-        return otherType.convertToType(null, temp, this);
+        return otherType.convertToType(null, value, type);
     }
 
     public Object absolute(Object a) {

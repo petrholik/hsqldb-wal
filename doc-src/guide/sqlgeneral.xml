@@ -942,7 +942,11 @@
       are divided, the result is a value with a scale (number of digits to the
       right of the decimal point) equal to the larger of the scales of the two
       terms. The precision for both operations is calculated (usually
-      increased) to allow all possible results.</para>
+      increased) to allow all possible results. When an integral value is
+      divided by an integral value, the result has the type of the first term
+      and no digits to the right of the decimal point: <literal>10/4</literal>
+      equals <literal>2</literal>, while <literal>10/2.5</literal> equals
+      <literal>4.0</literal>.</para>
 
       <para>The distinction between DOUBLE and DECIMAL is important when a
       division takes place. For example, <literal>10.0/8.0</literal> (DECIMAL)
