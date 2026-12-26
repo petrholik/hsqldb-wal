@@ -1386,6 +1386,14 @@ public class Expression implements Cloneable {
     /**
      * Returns the data type
      */
+    /**
+     * Returns true while a database is opened. A definition of an older
+     * version that is not valid now must not prevent this.
+     */
+    static boolean isOpening(Session session) {
+        return session.isProcessingScript() || session.isProcessingLog();
+    }
+
     public Type getDataType() {
         return dataType;
     }

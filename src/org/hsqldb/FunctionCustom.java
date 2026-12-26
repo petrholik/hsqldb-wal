@@ -1432,6 +1432,10 @@ public class FunctionCustom extends FunctionSQL {
                 if (nodes[0] == null) {
                     return Double.valueOf(session.random());
                 } else {
+                    if (data[0] == null) {
+                        return null;
+                    }
+
                     data[0] = Type.SQL_BIGINT.convertToType(
                         session,
                         data[0],
@@ -1455,16 +1459,17 @@ public class FunctionCustom extends FunctionSQL {
                     DateTimeType type = (DateTimeType) dataType;
 
                     if (nodes.length > 1 && nodes[1] != null) {
-                        if (data[1] == null) {
+                        String unit = getStringArgument(session, data, 1);
+
+                        if (unit == null) {
                             return null;
                         }
 
-                        part = HsqlDateTime.toStandardIntervalPart(
-                            (String) data[1]);
-                    }
+                        part = HsqlDateTime.toStandardIntervalPart(unit);
 
-                    if (part < 0) {
-                        throw Error.error(ErrorCode.X_42566, (String) data[1]);
+                        if (part < 0) {
+                            throw Error.error(ErrorCode.X_42566, unit);
+                        }
                     }
 
                     return funcType == FUNC_ROUND
@@ -1542,10 +1547,10 @@ public class FunctionCustom extends FunctionSQL {
                             return DateFormat.toFormattedDate(
                                 (DateTimeType) nodes[0].dataType,
                                 data[0],
-                                (String) data[1]);
+                                getStringArgument(session, data, 1));
                         } else {
                             NumberFormat formatter = new NumberFormat(
-                                (String) data[1]);
+                                getStringArgument(session, data, 1));
 
                             return formatter.format((Number) data[0]);
                         }
@@ -1588,12 +1593,12 @@ public class FunctionCustom extends FunctionSQL {
                 if (dateTimeFormatter == null) {
                     value = DateFormat.toDate(
                         (DateTimeType) dataType,
-                        (String) data[0],
-                        (String) data[1]);
+                        getStringArgument(session, data, 0),
+                        getStringArgument(session, data, 1));
                 } else {
                     value = DateFormat.toDate(
                         (DateTimeType) dataType,
-                        (String) data[0],
+                        getStringArgument(session, data, 0),
                         dateTimeFormatter);
                 }
 
@@ -2719,7 +2724,8 @@ public class FunctionCustom extends FunctionSQL {
                     session,
                     data[0],
                     nodes[0].dataType);
-                int day = DateTimeType.getDayOfWeek((String) data[1]);
+                int day = DateTimeType.getDayOfWeek(
+                    getTextArgument(session, data, 1));
 
                 return DateTimeType.nextDayOfWeek(session, date, day);
             }
@@ -2729,18 +2735,7 @@ public class FunctionCustom extends FunctionSQL {
                     return null;
                 }
 
-                Object st = Type.SQL_VARCHAR.trim(
-                    session,
-                    data[1],
-                    ' ',
-                    true,
-                    true);
-
-                st = Type.SQL_VARCHAR.upper(session, st);
-                st = Type.SQL_VARCHAR.convertToDefaultType(session, st);
-
-                int token    = Tokens.get((String) st);
-                int typeCode = IntervalType.getFieldNameTypeForToken(token);
+                int typeCode = getIntervalPart(session, data, 1);
 
                 switch (typeCode) {
 
@@ -2764,18 +2759,7 @@ public class FunctionCustom extends FunctionSQL {
                     return null;
                 }
 
-                Object st = Type.SQL_VARCHAR.trim(
-                    session,
-                    data[1],
-                    ' ',
-                    true,
-                    true);
-
-                st = Type.SQL_VARCHAR.upper(session, st);
-                st = Type.SQL_VARCHAR.convertToDefaultType(session, st);
-
-                int token    = Tokens.get((String) st);
-                int typeCode = IntervalType.getFieldNameTypeForToken(token);
+                int typeCode = getIntervalPart(session, data, 1);
 
                 switch (typeCode) {
 
@@ -2833,7 +2817,7 @@ public class FunctionCustom extends FunctionSQL {
 
                 return Type.SQL_INTERVAL_DAY_TO_SECOND_MAX_PRECISION.convertToType(
                     session,
-                    data[0],
+                    getTextArgument(session, data, 0),
                     Type.SQL_VARCHAR);
             }
 
@@ -2844,7 +2828,7 @@ public class FunctionCustom extends FunctionSQL {
 
                 return Type.SQL_INTERVAL_YEAR_TO_MONTH_MAX_PRECISION.convertToType(
                     session,
-                    data[0],
+                    getTextArgument(session, data, 0),
                     Type.SQL_VARCHAR);
             }
 
@@ -3380,11 +3364,16 @@ public class FunctionCustom extends FunctionSQL {
 
                 if (nodes[0].dataType.isDateTimeType()) {
                     if (!single) {
+                        if (nodes[1].dataType == null) {
+                            nodes[1].dataType = Type.SQL_VARCHAR_DEFAULT;
+                        }
+
                         if (!nodes[1].dataType.isCharacterType()) {
                             throw Error.error(ErrorCode.X_42566);
                         }
 
-                        if (nodes[1].opType == OpTypes.VALUE) {
+                        if (nodes[1].opType == OpTypes.VALUE
+                                && nodes[1].valueData != null) {
                             String value = (String) nodes[1].valueData;
                             int part = HsqlDateTime.toStandardIntervalPart(
                                 value);
@@ -4450,6 +4439,15 @@ public class FunctionCustom extends FunctionSQL {
                     nodes[1].dataType = Type.SQL_VARCHAR;
                 }
 
+                if (!nodes[0].dataType.isDateTimeType()
+                        && !nodes[0].dataType.isCharacterType()) {
+                    checkOpening(session);
+                }
+
+                if (!nodes[1].dataType.isCharacterType()) {
+                    checkOpening(session);
+                }
+
                 dataType = Type.SQL_TIMESTAMP_NO_FRACTION;
                 break;
 
@@ -4518,12 +4516,20 @@ public class FunctionCustom extends FunctionSQL {
                     nodes[0].dataType = Type.SQL_VARCHAR;
                 }
 
+                if (!nodes[0].dataType.isCharacterType()) {
+                    checkOpening(session);
+                }
+
                 dataType = Type.SQL_INTERVAL_DAY_TO_SECOND_MAX_PRECISION;
                 break;
 
             case FUNC_TO_YMINTERVAL :
                 if (nodes[0].dataType == null) {
                     nodes[0].dataType = Type.SQL_VARCHAR;
+                }
+
+                if (!nodes[0].dataType.isCharacterType()) {
+                    checkOpening(session);
                 }
 
                 dataType = Type.SQL_INTERVAL_YEAR_TO_MONTH_MAX_PRECISION;
@@ -4951,6 +4957,11 @@ public class FunctionCustom extends FunctionSQL {
 
     private static int getTSIToken(String string) {
 
+        // the unit must be a constant
+        if (string == null) {
+            throw Error.error(ErrorCode.X_42566);
+        }
+
         int part = tsiTokensForStringPart.get(
             string.toLowerCase(Locale.ENGLISH),
             -1);
@@ -5301,6 +5312,67 @@ public class FunctionCustom extends FunctionSQL {
         }
 
         return value.getBytes(session, 0, (int) length);
+    }
+
+    /**
+     * Refuses an argument of a wrong type in a new statement. In a definition
+     * of an older version, the function fails when it is called.
+     */
+    private static void checkOpening(Session session) {
+
+        if (!isOpening(session)) {
+            throw Error.error(ErrorCode.X_42563);
+        }
+    }
+
+    /**
+     * Returns an argument that must be a text.
+     */
+    private static String getTextArgument(
+            Session session,
+            Object[] data,
+            int index) {
+
+        if (data[index] instanceof String || data[index] instanceof ClobData) {
+            return getStringArgument(session, data, index);
+        }
+
+        throw Error.error(ErrorCode.X_42563);
+    }
+
+    /**
+     * Returns the type code of the interval with the given name.
+     */
+    private static int getIntervalPart(
+            Session session,
+            Object[] data,
+            int index) {
+
+        String name = getStringArgument(session, data, index).trim();
+
+        switch (Tokens.get(name.toUpperCase(Locale.ENGLISH))) {
+
+            case Tokens.YEAR :
+                return Types.SQL_INTERVAL_YEAR;
+
+            case Tokens.MONTH :
+                return Types.SQL_INTERVAL_MONTH;
+
+            case Tokens.DAY :
+                return Types.SQL_INTERVAL_DAY;
+
+            case Tokens.HOUR :
+                return Types.SQL_INTERVAL_HOUR;
+
+            case Tokens.MINUTE :
+                return Types.SQL_INTERVAL_MINUTE;
+
+            case Tokens.SECOND :
+                return Types.SQL_INTERVAL_SECOND;
+
+            default :
+                throw Error.error(ErrorCode.X_42566, name);
+        }
     }
 
     /**
