@@ -612,7 +612,9 @@ public class QueryExpression implements RangeGroup {
             return getResultRecursive(session);
         }
 
+        // all the rows are needed when they are sorted or skipped here
         int currentMaxRows = unionType == UNION_ALL
+                             && sortAndSlice == SortAndSlice.noSort
                              ? maxRows
                              : 0;
         Result first = leftQueryExpression.getResult(session, currentMaxRows);
@@ -707,7 +709,7 @@ public class QueryExpression implements RangeGroup {
             navigator.sortOrderUnion(sortAndSlice);
         }
 
-        if (sortAndSlice.hasLimit()) {
+        if (sortAndSlice.hasLimit() || maxRows != 0) {
             int[] limits = sortAndSlice.getLimits(session, this, maxRows);
 
             navigator.trim(limits[0], limits[1]);
