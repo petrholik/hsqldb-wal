@@ -127,7 +127,7 @@ public class ExpressionArithmetic extends Expression {
                 break;
 
             case OpTypes.NEGATE :
-                sb.append('-').append(left);
+                sb.append('-').append(getSignedSQL(left));
                 break;
 
             case OpTypes.ADD :
@@ -135,7 +135,24 @@ public class ExpressionArithmetic extends Expression {
                 break;
 
             case OpTypes.SUBTRACT :
-                sb.append(left).append('-').append(right);
+                if (dataType != null
+                        && dataType.isIntervalType()
+                        && nodes[LEFT].dataType != null
+                        && nodes[LEFT].dataType.isDateTimeType()) {
+
+                    // the type of the difference is a part of the expression
+                    sb.append('(')
+                      .append(left)
+                      .append('-')
+                      .append(right)
+                      .append(')')
+                      .append(
+                          dataType.getTypeDefinition()
+                                  .substring(Tokens.T_INTERVAL.length()));
+                    break;
+                }
+
+                sb.append(left).append('-').append(getSignedSQL(right));
                 break;
 
             case OpTypes.MULTIPLY :
@@ -155,6 +172,15 @@ public class ExpressionArithmetic extends Expression {
         }
 
         return sb.toString();
+    }
+
+    /**
+     * Two minus signs start a comment.
+     */
+    private static String getSignedSQL(String sql) {
+        return sql.startsWith("-")
+               ? '(' + sql + ')'
+               : sql;
     }
 
     protected String describe(Session session, int blanks) {

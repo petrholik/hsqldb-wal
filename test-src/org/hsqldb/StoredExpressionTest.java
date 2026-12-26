@@ -179,10 +179,15 @@ public class StoredExpressionTest extends TestCase {
         }
 
         for (int i = 0; i < expressions.length; i++) {
-            String e = expressions[i];
+            int    index = expressions[i].indexOf(" # ");
+            String e     = index < 0
+                           ? expressions[i]
+                           : expressions[i].substring(0, index);
 
             try {
-                types[i] = type(e);
+                types[i] = index < 0
+                           ? type(e)
+                           : expressions[i].substring(index + 3);
 
                 expected.add(values("SELECT CAST(" + e + " AS " + types[i]
                                     + ") FROM t ORDER BY id"));
@@ -239,6 +244,242 @@ public class StoredExpressionTest extends TestCase {
                              refused);
             }
         }
+    }
+
+    /** two minus signs start a comment */
+    public void testMinus() throws Exception {
+        check(
+            "x - (-5)",
+            "x - -5",
+            "- (-5) - x",
+            "-(-x)",
+            "-(x - -3)",
+            "x - (-n)",
+            "5 - -x",
+            "x - CAST(-3 AS DECIMAL(5,2))",
+            "db - (-1.5E0)",
+            "x - (-3 - -2)",
+            "x + -5",
+            "x * -5",
+            "d - INTERVAL '-1' DAY",
+            "d - (-iv)",
+            "d - -INTERVAL '1' DAY",
+            "CASE WHEN x > -5 THEN -5 ELSE - (-5) END");
+    }
+
+    /** the interval type of the difference is a part of the expression */
+    public void testDatetimeDifference() throws Exception {
+        check(
+            "(d - TIMESTAMP '2020-01-01 00:00:00') DAY(5) #"
+            + " INTERVAL DAY(5)",
+            "(d - TIMESTAMP '2020-01-01 00:00:00') YEAR #"
+            + " INTERVAL YEAR",
+            "(d - TIMESTAMP '2020-01-01 00:00:00') YEAR TO"
+            + " MONTH # INTERVAL YEAR TO MONTH",
+            "(d - TIMESTAMP '2020-01-01 00:00:00') MONTH(4) #"
+            + " INTERVAL MONTH(4)",
+            "(d - TIMESTAMP '2020-01-01 00:00:00') DAY(5) TO"
+            + " SECOND(3) # INTERVAL DAY(5) TO SECOND(3)",
+            "(d - TIMESTAMP '2020-01-01 00:00:00') DAY(5) TO"
+            + " SECOND # INTERVAL DAY(5) TO SECOND",
+            "(d - TIMESTAMP '2020-01-01 00:00:00') DAY(5) TO"
+            + " SECOND(9) # INTERVAL DAY(5) TO SECOND(9)",
+            "(d - TIMESTAMP '2020-01-01 00:00:00')"
+            + " SECOND(10,4) # INTERVAL SECOND(10,4)",
+            "(d - TIMESTAMP '2020-01-01 00:00:00') HOUR(6) TO"
+            + " MINUTE # INTERVAL HOUR(6) TO MINUTE",
+            "(d - TIMESTAMP '2020-01-01 00:00:00') MINUTE(8)"
+            + " TO SECOND(0) # INTERVAL MINUTE(8) TO SECOND(0)",
+            "-((d - TIMESTAMP '2020-01-01 00:00:00') DAY(5)"
+            + " TO SECOND(3)) # INTERVAL DAY(5) TO SECOND(3)",
+            "(dt - DATE '2020-01-01') DAY(6) # INTERVAL"
+            + " DAY(6)",
+            "(tm - TIME '01:00:00') MINUTE(5) # INTERVAL"
+            + " MINUTE(5)",
+            "(z - TIMESTAMP '2020-01-01 00:00:00+1:00')"
+            + " DAY(6) # INTERVAL DAY(6)",
+            "CAST((d - TIMESTAMP '2020-01-01 00:00:00')"
+            + " DAY(5) AS INT)",
+            "d + (d - TIMESTAMP '2024-01-01 00:00:00') DAY(5)",
+            "TIMESTAMP '2025-01-01 00:00:00' - (d - TIMESTAMP"
+            + " '2024-01-01 00:00:00') DAY(5)",
+            "CASE WHEN (d - TIMESTAMP '2020-01-01 00:00:00')"
+            + " DAY(5) > INTERVAL '100' DAY(5) THEN 1 ELSE 0"
+            + " END",
+            "EXTRACT(DAY FROM (d - TIMESTAMP '2020-01-01"
+            + " 00:00:00') DAY(5) TO SECOND)");
+    }
+
+    /** functions with their own syntax */
+    public void testFunctions() throws Exception {
+        check(
+            "OVERLAY(s PLACING 'zz' FROM 1 FOR 2)",
+            "OVERLAY(s PLACING 'zz' FROM 2)",
+            "OVERLAY(s PLACING c FROM ABS(x) FOR id)",
+            "OVERLAY(s PLACING 'zz' FROM 1 FOR 2 USING"
+            + " CHARACTERS)",
+            "OVERLAY(bn PLACING X'0a' FROM 1 FOR 1)",
+            "INSERT(s, 2, 3, c)",
+            "INSERT(s, id, 0, 'q')",
+            "CONCAT_WS(',', s, 'a', c, 'b''c')",
+            "CONCAT_WS('''', s, c)",
+            "CONCAT_WS(s, 'a', c)",
+            "CONCAT_WS(',', CONCAT_WS(';', s, c), 'a')",
+            "CAST(COALESCE(d, TIMESTAMP '2020-02-01 00:00:00') AS"
+            + " VARCHAR(30) FORMAT 'YYYY\"it''s\"MM')",
+            "CAST('2020-02-01' AS DATE FORMAT 'YYYY-MM-DD')",
+            "TIMESTAMP_WITH_ZONE(1000000)",
+            "TIMESTAMP_WITH_ZONE(x + 1000)",
+            "DATE_ADD(d, INTERVAL '1' DAY)",
+            "DATE_SUB(d, INTERVAL '-1' DAY)",
+            "DATE_SUB(DATE_ADD(d, INTERVAL '1' MONTH),"
+            + " INTERVAL '1' DAY)",
+            "CASE WHEN DATE_ADD(d, INTERVAL '1' DAY) > d THEN"
+            + " 1 ELSE 0 END");
+    }
+
+    /** a table with this predicate could not be written */
+    public void testOverlaps() throws Exception {
+        check(
+            "CASE WHEN (d, INTERVAL '1' DAY) OVERLAPS"
+            + " (TIMESTAMP '2024-03-15 00:00:00', INTERVAL '20'"
+            + " HOUR) THEN 1 ELSE 0 END",
+            "CASE WHEN (d, TIMESTAMP '2030-01-01 00:00:00')"
+            + " OVERLAPS (TIMESTAMP '2024-03-15 00:00:00',"
+            + " TIMESTAMP '2025-01-01 00:00:00') THEN 1 ELSE 0"
+            + " END",
+            "CASE WHEN NOT ((d, INTERVAL '1' DAY) OVERLAPS"
+            + " (d, INTERVAL '1' HOUR)) THEN 1 ELSE 0 END",
+            "CASE WHEN (dt, INTERVAL '10' DAY) OVERLAPS (DATE"
+            + " '2024-03-20', DATE '2024-03-25') THEN 1 ELSE 0"
+            + " END",
+            "CASE WHEN (tm, INTERVAL '1' HOUR) OVERLAPS (TIME"
+            + " '11:00:00', TIME '12:00:00') AND x > 1 THEN 1"
+            + " ELSE 0 END");
+    }
+
+    /** a typed NULL is not the literal */
+    public void testNull() throws Exception {
+        check(
+            "CASE WHEN x <> CAST(NULL AS INT) THEN 1 ELSE 0"
+            + " END",
+            "CASE WHEN NOT x <> CAST(NULL AS INT) THEN 1 ELSE"
+            + " 0 END",
+            "CASE WHEN x = CAST(NULL AS INT) THEN 1 ELSE 0"
+            + " END",
+            "CASE WHEN x IS DISTINCT FROM CAST(NULL AS INT)"
+            + " THEN 1 ELSE 0 END",
+            "CASE WHEN b OR CAST(NULL AS BOOLEAN) THEN 1 ELSE"
+            + " 0 END",
+            "CASE WHEN NOT (b AND CAST(NULL AS BOOLEAN)) THEN"
+            + " 1 ELSE 0 END",
+            "CASE WHEN x IN (1, CAST(NULL AS INT), 4) THEN 1"
+            + " ELSE 0 END",
+            "CASE WHEN (x, s) = (CAST(NULL AS INT), 'a') THEN"
+            + " 1 ELSE 0 END",
+            "CASE WHEN x BETWEEN CAST(NULL AS INT) AND 4 THEN"
+            + " 1 ELSE 0 END",
+            "CAST(NULL AS INT) + x",
+            "COALESCE(CAST(NULL AS INT), x)",
+            "CASE WHEN x > 0 THEN NULL ELSE x END",
+            "CASE WHEN x > 0 THEN CAST(NULL AS TIMESTAMP)"
+            + " ELSE d END",
+            "CASE WHEN x > 0 THEN NULL ELSE X'01' END",
+            "CASE WHEN x > 0 THEN NULL ELSE INTERVAL '1' DAY"
+            + " END # INTERVAL DAY",
+            "CASE WHEN x > 0 THEN NULL ELSE TIME"
+            + " '10:00:00+1:00' END",
+            "s || CAST(NULL AS VARCHAR(3))",
+            "CAST(NULL AS UUID) # UUID",
+            "EXTRACT(DAY FROM CAST(NULL AS DATE))",
+            "CARDINALITY(CAST(NULL AS INT ARRAY))",
+            "UPPER(CAST(NULL AS VARCHAR(5)))",
+            "SUBSTRING(s FROM CAST(NULL AS INT))",
+            "GREATEST(x, CAST(NULL AS INT))",
+            "JSON_ARRAY(CAST(NULL AS INT))");
+    }
+
+    /** UUID and VARCHAR constants */
+    public void testTypedConstants() throws Exception {
+        check(
+            "CAST('00000000-0000-0000-0000-000000000001' AS"
+            + " UUID) # UUID",
+            "COALESCE(u,"
+            + " CAST('00000000-0000-0000-0000-000000000001' AS"
+            + " UUID)) # UUID",
+            "CASE WHEN x > 0 THEN u ELSE"
+            + " CAST('00000000-0000-0000-0000-000000000001' AS"
+            + " UUID) END # UUID",
+            "CASE WHEN x > 0 THEN"
+            + " CAST('00000000-0000-0000-0000-000000000002' AS"
+            + " UUID) ELSE"
+            + " CAST('00000000-0000-0000-0000-000000000001' AS"
+            + " UUID) END # UUID",
+            "CASE WHEN u ="
+            + " CAST('00000000-0000-0000-0000-000000000001' AS"
+            + " UUID) THEN 1 ELSE 0 END",
+            "CASE WHEN u IN"
+            + " (CAST('00000000-0000-0000-0000-000000000001' AS"
+            + " UUID), u) THEN 1 ELSE 0 END",
+            "CASE WHEN (u, x) ="
+            + " (CAST('00000000-0000-0000-0000-000000000001' AS"
+            + " UUID), 4) THEN 1 ELSE 0 END",
+            "NULLIF(u,"
+            + " CAST('00000000-0000-0000-0000-000000000001' AS"
+            + " UUID)) # UUID",
+            "CAST(COALESCE(u,"
+            + " CAST('00000000-0000-0000-0000-000000000001' AS"
+            + " UUID)) AS VARCHAR(40))",
+            "OCTET_LENGTH(CAST('00000000-0000-0000-0000-00000"
+            + "0000001' AS UUID))",
+            "CASE WHEN x > 0 THEN CAST('a' AS VARCHAR(5))"
+            + " ELSE CAST('abc' AS VARCHAR(5)) END || '|'",
+            "CASE WHEN x > 0 THEN 'a' ELSE 'abc' END || '|'",
+            "CASE WHEN x > 0 THEN CAST('a' AS CHAR(5)) ELSE s"
+            + " END || '|'",
+            "(CASE x WHEN 4 THEN CAST('a' AS VARCHAR(5)) WHEN"
+            + " -5 THEN CAST('abc' AS VARCHAR(5)) ELSE"
+            + " CAST('zzzzz' AS VARCHAR(5)) END) || '|'",
+            "CASE WHEN x > 0 THEN CAST('' AS VARCHAR(3)) ELSE"
+            + " 'abc' END || '|'",
+            "ARRAY[CAST('a' AS VARCHAR(5)), CAST('abc' AS"
+            + " VARCHAR(5))][1] || '|'",
+            "CAST(1 AS DECIMAL(20,5)) / 3",
+            "CAST(1 AS DOUBLE) / 3",
+            "CAST('a' AS CHAR(5)) || '|'");
+    }
+
+    /** the condition was stored as IS NOT NULL */
+    public void testCompareWithNull() throws Exception {
+
+        st.execute("CREATE TABLE a(x INT, CHECK (x <> NULL))");
+        st.execute("CREATE TABLE b(x INT, CHECK (x <> CAST(NULL AS INT)))");
+        st.execute("CREATE TABLE c(x INT, CHECK (x IS NOT NULL))");
+
+        for (int i = 0; i < 3; i++) {
+            st.execute("INSERT INTO a VALUES (1), (NULL)");
+            st.execute("INSERT INTO b VALUES (1), (NULL)");
+            st.execute("INSERT INTO c VALUES (1)");
+            assertFails("23502", "INSERT INTO c VALUES (NULL)");
+            st.execute("SHUTDOWN");
+            open();
+        }
+    }
+
+    /** a query was accepted in this form, then each INSERT failed */
+    public void testTableRefused() throws Exception {
+
+        for (String e : new String[]{
+            "x IN (UNNEST(ARRAY[1, 2]))", "x NOT IN (UNNEST(ARRAY[1, x]))"
+        }) {
+            assertFails("42512", "CREATE TABLE a(x INT, CHECK (" + e + "))");
+            assertFails("42512", "CREATE TABLE a(x INT, v INT GENERATED ALWAYS"
+                        + " AS (CASE WHEN " + e + " THEN 1 END))");
+        }
+
+        check("CASE WHEN x IN (1, 2, 4) THEN 1 ELSE 0 END",
+              "CASE WHEN (x, id) IN ((4, 1), (-5, 2)) THEN 1 ELSE 0 END",
+              "CASE WHEN x IN (id, 4) THEN 1 ELSE 0 END");
     }
 
     public void testJson() throws Exception {

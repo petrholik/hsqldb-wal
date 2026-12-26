@@ -513,11 +513,7 @@ public class ExpressionLogical extends Expression {
                 return sb.toString();
 
             case OpTypes.NOT_EQUAL :
-                if (Tokens.T_NULL.equals(right)) {
-                    sb.append(left).append(" IS NOT ").append(right);
-                } else {
-                    sb.append(left).append("!=").append(right);
-                }
+                sb.append(left).append("!=").append(right);
 
                 return sb.toString();
 
@@ -607,6 +603,15 @@ public class ExpressionLogical extends Expression {
                   .append(Tokens.UNIQUE)
                   .append(' ')
                   .append(Tokens.FULL)
+                  .append(right);
+
+                return sb.toString();
+
+            case OpTypes.OVERLAPS :
+                sb.append(left)
+                  .append(' ')
+                  .append(Tokens.T_OVERLAPS)
+                  .append(' ')
                   .append(right);
 
                 return sb.toString();

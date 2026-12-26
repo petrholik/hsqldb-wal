@@ -434,6 +434,11 @@ public class Table extends TableBase implements SchemaObject {
             }
 
             if (column.isGenerated()) {
+                Expression e   = column.getGeneratingExpression();
+                String     ddl = e.getType() == OpTypes.VALUE
+                                 ? Expression.getContextSQL(e)
+                                 : e.getSQL();
+
                 sb.append(' ')
                   .append(Tokens.T_GENERATED)
                   .append(' ')
@@ -441,7 +446,7 @@ public class Table extends TableBase implements SchemaObject {
                   .append(' ')
                   .append(Tokens.T_AS)
                   .append(Tokens.T_OPENBRACKET)
-                  .append(column.getGeneratingExpression().getSQL())
+                  .append(ddl)
                   .append(Tokens.T_CLOSEBRACKET);
             }
 

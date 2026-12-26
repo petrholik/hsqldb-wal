@@ -196,6 +196,8 @@ public class Expression implements Cloneable {
         switch (expression.opType) {
 
             case OpTypes.VALUE :
+                return expression.getConstantSQL(false);
+
             case OpTypes.COLUMN :
             case OpTypes.ROW :
             case OpTypes.FUNCTION :
@@ -212,6 +214,29 @@ public class Expression implements Cloneable {
         sb.append('(').append(ddl).append(')');
 
         return sb.toString();
+    }
+
+    /**
+     * A constant with a type that is not the type of its literal.
+     */
+    String getConstantSQL(boolean isCharType) {
+
+        String ddl = getSQL();
+
+        if (opType != OpTypes.VALUE
+                || dataType == null
+                || dataType.typeCode == Types.SQL_ALL_TYPES) {
+            return ddl;
+        }
+
+        if (valueData == null
+                || dataType.isUUIDType()
+                || isCharType && dataType.typeCode == Types.SQL_VARCHAR) {
+            return Tokens.T_CAST + '(' + ddl + ' ' + Tokens.T_AS + ' '
+                   + dataType.getTypeDefinition() + ')';
+        }
+
+        return ddl;
     }
 
     /**
@@ -252,7 +277,7 @@ public class Expression implements Cloneable {
                         sb.append(',');
                     }
 
-                    sb.append(nodes[i].getSQL());
+                    sb.append(nodes[i].getConstantSQL(false));
                 }
 
                 sb.append(')');
@@ -278,7 +303,7 @@ public class Expression implements Cloneable {
                         sb.append(',');
                     }
 
-                    sb.append(nodes[i].getSQL());
+                    sb.append(nodes[i].getConstantSQL(true));
                 }
 
                 sb.append(']');
@@ -1604,6 +1629,10 @@ public class Expression implements Cloneable {
         collectAllExpressions(
             set,
             OpTypes.subqueryAggregateExpressionSet,
+            OpTypes.emptyExpressionSet);
+        collectAllExpressions(
+            set,
+            OpTypes.tableExpressionSet,
             OpTypes.emptyExpressionSet);
 
         if (!set.isEmpty()) {

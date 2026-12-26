@@ -4406,12 +4406,12 @@ public class FunctionCustom extends FunctionSQL {
 
                 sb.append(Tokens.T_LOCATE)
                   .append(Tokens.T_OPENBRACKET)
-                  .append(nodes[0].getSQL())
+                  .append(nodes[0].getConstantSQL(false))
                   .append(Tokens.T_COMMA)
-                  .append(nodes[1].getSQL());
+                  .append(nodes[1].getConstantSQL(false));
 
                 if (nodes.length > 3 && nodes[3] != null) {
-                    sb.append(Tokens.T_COMMA).append(nodes[3].getSQL());
+                    sb.append(Tokens.T_COMMA).append(nodes[3].getConstantSQL(false));
                 }
 
                 sb.append(Tokens.T_CLOSEBRACKET);
@@ -4425,12 +4425,12 @@ public class FunctionCustom extends FunctionSQL {
 
                 sb.append(name)
                   .append(Tokens.T_OPENBRACKET)
-                  .append(nodes[0].getSQL())
+                  .append(nodes[0].getConstantSQL(false))
                   .append(Tokens.T_COMMA)
-                  .append(nodes[1].getSQL());
+                  .append(nodes[1].getConstantSQL(false));
 
                 if (nodes[2] != null) {
-                    sb.append(Tokens.T_COMMA).append(nodes[2].getSQL());
+                    sb.append(Tokens.T_COMMA).append(nodes[2].getConstantSQL(false));
                 }
 
                 sb.append(Tokens.T_CLOSEBRACKET);
@@ -4448,17 +4448,17 @@ public class FunctionCustom extends FunctionSQL {
 
                 sb.append(name)
                   .append('(')
-                  .append(nodes[0].getSQL())
+                  .append(nodes[0].getConstantSQL(false))
                   .append(' ')
                   .append(Tokens.T_IN)
                   .append(' ')
-                  .append(nodes[1].getSQL());
+                  .append(nodes[1].getConstantSQL(false));
 
                 if (nodes[2] != null) {
                     sb.append(' ')
                       .append(Tokens.T_FROM)
                       .append(' ')
-                      .append(nodes[2].getSQL());
+                      .append(nodes[2].getConstantSQL(false));
                 }
 
                 sb.append(')');
@@ -4469,7 +4469,7 @@ public class FunctionCustom extends FunctionSQL {
             case FUNC_SORT_ARRAY : {
                 StringBuilder sb = new StringBuilder(64);
 
-                sb.append(name).append('(').append(nodes[0].getSQL());
+                sb.append(name).append('(').append(nodes[0].getConstantSQL(false));
 
                 if (((Number) nodes[1].valueData).intValue() == Tokens.DESC) {
                     sb.append(' ').append(Tokens.T_DESC);
@@ -4531,9 +4531,9 @@ public class FunctionCustom extends FunctionSQL {
                   .append(Tokens.T_OPENBRACKET)
                   .append(token)
                   .append(Tokens.T_COMMA)
-                  .append(nodes[1].getSQL())
+                  .append(nodes[1].getConstantSQL(false))
                   .append(Tokens.T_COMMA)
-                  .append(nodes[2].getSQL())
+                  .append(nodes[2].getConstantSQL(false))
                   .append(Tokens.T_CLOSEBRACKET);
 
                 return sb.toString();
@@ -4548,36 +4548,17 @@ public class FunctionCustom extends FunctionSQL {
                   .append(Tokens.T_OPENBRACKET)
                   .append(token)
                   .append(Tokens.T_COMMA)
-                  .append(nodes[1].getSQL())
+                  .append(nodes[1].getConstantSQL(false))
                   .append(Tokens.T_COMMA)
-                  .append(nodes[2].getSQL())
+                  .append(nodes[2].getConstantSQL(false))
                   .append(Tokens.T_CLOSEBRACKET);
 
                 return sb.toString();
             }
 
-            case FUNC_DATE_ADD : {
-                StringBuilder sb = new StringBuilder(64);
-
-                sb.append(nodes[0].getSQL())
-                  .append(' ')
-                  .append('+')
-                  .append(nodes[1].getSQL());
-
-                return sb.toString();
-            }
-
-            case FUNC_DATE_SUB : {
-                StringBuilder sb = new StringBuilder(64);
-
-                sb.append(nodes[0].getSQL())
-                  .append(' ')
-                  .append('-')
-                  .append(nodes[1].getSQL());
-
-                return sb.toString();
-            }
-
+            case FUNC_DATE_ADD :
+            case FUNC_DATE_SUB :
+            case FUNC_TIMESTAMP_WITH_ZONE :
             case FUNC_UNIX_MILLIS :
             case FUNC_UNIX_TIMESTAMP :
             case FUNC_UUID :
@@ -4689,7 +4670,7 @@ public class FunctionCustom extends FunctionSQL {
                     sb.append(',');
                 }
 
-                sb.append(nodes[i].getSQL());
+                sb.append(nodes[i].getConstantSQL(false));
 
                 added = true;
             }

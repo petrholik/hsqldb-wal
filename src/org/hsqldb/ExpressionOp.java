@@ -35,6 +35,7 @@ import org.hsqldb.error.Error;
 import org.hsqldb.error.ErrorCode;
 import org.hsqldb.lib.ArrayUtil;
 import org.hsqldb.lib.List;
+import org.hsqldb.lib.StringConverter;
 import org.hsqldb.map.ValuePool;
 import org.hsqldb.types.BinaryData;
 import org.hsqldb.types.BinaryType;
@@ -264,9 +265,8 @@ public class ExpressionOp extends Expression {
                     sb.append(' ')
                       .append(Tokens.T_FORMAT)
                       .append(' ')
-                      .append('\'')
-                      .append(template)
-                      .append('\'');
+                      .append(
+                          StringConverter.toQuotedString(template, '\'', true));
                 }
 
                 sb.append(')');
@@ -287,6 +287,16 @@ public class ExpressionOp extends Expression {
                 break;
 
             case OpTypes.ALTERNATIVE :
+
+                // the values are not padded if the types are VARCHAR
+                if (nodes[LEFT].opType == OpTypes.VALUE) {
+                    left = nodes[LEFT].getConstantSQL(true);
+                }
+
+                if (nodes[RIGHT].opType == OpTypes.VALUE) {
+                    right = nodes[RIGHT].getConstantSQL(true);
+                }
+
                 sb.append(left).append(',').append(right);
                 break;
 
@@ -333,14 +343,14 @@ public class ExpressionOp extends Expression {
 
             case OpTypes.CONCAT_WS :
                 sb.append(Tokens.T_CONCAT_WS)
-                  .append(Tokens.OPENBRACKET)
+                  .append(Tokens.T_OPENBRACKET)
                   .append(left);
 
-                for (int i = 0; i < nodes.length; i++) {
+                for (int i = 1; i < nodes.length; i++) {
                     sb.append(',').append(nodes[i].getSQL());
                 }
 
-                sb.append(Tokens.CLOSEBRACKET);
+                sb.append(Tokens.T_CLOSEBRACKET);
                 break;
 
             default :

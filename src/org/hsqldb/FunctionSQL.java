@@ -1986,11 +1986,11 @@ public class FunctionSQL extends Expression {
             case FUNC_POSITION_BINARY : {
                 sb.append(Tokens.T_POSITION)
                   .append('(')
-                  .append(nodes[0].getSQL())
+                  .append(nodes[0].getConstantSQL(false))
                   .append(' ')
                   .append(Tokens.T_IN)
                   .append(' ')
-                  .append(nodes[1].getSQL());
+                  .append(nodes[1].getConstantSQL(false));
 
                 if (nodes[2] != null
                         && Boolean.TRUE.equals(nodes[2].valueData)) {
@@ -2021,7 +2021,7 @@ public class FunctionSQL extends Expression {
                   .append(' ')
                   .append(Tokens.T_FROM)
                   .append(' ')
-                  .append(nodes[1].getSQL())
+                  .append(nodes[1].getConstantSQL(false))
                   .append(')');
                 break;
             }
@@ -2029,7 +2029,7 @@ public class FunctionSQL extends Expression {
             case FUNC_CHAR_LENGTH : {
                 sb.append(Tokens.T_CHAR_LENGTH)
                   .append('(')
-                  .append(nodes[0].getSQL())
+                  .append(nodes[0].getConstantSQL(false))
                   .append(')');
                 break;
             }
@@ -2037,7 +2037,7 @@ public class FunctionSQL extends Expression {
             case FUNC_BIT_LENGTH : {
                 sb.append(Tokens.T_BIT_LENGTH)
                   .append('(')
-                  .append(nodes[0].getSQL())
+                  .append(nodes[0].getConstantSQL(false))
                   .append(')');
                 break;
             }
@@ -2045,7 +2045,7 @@ public class FunctionSQL extends Expression {
             case FUNC_OCTET_LENGTH : {
                 sb.append(Tokens.T_OCTET_LENGTH)
                   .append('(')
-                  .append(nodes[0].getSQL())
+                  .append(nodes[0].getConstantSQL(false))
                   .append(')');
                 break;
             }
@@ -2053,7 +2053,7 @@ public class FunctionSQL extends Expression {
             case FUNC_CARDINALITY : {
                 sb.append(Tokens.T_CARDINALITY)
                   .append('(')
-                  .append(nodes[0].getSQL())
+                  .append(nodes[0].getConstantSQL(false))
                   .append(')');
                 break;
             }
@@ -2061,7 +2061,7 @@ public class FunctionSQL extends Expression {
             case FUNC_MAX_CARDINALITY : {
                 sb.append(Tokens.T_MAX_CARDINALITY)
                   .append('(')
-                  .append(nodes[0].getSQL())
+                  .append(nodes[0].getConstantSQL(false))
                   .append(')');
                 break;
             }
@@ -2069,9 +2069,9 @@ public class FunctionSQL extends Expression {
             case FUNC_TRIM_ARRAY : {
                 sb.append(Tokens.T_TRIM_ARRAY)
                   .append('(')
-                  .append(nodes[0].getSQL())
+                  .append(nodes[0].getConstantSQL(false))
                   .append(',')
-                  .append(nodes[1].getSQL())
+                  .append(nodes[1].getConstantSQL(false))
                   .append(')');
                 break;
             }
@@ -2079,7 +2079,7 @@ public class FunctionSQL extends Expression {
             case FUNC_ABS : {
                 sb.append(Tokens.T_ABS)
                   .append('(')
-                  .append(nodes[0].getSQL())
+                  .append(nodes[0].getConstantSQL(false))
                   .append(')');
                 break;
             }
@@ -2087,9 +2087,9 @@ public class FunctionSQL extends Expression {
             case FUNC_MOD : {
                 sb.append(Tokens.T_MOD)
                   .append('(')
-                  .append(nodes[0].getSQL())
+                  .append(nodes[0].getConstantSQL(false))
                   .append(',')
-                  .append(nodes[1].getSQL())
+                  .append(nodes[1].getConstantSQL(false))
                   .append(')');
                 break;
             }
@@ -2097,7 +2097,7 @@ public class FunctionSQL extends Expression {
             case FUNC_LN : {
                 sb.append(Tokens.T_LN)
                   .append('(')
-                  .append(nodes[0].getSQL())
+                  .append(nodes[0].getConstantSQL(false))
                   .append(')');
                 break;
             }
@@ -2105,7 +2105,7 @@ public class FunctionSQL extends Expression {
             case FUNC_EXP : {
                 sb.append(Tokens.T_EXP)
                   .append('(')
-                  .append(nodes[0].getSQL())
+                  .append(nodes[0].getConstantSQL(false))
                   .append(')');
                 break;
             }
@@ -2113,9 +2113,9 @@ public class FunctionSQL extends Expression {
             case FUNC_POWER : {
                 sb.append(Tokens.T_POWER)
                   .append('(')
-                  .append(nodes[0].getSQL())
+                  .append(nodes[0].getConstantSQL(false))
                   .append(',')
-                  .append(nodes[1].getSQL())
+                  .append(nodes[1].getConstantSQL(false))
                   .append(')');
                 break;
             }
@@ -2123,7 +2123,7 @@ public class FunctionSQL extends Expression {
             case FUNC_SQRT : {
                 sb.append(Tokens.T_SQRT)
                   .append('(')
-                  .append(nodes[0].getSQL())
+                  .append(nodes[0].getConstantSQL(false))
                   .append(')');
                 break;
             }
@@ -2131,7 +2131,7 @@ public class FunctionSQL extends Expression {
             case FUNC_FLOOR : {
                 sb.append(Tokens.T_FLOOR)
                   .append('(')
-                  .append(nodes[0].getSQL())
+                  .append(nodes[0].getConstantSQL(false))
                   .append(')');
                 break;
             }
@@ -2139,7 +2139,7 @@ public class FunctionSQL extends Expression {
             case FUNC_CEILING : {
                 sb.append(Tokens.T_CEILING)
                   .append('(')
-                  .append(nodes[0].getSQL())
+                  .append(nodes[0].getConstantSQL(false))
                   .append(')');
                 break;
             }
@@ -2147,13 +2147,13 @@ public class FunctionSQL extends Expression {
             case FUNC_WIDTH_BUCKET : {
                 sb.append(Tokens.T_WIDTH_BUCKET)
                   .append('(')
-                  .append(nodes[0].getSQL())
+                  .append(nodes[0].getConstantSQL(false))
                   .append(',')
-                  .append(nodes[1].getSQL())
+                  .append(nodes[1].getConstantSQL(false))
                   .append(',')
-                  .append(nodes[2].getSQL())
+                  .append(nodes[2].getConstantSQL(false))
                   .append(',')
-                  .append(nodes[3].getSQL())
+                  .append(nodes[3].getConstantSQL(false))
                   .append(')');
                 break;
             }
@@ -2162,17 +2162,17 @@ public class FunctionSQL extends Expression {
             case FUNC_SUBSTRING_BINARY :
                 sb.append(Tokens.T_SUBSTRING)
                   .append('(')
-                  .append(nodes[0].getSQL())
+                  .append(nodes[0].getConstantSQL(false))
                   .append(' ')
                   .append(Tokens.T_FROM)
                   .append(' ')
-                  .append(nodes[1].getSQL());
+                  .append(nodes[1].getConstantSQL(false));
 
                 if (nodes[2] != null) {
                     sb.append(' ')
                       .append(Tokens.T_FOR)
                       .append(' ')
-                      .append(nodes[2].getSQL());
+                      .append(nodes[2].getConstantSQL(false));
                 }
 
                 if (nodes.length > 3 && nodes[3] != null) {
@@ -2194,14 +2194,14 @@ public class FunctionSQL extends Expression {
             case FUNC_FOLD_LOWER :
                 sb.append(Tokens.T_LOWER)
                   .append('(')
-                  .append(nodes[0].getSQL())
+                  .append(nodes[0].getConstantSQL(false))
                   .append(')');
                 break;
 
             case FUNC_FOLD_UPPER :
                 sb.append(Tokens.T_UPPER)
                   .append('(')
-                  .append(nodes[0].getSQL())
+                  .append(nodes[0].getConstantSQL(false))
                   .append(')');
                 break;
 
@@ -2217,24 +2217,24 @@ public class FunctionSQL extends Expression {
             case FUNC_OVERLAY_BINARY :
                 sb.append(Tokens.T_OVERLAY)
                   .append('(')
-                  .append(nodes[0].getSQL())
+                  .append(nodes[0].getConstantSQL(false))
                   .append(' ')
                   .append(Tokens.T_PLACING)
                   .append(' ')
-                  .append(nodes[1].getSQL())
+                  .append(nodes[1].getConstantSQL(false))
                   .append(' ')
                   .append(Tokens.T_FROM)
                   .append(' ')
-                  .append(nodes[2].getSQL());
+                  .append(nodes[2].getConstantSQL(false));
 
                 if (nodes[3] != null) {
                     sb.append(' ')
                       .append(Tokens.T_FOR)
                       .append(' ')
-                      .append(nodes[3].getSQL());
+                      .append(nodes[3].getConstantSQL(false));
                 }
 
-                if (nodes[4] != null) {
+                if (nodes.length > 4 && nodes[4] != null) {
                     if (Boolean.TRUE.equals(nodes[4].valueData)) {
                         sb.append(' ')
                           .append(Tokens.T_USING)
@@ -2275,11 +2275,11 @@ public class FunctionSQL extends Expression {
                   .append('(')
                   .append(spec)
                   .append(' ')
-                  .append(nodes[1].getSQL())
+                  .append(nodes[1].getConstantSQL(false))
                   .append(' ')
                   .append(Tokens.T_FROM)
                   .append(' ')
-                  .append(nodes[2].getSQL())
+                  .append(nodes[2].getConstantSQL(false))
                   .append(')');
                 break;
 

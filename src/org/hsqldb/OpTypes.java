@@ -197,6 +197,8 @@ public interface OpTypes {
     OrderedIntHashSet subqueryAggregateExpressionSet = new OrderedIntHashSet(
         subqueryOpTypes,
         aggOpTypes);
+    OrderedIntHashSet tableExpressionSet = new OrderedIntHashSet(
+        new int[]{ OpTypes.TABLE });
     OrderedIntHashSet functionExpressionSet = new OrderedIntHashSet(
         functionOpTypes);
     OrderedIntHashSet sequenceExpressionSet = new OrderedIntHashSet(
