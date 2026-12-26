@@ -66,14 +66,18 @@ public class ForeignKeyTransactionsTest extends TestCase {
         "MERGE INTO k USING (VALUES (14, 42)) x(a, b) ON k.id = x.a"
         + " WHEN NOT MATCHED THEN INSERT VALUES (x.a, x.b)",
         "MERGE INTO k USING (VALUES (1, 42)) x(a, b) ON k.id = x.a"
-        + " WHEN MATCHED THEN UPDATE SET f = x.b", "RS INSERT", "RS UPDATE"
+        + " WHEN MATCHED THEN UPDATE SET f = x.b", "RS INSERT", "RS UPDATE",
+        "REPLACE INTO k VALUES (1, 42)",
+        "INSERT INTO k VALUES (1, 7) ON DUPLICATE KEY UPDATE f = 42"
     };
     private static final String[] REMOVE_KEY = {
         "DELETE FROM p WHERE id = 42", "UPDATE p SET id = 50 WHERE id = 42",
         "MERGE INTO p USING (VALUES (42)) x(a) ON p.id = x.a"
         + " WHEN MATCHED THEN DELETE",
         "MERGE INTO p USING (VALUES (42)) x(a) ON p.id = x.a"
-        + " WHEN MATCHED THEN UPDATE SET id = 50", "RS DELETE", "RS KEY"
+        + " WHEN MATCHED THEN UPDATE SET id = 50", "RS DELETE", "RS KEY",
+        "REPLACE INTO p VALUES (50, 0, 142)",
+        "INSERT INTO p VALUES (42, 0, 1) ON DUPLICATE KEY UPDATE id = 50"
     };
     private static final String[] ACTIONS = {
         "", "ON DELETE RESTRICT", "ON DELETE SET NULL", "ON DELETE CASCADE",
@@ -175,6 +179,28 @@ public class ForeignKeyTransactionsTest extends TestCase {
                   "[SOURCE]");
             check(c, merge + "NOT MATCHED THEN INSERT VALUES (s, s, s)", "[P]",
                   "[SOURCE]");
+
+            // the rows that have the key are updated
+            st.execute("SET DATABASE SQL SYNTAX MYS TRUE");
+            check(c, "REPLACE INTO p VALUES (1, 1, 1)", "[P, UNIQUE_KEY]",
+                  "[CHILD, NULLS, PLAIN]");
+            check(c, "REPLACE INTO p(id) SELECT s FROM source",
+                  "[P, UNIQUE_KEY]", "[CHILD, NULLS, PLAIN, SOURCE]");
+            check(c, "REPLACE INTO grandchild VALUES (1, 1)",
+                  "[GRANDCHILD, SOURCE]", "[CHILD, LAST]");
+            check(c, "INSERT IGNORE INTO p VALUES (1, 1, 1)", "[P]", "[]");
+            check(c, "INSERT IGNORE INTO grandchild VALUES (1, 1)",
+                  "[GRANDCHILD]", "[CHILD]");
+            check(c, "INSERT INTO p VALUES (1, 1, 1)"
+                  + " ON DUPLICATE KEY UPDATE v = 1", "[P]", "[]");
+            check(c, "INSERT INTO p VALUES (1, 1, 1)"
+                  + " ON DUPLICATE KEY UPDATE u = 1", "[P, UNIQUE_KEY]", "[]");
+            check(c, "INSERT INTO grandchild VALUES (1, 1)"
+                  + " ON DUPLICATE KEY UPDATE f = 1", "[GRANDCHILD, SOURCE]",
+                  "[CHILD]");
+            check(c, "INSERT INTO grandchild SELECT s, s FROM log"
+                  + " ON DUPLICATE KEY UPDATE id = 1", "[GRANDCHILD, SOURCE]",
+                  "[CHILD, LAST, LOG]");
             st.execute("SHUTDOWN");
         }
     }
@@ -254,11 +280,13 @@ public class ForeignKeyTransactionsTest extends TestCase {
                 Connection two = DriverManager.getConnection(url, "SA", "");
                 Statement st = c.createStatement()) {
             st.execute("SET DATABASE TRANSACTION CONTROL " + mode);
-            st.execute("CREATE TABLE p(id INT PRIMARY KEY, v INT)");
+            st.execute("SET DATABASE SQL SYNTAX MYS TRUE");
+            st.execute("CREATE TABLE p(id INT PRIMARY KEY, v INT,"
+                       + " w INT UNIQUE)");
             st.execute("CREATE TABLE k(id INT PRIMARY KEY, f INT DEFAULT 43,"
                        + " FOREIGN KEY(f) REFERENCES p(id) " + action + ")");
             st.execute("CREATE TABLE other(i INT)");
-            st.execute("INSERT INTO p VALUES (42, 0), (43, 0)");
+            st.execute("INSERT INTO p VALUES (42, 0, 142), (43, 0, 143)");
             st.execute("INSERT INTO k VALUES (1, NULL)");
             one.setTransactionIsolation(isolation);
             two.setTransactionIsolation(isolation);

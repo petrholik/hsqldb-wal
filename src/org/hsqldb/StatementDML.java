@@ -414,6 +414,14 @@ public class StatementDML extends StatementDMQL {
     }
 
     /**
+     * Returns true if rows are updated by this statement or by a part of it.
+     */
+    boolean hasUpdate() {
+        return getChangeType() == StatementTypes.UPDATE_WHERE
+               || updateExpressions.length != 0;
+    }
+
+    /**
      * The table may have been set read only after the statement of a trigger
      * was compiled.
      */
@@ -477,8 +485,7 @@ public class StatementDML extends StatementDMQL {
                 }
             }
 
-            if (type == StatementTypes.UPDATE_WHERE
-                    || updateExpressions.length != 0) {
+            if (hasUpdate()) {
                 baseTable.collectFKReadLocks(changeColumns, set);
             }
 
@@ -526,8 +533,7 @@ public class StatementDML extends StatementDMQL {
         } else if (!baseTable.isTemp()) {
             set.add(baseTable.getName());
 
-            if (type == StatementTypes.UPDATE_WHERE
-                    || updateExpressions.length != 0) {
+            if (hasUpdate()) {
                 baseTable.collectFKWriteLocks(
                     baseTable.getChangeableColumns(updateColumnMap),
                     set);
@@ -682,6 +688,16 @@ public class StatementDML extends StatementDMQL {
             mergeDeleteCondition != null,
             set,
             write);
+
+        // such as INSERT with ON DUPLICATE KEY UPDATE
+        if (getChangeType() == StatementTypes.INSERT && hasUpdate()) {
+            getTriggerTableNames(
+                baseTable,
+                StatementTypes.UPDATE_WHERE,
+                false,
+                set,
+                write);
+        }
     }
 
     static void getTriggerTableNames(

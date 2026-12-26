@@ -90,7 +90,9 @@ public class StatementInsert extends StatementDML {
         this.insertExpression     = insertExpression;
         this.updateCheckColumns   = updateCheckColumns;
         this.updateExpressions    = updateExpressions;
-        this.updateColumnMap      = updateColumnMap;
+        this.updateColumnMap      = specialAction == isReplace
+                                    ? baseTable.defaultColumnMap
+                                    : updateColumnMap;
         this.targets              = targets;
         this.specialAction        = specialAction;
 
@@ -136,7 +138,9 @@ public class StatementInsert extends StatementDML {
         this.overrideUserValue    = override;
         this.updateCheckColumns   = updateCheckColumns;
         this.updateExpressions    = updateExpressions;
-        this.updateColumnMap      = updateColumnMap;
+        this.updateColumnMap      = specialAction == isReplace
+                                    ? baseTable.defaultColumnMap
+                                    : updateColumnMap;
         this.targets              = targets;
         this.specialAction        = specialAction;
 
@@ -315,6 +319,13 @@ public class StatementInsert extends StatementDML {
         return resultOut;
     }
 
+    boolean hasUpdate() {
+        return specialAction == isReplace || specialAction == isUpdate;
+    }
+
+    /**
+     * REPLACE updates all columns, but not all of them may have a value.
+     */
     int[] getAssignedColumns() {
         return specialAction == isReplace
                ? insertColumnMap
