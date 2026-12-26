@@ -31,6 +31,9 @@
 
 package org.hsqldb.types;
 
+import java.io.InputStream;
+import java.io.SequenceInputStream;
+
 import org.hsqldb.OpTypes;
 import org.hsqldb.Session;
 import org.hsqldb.SessionInterface;
@@ -39,6 +42,8 @@ import org.hsqldb.error.Error;
 import org.hsqldb.error.ErrorCode;
 import org.hsqldb.lib.ArrayUtil;
 import org.hsqldb.lib.StringConverter;
+import org.hsqldb.result.Result;
+import org.hsqldb.result.ResultLob;
 
 /**
  * Type implementation for BINARY, VARBINARY and (part) BLOB.<p>
@@ -647,7 +652,7 @@ public class BinaryType extends Type {
             return -1L;
         }
 
-        long otherLength = data.length(session);
+        long otherLength = otherData.length(session);
 
         if (offset + otherLength > data.length(session)) {
             return -1;
@@ -681,13 +686,35 @@ public class BinaryType extends Type {
             byte[] bytes = data.getBytes(session, offset, (int) length);
 
             return new BinaryData(bytes, false);
-        } else if (data instanceof BlobData) {
-            BlobData blob = data.getBlob(session, offset, length);
-
-            return blob;
         } else {
-            throw Error.runtimeError(ErrorCode.U_S0500, "CharacterType");
+            return createBlob(
+                session,
+                data.getBinaryStream(session, offset, length),
+                length);
         }
+    }
+
+    /**
+     * The value is written at once, compressed LOBs can not be written in parts.
+     */
+    private static BlobData createBlob(
+            SessionInterface session,
+            InputStream stream,
+            long length) {
+
+        BlobData blob = session.createBlob(length);
+        ResultLob request = ResultLob.newLobCreateBlobRequest(
+            session.getId(),
+            blob.getId(),
+            stream,
+            length);
+        Result result = session.allocateResultLob(request);
+
+        if (result.isError()) {
+            throw result.getException();
+        }
+
+        return blob;
     }
 
     int getRightTrimSize(BlobData data) {
@@ -793,32 +820,28 @@ public class BinaryType extends Type {
             }
 
             case Types.SQL_BLOB : {
-                byte[] bytes = substring(
-                    session,
-                    data,
+                long     dataLength    = data.length(session);
+                long     overlayLength = overlay.length(session);
+                LongPair head = CharacterType.substringParams(
+                    dataLength,
                     0,
                     offset,
-                    false).getBytes();
-                long blobLength = data.length(
-                    session) + overlay.length(session) - length;
-                BlobData blob = session.createBlob(blobLength);
-
-                blob.setBytes(session, 0, bytes);
-                blob.setBytes(
-                    session,
-                    blob.length(session),
-                    overlay.getBytes());
-
-                bytes = substring(
-                    session,
-                    data,
+                    true);
+                LongPair tail = CharacterType.substringParams(
+                    dataLength,
                     offset + length,
                     0,
-                    false).getBytes();
+                    false);
+                InputStream stream = new SequenceInputStream(
+                    data.getBinaryStream(session, 0, head.b),
+                    new SequenceInputStream(
+                        overlay.getBinaryStream(session, 0, overlayLength),
+                        data.getBinaryStream(session, tail.a, tail.b)));
 
-                blob.setBytes(session, blob.length(session), bytes);
-
-                return blob;
+                return createBlob(
+                    session,
+                    stream,
+                    head.b + overlayLength + tail.b);
             }
 
             default :
@@ -840,22 +863,15 @@ public class BinaryType extends Type {
         }
 
         if (typeCode == Types.SQL_BLOB) {
-            BlobData blob = session.createBlob(length);
+            BlobData left  = (BlobData) a;
+            BlobData right = (BlobData) b;
 
-            blob.setBytes(
+            return createBlob(
                 session,
-                0,
-                ((BlobData) a),
-                0,
-                ((BlobData) a).length(session));
-            blob.setBytes(
-                session,
-                ((BlobData) a).length(session),
-                ((BlobData) b),
-                0,
-                ((BlobData) b).length(session));
-
-            return blob;
+                new SequenceInputStream(
+                    left.getBinaryStream(session),
+                    right.getBinaryStream(session)),
+                length);
         } else {
             return new BinaryData(session, (BlobData) a, (BlobData) b);
         }

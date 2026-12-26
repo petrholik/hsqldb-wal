@@ -1,5 +1,3 @@
-org.hsqldb.jdbc.JDBCClobClientTest#testPosition
-org.hsqldb.jdbc.JDBCClobClientTest#testPostionInResource
 org.hsqldb.jdbc.JDBCConnectionCreateStatementTest#testCreateStatement_java.sql.ResultSet.TYPE_SCROLL_SENSITIVE <1005>_java.sql.ResultSet.CONCUR_READ_ONLY <1007>
 org.hsqldb.jdbc.JDBCConnectionCreateStatementTest#testCreateStatement_java.sql.ResultSet.TYPE_SCROLL_SENSITIVE <1005>_java.sql.ResultSet.CONCUR_READ_ONLY <1007>
 org.hsqldb.jdbc.JDBCConnectionCreateStatementTest#testCreateStatement_java.sql.ResultSet.TYPE_SCROLL_SENSITIVE <1005>_java.sql.ResultSet.CONCUR_READ_ONLY <1007>

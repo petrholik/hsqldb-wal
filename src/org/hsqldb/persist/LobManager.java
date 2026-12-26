@@ -832,6 +832,83 @@ public class LobManager {
     }
 
     /**
+     * Finds the first occurrence of the pattern in a BLOB, at the given position
+     * or after it. Positions are 0 based, the result is -1 if there is none.
+     */
+    public Result getPosition(long lobID, byte[] pattern, long offset) {
+
+        writeLock.lock();
+
+        try {
+            long length   = getLobLength(lobID);
+            long position = -1;
+
+            if (pattern.length == 0 && offset <= length) {
+                position = offset;
+            }
+
+            // the parts overlap, the pattern can begin in one and end in another
+            int size = Math.max(getCompareSize(), pattern.length);
+
+            while (position < 0 && offset + pattern.length <= length) {
+                int count = (int) Math.min(
+                    (long) size + pattern.length - 1,
+                    length - offset);
+                byte[] bytes = getBytesToCompare(lobID, offset, count);
+                int    index = ArrayUtil.find(bytes, 0, count, pattern);
+
+                if (index >= 0) {
+                    position = offset + index;
+                }
+
+                offset += size;
+            }
+
+            return ResultLob.newLobBytePatternPositionResponse(lobID, position);
+        } finally {
+            writeLock.unlock();
+        }
+    }
+
+    /**
+     * Same as above for a CLOB, with positions of characters.
+     */
+    public Result getPosition(long lobID, char[] pattern, long offset) {
+
+        writeLock.lock();
+
+        try {
+            String text     = new String(pattern);
+            long   length   = getLobLength(lobID);
+            long   position = -1;
+
+            if (pattern.length == 0 && offset <= length) {
+                position = offset;
+            }
+
+            int size = Math.max(getCompareSize() / 2, pattern.length);
+
+            while (position < 0 && offset + pattern.length <= length) {
+                long count = Math.min(
+                    (long) size + pattern.length - 1,
+                    length - offset);
+                int index = getTextToCompare(lobID, offset, count).indexOf(
+                    text);
+
+                if (index >= 0) {
+                    position = offset + index;
+                }
+
+                offset += size;
+            }
+
+            return ResultLob.newLobCharPatternPositionResponse(lobID, position);
+        } finally {
+            writeLock.unlock();
+        }
+    }
+
+    /**
      * The number of bytes of a LOB that are read at once to be compared.
      */
     private int getCompareSize() {
@@ -877,7 +954,7 @@ public class LobManager {
     }
 
     /**
-     * Used for SUBSTRING
+     * Used for casts to a shorter LOB type
      */
     public Result getLob(long lobID, long offset, long length) {
 

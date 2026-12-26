@@ -132,6 +132,15 @@ Candidates to report to HSQLDB, each with its test:
   not the list of their compressed parts. In an encrypted database or with
   `hsqldb.lob_compressed=true`, `CAST(c AS CLOB(4))` of a longer value gives
   four zero characters, without an error. Same in r6863 (`LobCopyTest`).
+- `POSITION`, `LOCATE` and `INSTR` on a CLOB or BLOB, and `Clob.position`
+  and `Blob.position`, are not implemented. `REPLACE` and the `REGEXP`
+  functions on a CLOB fail with a ClassCastException, `OVERLAY` with a
+  NullPointerException and `SUBSTRING` of a BLOB that does not start at 1
+  with "unsupported internal operation". `||` can not write compressed or
+  encrypted LOBs. `Blob.setBinaryStream` is not implemented and
+  `Blob.length` keeps the old value after `truncate`; nobody saw it because
+  `JDBCBlobClientTest` ran the tests of `JDBCBlobTest`. Same in r6863
+  (`LobFunctionsTest`, `JDBCBlobClientTest`).
 
 ## Known upstream behaviour
 

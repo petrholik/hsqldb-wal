@@ -234,7 +234,13 @@ public class JDBCClobClient implements Clob {
         }
 
         try {
-            return clob.position(session, searchstr, start - 1);
+            long position = clob.position(session, searchstr, start - 1);
+
+            if (position >= 0) {
+                position++;
+            }
+
+            return position;
         } catch (HsqlException e) {
             throw JDBCUtil.sqlException(e);
         }
@@ -268,7 +274,13 @@ public class JDBCClobClient implements Clob {
             ClobDataID searchClob = ((JDBCClobClient) searchstr).clob;
 
             try {
-                return clob.position(session, searchClob, start - 1);
+                long position = clob.position(session, searchClob, start - 1);
+
+                if (position >= 0) {
+                    position++;
+                }
+
+                return position;
             } catch (HsqlException e) {
                 throw JDBCUtil.sqlException(e);
             }

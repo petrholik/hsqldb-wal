@@ -1175,7 +1175,7 @@ public class FunctionSQL extends Expression {
                         session,
                         data[2],
                         nodes[2].dataType);
-                    length = ((Number) value).intValue();
+                    length = ((Number) value).longValue();
                 }
 
                 return ((BinaryType) dataType).substring(

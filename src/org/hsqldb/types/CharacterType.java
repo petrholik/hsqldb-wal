@@ -917,7 +917,7 @@ public class CharacterType extends Type {
             throw Error.error(ErrorCode.X_22011);
         }
 
-        long dataLength = typeCode == Types.SQL_CLOB
+        long dataLength = data instanceof ClobData
                           ? ((ClobData) data).length(session)
                           : ((String) data).length();
 
@@ -1069,7 +1069,7 @@ public class CharacterType extends Type {
     }
 
     public Object overlay(
-            SessionInterface session,
+            Session session,
             Object data,
             Object overlay,
             long offset,
@@ -1081,18 +1081,18 @@ public class CharacterType extends Type {
         }
 
         if (!hasLength) {
-            length = typeCode == Types.SQL_CLOB
+            length = overlay instanceof ClobData
                      ? ((ClobData) overlay).length(session)
                      : ((String) overlay).length();
         }
 
         Object temp = concat(
-            null,
+            session,
             substring(session, data, 0, offset, true, false),
             overlay);
 
         return concat(
-            null,
+            session,
             temp,
             substring(session, data, offset + length, 0, false, false));
     }
@@ -1127,8 +1127,8 @@ public class CharacterType extends Type {
         if (typeCode == Types.SQL_CLOB) {
             ClobData clob = session.createClob(left.length() + right.length());
 
-            clob.setString(session, 0, left);
-            clob.setString(session, left.length(), right);
+            // compressed LOBs can not be written in parts
+            clob.setString(session, 0, left + right);
 
             return clob;
         } else {

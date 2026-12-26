@@ -71,7 +71,7 @@ public class JDBCBlobClientTest extends BaseBlobTestCase {
         pstmt.execute();
         
         ResultSet rs = connectionFactory().executeQuery(
-                "select blob_value from blob_client_test where id = 1", stmt);
+                "select blob_value from blob_client_test where id = 1 for update", stmt);
 
         rs.next();
 
@@ -79,7 +79,7 @@ public class JDBCBlobClientTest extends BaseBlobTestCase {
     }
 
     public static Test suite() {
-        return new TestSuite(JDBCBlobTest.class);
+        return new TestSuite(JDBCBlobClientTest.class);
     }
 
     public static void main(java.lang.String[] argList) {

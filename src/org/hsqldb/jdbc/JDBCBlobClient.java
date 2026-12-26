@@ -31,6 +31,8 @@
 
 package org.hsqldb.jdbc;
 
+import java.io.BufferedOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 
@@ -143,6 +145,10 @@ public class JDBCBlobClient implements Blob {
             throw JDBCUtil.outOfRangeArgument();
         }
 
+        if (pattern == null || pattern.length == 0) {
+            return -1;
+        }
+
         try {
             long position = blob.position(session, pattern, start - 1);
 
@@ -177,6 +183,10 @@ public class JDBCBlobClient implements Blob {
 
         if (!isInLimits(Long.MAX_VALUE, start - 1, 0)) {
             throw JDBCUtil.outOfRangeArgument();
+        }
+
+        if (pattern == null || pattern.length() == 0) {
+            return -1;
         }
 
         if (pattern instanceof JDBCBlobClient) {
@@ -285,9 +295,50 @@ public class JDBCBlobClient implements Blob {
      *   {@code BLOB} value
      */
     public synchronized OutputStream setBinaryStream(
-            long pos)
+            final long pos)
             throws SQLException {
-        throw JDBCUtil.notSupported();
+
+        checkClosed();
+
+        if (pos < 1) {
+            throw JDBCUtil.outOfRangeArgument("pos: " + pos);
+        }
+
+        if (!isWritable) {
+            throw JDBCUtil.notUpdatableColumn();
+        }
+
+        startUpdate();
+
+        return new BufferedOutputStream(new OutputStream() {
+
+            private long    blobPosition = pos - 1;
+            private boolean closed;
+            public void write(int b) throws IOException {
+                write(new byte[]{ (byte) b }, 0, 1);
+            }
+            public void write(
+                    byte[] bytes,
+                    int offset,
+                    int length)
+                    throws IOException {
+
+                if (closed || JDBCBlobClient.this.isClosed()) {
+                    throw new IOException("The stream is closed");
+                }
+
+                try {
+                    blob.setBytes(session, blobPosition, bytes, offset, length);
+                } catch (HsqlException e) {
+                    throw new IOException(e.getMessage(), e);
+                }
+
+                blobPosition += length;
+            }
+            public void close() {
+                closed = true;
+            }
+        });
     }
 
     /**

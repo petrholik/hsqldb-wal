@@ -236,16 +236,15 @@ public final class ResultLob extends Result {
         return result;
     }
 
-    public static ResultLob newLobGetBytePatternPositionRequest(
+    public static ResultLob newLobBytePatternPositionResponse(
             long id,
-            long otherId,
-            long offset) {
+            long position) {
 
         ResultLob result = new ResultLob();
 
-        result.subType     = LobResultTypes.REQUEST_GET_BYTE_PATTERN_POSITION;
+        result.subType     = LobResultTypes.RESPONSE_GET_BYTE_PATTERN_POSITION;
         result.lobID       = id;
-        result.blockOffset = offset;
+        result.blockOffset = position;
 
         return result;
     }
@@ -266,17 +265,15 @@ public final class ResultLob extends Result {
         return result;
     }
 
-    public static ResultLob newLobGetCharPatternPositionRequest(
+    public static ResultLob newLobCharPatternPositionResponse(
             long id,
-            long otherId,
-            long offset) {
+            long position) {
 
         ResultLob result = new ResultLob();
 
-        result.subType     = LobResultTypes.REQUEST_GET_CHAR_PATTERN_POSITION;
+        result.subType     = LobResultTypes.RESPONSE_GET_CHAR_PATTERN_POSITION;
         result.lobID       = id;
-        result.blockOffset = offset;
-        result.blockLength = otherId;
+        result.blockOffset = position;
 
         return result;
     }

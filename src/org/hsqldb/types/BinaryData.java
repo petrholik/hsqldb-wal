@@ -189,7 +189,7 @@ public class BinaryData implements BlobData {
             throw new IndexOutOfBoundsException();
         }
 
-        return new BlobInputStream(session, this, pos, length(session));
+        return new BlobInputStream(session, this, pos, length);
     }
 
     public void setBytes(
@@ -256,6 +256,12 @@ public class BinaryData implements BlobData {
 
         if (pattern.length > data.length) {
             return -1;
+        }
+
+        if (pattern.length == 0) {
+            return start <= data.length
+                   ? start
+                   : -1;
         }
 
         if (start >= data.length) {

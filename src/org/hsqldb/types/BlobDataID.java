@@ -35,6 +35,7 @@ import java.io.InputStream;
 
 import org.hsqldb.SessionInterface;
 import org.hsqldb.error.Error;
+import org.hsqldb.error.ErrorCode;
 import org.hsqldb.error.HsqlException;
 import org.hsqldb.result.Result;
 import org.hsqldb.result.ResultLob;
@@ -177,17 +178,20 @@ public class BlobDataID implements BlobData {
             BlobData pattern,
             long start) {
 
-        ResultLob resultOut = ResultLob.newLobGetCharPatternPositionRequest(
-            id,
-            pattern.getId(),
-            start);
-        Result resultIn = session.execute(resultOut);
+        long patternLength = pattern.length(session);
 
-        if (resultIn.isError()) {
-            throw resultIn.getException();
+        if (patternLength > length(session)) {
+            return -1;
         }
 
-        return ((ResultLob) resultIn).getOffset();
+        if (patternLength > Integer.MAX_VALUE) {
+            throw Error.error(ErrorCode.X_22027);
+        }
+
+        return position(
+            session,
+            pattern.getBytes(session, 0, (int) patternLength),
+            start);
     }
 
     public long position(SessionInterface session, byte[] pattern, long start) {
@@ -289,6 +293,8 @@ public class BlobDataID implements BlobData {
         if (resultIn.isError()) {
             throw resultIn.getException();
         }
+
+        length = ((ResultLob) resultIn).getBlockLength();
     }
 
     public boolean isBinary() {

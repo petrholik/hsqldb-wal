@@ -2193,10 +2193,22 @@ public class Session implements SessionInterface {
                 return database.lobManager.createDuplicateLob(id);
             }
 
-            case ResultLob.LobResultTypes.REQUEST_CREATE_BYTES :
-            case ResultLob.LobResultTypes.REQUEST_CREATE_CHARS :
-            case ResultLob.LobResultTypes.REQUEST_GET_BYTE_PATTERN_POSITION :
+            case ResultLob.LobResultTypes.REQUEST_GET_BYTE_PATTERN_POSITION : {
+                return database.lobManager.getPosition(
+                    id,
+                    cmd.getByteArray(),
+                    cmd.getOffset());
+            }
+
             case ResultLob.LobResultTypes.REQUEST_GET_CHAR_PATTERN_POSITION : {
+                return database.lobManager.getPosition(
+                    id,
+                    cmd.getCharArray(),
+                    cmd.getOffset());
+            }
+
+            case ResultLob.LobResultTypes.REQUEST_CREATE_BYTES :
+            case ResultLob.LobResultTypes.REQUEST_CREATE_CHARS : {
                 throw Error.error(ErrorCode.X_0A501);
             }
 

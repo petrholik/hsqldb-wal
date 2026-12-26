@@ -2232,9 +2232,9 @@ public class FunctionCustom extends FunctionSQL {
                     }
                 }
 
-                String        string  = (String) data[0];
-                String        find    = (String) data[1];
-                String        replace = (String) data[2];
+                String        string  = getStringArgument(session, data, 0);
+                String        find    = getStringArgument(session, data, 1);
+                String        replace = getStringArgument(session, data, 2);
                 StringBuilder sb      = new StringBuilder();
                 int           start   = 0;
 
@@ -2329,9 +2329,9 @@ public class FunctionCustom extends FunctionSQL {
                 }
 
                 int    flags = FunctionCustom.regexpParams((String) data[5]);
-                String source       = (String) data[0];
+                String source       = getStringArgument(session, data, 0);
                 String matchPattern = (String) data[1];
-                String replace      = (String) data[2];
+                String replace      = getStringArgument(session, data, 2);
                 int    start        = 1;
                 int    count        = 0;
 
@@ -2389,7 +2389,7 @@ public class FunctionCustom extends FunctionSQL {
                     }
                 }
 
-                String  source         = (String) data[0];
+                String  source         = getStringArgument(session, data, 0);
                 String  matchPattern   = (String) data[1];
                 Pattern currentPattern = pattern == null
                                          ? Pattern.compile(matchPattern)
@@ -4943,5 +4943,23 @@ public class FunctionCustom extends FunctionSQL {
         }
 
         return flags;
+    }
+
+    /**
+     * Returns a character argument as a string, also when it is a CLOB.
+     */
+    private static String getStringArgument(
+            Session session,
+            Object[] data,
+            int index) {
+
+        if (data[index] instanceof ClobData) {
+            return (String) Type.SQL_VARCHAR.convertToType(
+                session,
+                data[index],
+                Type.SQL_CLOB);
+        }
+
+        return (String) data[index];
     }
 }

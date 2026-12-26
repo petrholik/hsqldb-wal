@@ -249,17 +249,20 @@ public class ClobDataID implements ClobData {
             ClobData searchstr,
             long start) {
 
-        ResultLob resultOut = ResultLob.newLobGetCharPatternPositionRequest(
-            id,
-            searchstr.getId(),
-            start);
-        Result resultIn = session.execute(resultOut);
+        long length = searchstr.length(session);
 
-        if (resultIn.isError()) {
-            throw resultIn.getException();
+        if (length > length(session)) {
+            return -1;
         }
 
-        return ((ResultLob) resultIn).getOffset();
+        if (length > Integer.MAX_VALUE) {
+            throw Error.error(ErrorCode.X_22026);
+        }
+
+        return position(
+            session,
+            searchstr.getSubString(session, 0, (int) length),
+            start);
     }
 
     /* @todo - implement the next method call in Session */

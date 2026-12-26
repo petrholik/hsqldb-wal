@@ -186,6 +186,12 @@ with `hsqldb.nio_data_file=false`.
 - A connection that only read data still wrote to the log.
 - On Linux, a server could not be started right after a shutdown now and then, the port
   was still in use. The next connection failed with "Connection refused".
+- `POSITION`, `LOCATE` and `INSTR` did not work on a `CLOB` or `BLOB`, and neither did
+  `position` of the JDBC `Clob` and `Blob`.
+- `REPLACE`, `OVERLAY` and the `REGEXP` functions failed with a general error on a `CLOB`,
+  `OVERLAY` and `SUBSTRING` on a `BLOB`. In an encrypted database, `||` failed on both.
+- `Blob.setBinaryStream` did not work on a `BLOB` read from the database, and its length
+  was wrong after `truncate`.
 
 ## Changes from the original HSQLDB
 
@@ -201,7 +207,7 @@ file. The price is a warning about `sun.misc.Unsafe` on recent Java versions.
 
 ## How it is tested
 
-I added a lot of tests: 140 JUnit tests of the log, crash recovery, checkpoints,
+I added a lot of tests: 147 JUnit tests of the log, crash recovery, checkpoints,
 defragmentation, backups and `ALTER TABLE`, and a round trip that runs all of
 HSQLDB's own SQL scripts, stops the database without a checkpoint, opens it again
 from the log and compares the content.
