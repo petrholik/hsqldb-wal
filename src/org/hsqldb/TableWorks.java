@@ -170,6 +170,7 @@ public class TableWorks {
 
         // check after UNIQUE check
         c.core.mainTable.checkReferentialColumnsMatch(
+            session,
             c.core.mainCols,
             fkTable,
             c.core.refCols);

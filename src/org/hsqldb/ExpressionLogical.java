@@ -1744,6 +1744,14 @@ public class ExpressionLogical extends Expression {
     }
 
     /**
+     * Returns true if each value of one type is equal to one value of the other
+     * type at most, so that it can be found in an index of both.
+     */
+    static boolean isSameComparison(Type a, Type b) {
+        return !hasEqualValues(a, b) && !hasEqualValues(b, a);
+    }
+
+    /**
      * Returns true if different values of the first type can be equal to the
      * same value of the other type.
      */

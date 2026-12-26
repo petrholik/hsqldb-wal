@@ -1589,7 +1589,11 @@
       table, a row must exist in the referenced table with equivalent values
       in the two column lists. There must exist a single unique constraint in
       the referenced table on all the <literal>&lt;referenced
-      columns&gt;</literal>.</para>
+      columns&gt;</literal>. The types of the corresponding columns can have
+      different lengths but their values must be compared in the same way: the
+      columns with strings must have the same collation, and BINARY cannot
+      reference VARBINARY. DOUBLE cannot reference BIGINT or a DECIMAL with
+      more than 15 digits.</para>
 
       <para>The <literal>[ MATCH match type ]</literal> clause is optional and
       has an effect only on multi-column foreign keys and only on rows

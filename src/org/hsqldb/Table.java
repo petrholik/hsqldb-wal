@@ -1452,13 +1452,24 @@ public class Table extends TableBase implements SchemaObject {
      * @param other the other Table object
      * @param othercol column array from the other Table
      */
-    void checkReferentialColumnsMatch(int[] col, Table other, int[] othercol) {
+    void checkReferentialColumnsMatch(
+            Session session,
+            int[] col,
+            Table other,
+            int[] othercol) {
 
         for (int i = 0; i < col.length; i++) {
             Type type      = colTypes[col[i]];
             Type otherType = other.colTypes[othercol[i]];
 
             if (!type.canCompareDirect(otherType)) {
+                throw Error.error(ErrorCode.X_42562);
+            }
+
+            // a foreign key of an older version is still accepted
+            if (!session.isProcessingScript()
+                    && !session.isProcessingLog()
+                    && !ExpressionLogical.isSameComparison(type, otherType)) {
                 throw Error.error(ErrorCode.X_42562);
             }
         }
