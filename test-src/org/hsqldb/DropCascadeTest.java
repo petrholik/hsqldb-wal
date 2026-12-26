@@ -231,4 +231,131 @@ public class DropCascadeTest extends TestCase {
             s.execute("DROP TABLE u");
         }
     }
+
+    /** each column has the base type afterwards, the views are kept */
+    public void testType() throws SQLException {
+
+        String[][] types = {
+            { "CREATE DOMAIN #d AS INT DEFAULT 4 CONSTRAINT dc CHECK (VALUE >"
+              + " 0)", "DROP DOMAIN d CASCADE" },
+            { "CREATE DOMAIN #d AS INT", "DROP DOMAIN d CASCADE" },
+            { "CREATE TYPE #d AS INT", "DROP TYPE d CASCADE" },
+            { "CREATE DOMAIN #d AS INT DEFAULT 4 CONSTRAINT dc CHECK (VALUE >"
+              + " 0)", "DROP SCHEMA s2 CASCADE" },
+            { "CREATE TYPE #d AS INT", "DROP SCHEMA s2 CASCADE" }
+        };
+
+        for (int i = 0; i < types.length * shutdowns.length; i++) {
+            String[] type     = types[i / shutdowns.length];
+            String   shutdown = shutdowns[i % shutdowns.length];
+            boolean  isSchema = type[1].contains("SCHEMA");
+            String   schema   = isSchema
+                                ? "s2."
+                                : "";
+            String   d        = schema + "d";
+            String   message  = type[0] + ' ' + type[1] + ' ' + shutdown;
+
+            s.execute("CREATE SCHEMA s2");
+            s.execute(type[0].replace("#", schema));
+
+            if (isSchema) {
+                s.execute("CREATE TABLE s2.a(id s2.d, v INT)");
+                s.execute("CREATE VIEW s2.b AS SELECT * FROM s2.a");
+            }
+
+            s.execute("CREATE TABLE t(id " + d + " PRIMARY KEY, v INT)");
+            s.execute("CREATE CACHED TABLE u(v INT, id " + d + ", b " + d
+                      + " DEFAULT 7, c " + d + " NOT NULL)");
+            s.execute("CREATE INDEX x ON u(id, b)");
+            s.execute("CREATE VIEW w AS SELECT id, v + 1 AS y FROM t");
+            s.execute("INSERT INTO t VALUES (CAST(1 AS " + d + "), 1)");
+            s.execute("INSERT INTO u(v, id, c) VALUES (1, 2, 3)");
+            s.execute(type[1]);
+
+            for (int j = 0; j < 2; j++) {
+                assertEquals(message, "1/1", query("SELECT * FROM t"));
+                assertEquals(message, "1/2", query("SELECT * FROM w"));
+                assertEquals(message, "1/2/7/3",
+                             query("SELECT * FROM u WHERE id = 2 AND b = 7"));
+                assertEquals(message, "T/ID/INTEGER/null U/ID/INTEGER/null"
+                             + " U/B/INTEGER/null U/C/INTEGER/null",
+                             query("SELECT table_name, column_name, data_type,"
+                                   + " domain_name FROM"
+                                   + " information_schema.columns WHERE"
+                                   + " table_schema = 'PUBLIC' AND table_name"
+                                   + " IN ('T', 'U') AND column_name <> 'V'"
+                                   + " ORDER BY table_name,"
+                                   + " ordinal_position"));
+
+                // no condition and no default of the domain
+                assertEquals(message, "23502",
+                             execute("INSERT INTO t(v) VALUES (3)"));
+                assertEquals(message, "23502",
+                             execute("INSERT INTO u(v) VALUES (3)"));
+                s.execute("INSERT INTO t VALUES (-1, 2)");
+                s.execute("INSERT INTO u(v, c) VALUES (2, -1)");
+                assertEquals(message, "null/7/-1",
+                             query("SELECT id, b, c FROM u WHERE v = 2"));
+                s.execute("DELETE FROM t WHERE v = 2");
+                s.execute("DELETE FROM u WHERE v = 2");
+                reopen(shutdown);
+            }
+
+            // the name can be used again, for something else
+            if (isSchema) {
+                s.execute("CREATE SCHEMA s2");
+            }
+
+            s.execute("CREATE DOMAIN " + d + " AS VARCHAR(10) CONSTRAINT dc"
+                      + " CHECK (VALUE <> 'a')");
+            s.execute("INSERT INTO t VALUES (2, 2)");
+            s.execute("DROP DOMAIN " + d);
+            s.execute("DROP TABLE t CASCADE");
+            s.execute("DROP TABLE u");
+            s.execute("DROP SCHEMA s2 CASCADE");
+        }
+    }
+
+    /** the domain has its condition after DROP DOMAIN was refused */
+    public void testRefusedDomain() throws SQLException {
+
+        String[] users = {
+            "CREATE FUNCTION f(a d) RETURNS INT RETURN 1",
+            "CREATE FUNCTION f(a INT) RETURNS INT RETURN CAST(a AS d)",
+            "CREATE VIEW w AS SELECT CAST(v AS d) x FROM t",
+            "CREATE TRIGGER r AFTER INSERT ON o REFERENCING NEW AS n FOR EACH"
+            + " ROW INSERT INTO t(v) VALUES (CAST(n.id AS d))"
+        };
+        String[] drops = { "FUNCTION f", "FUNCTION f", "VIEW w",
+                           "TRIGGER r" };
+
+        s.execute("CREATE TABLE o(id INT)");
+
+        for (int i = 0; i < users.length; i++) {
+            s.execute("CREATE DOMAIN d AS INT DEFAULT 4 CONSTRAINT dc CHECK"
+                      + " (VALUE > 0)");
+            s.execute("CREATE TABLE t(id d, v INT)");
+            s.execute(users[i]);
+
+            for (int j = 0; j < 2; j++) {
+                assertEquals(users[i], "42502", execute("DROP DOMAIN d"));
+                assertEquals(users[i], "42502",
+                             execute("DROP DOMAIN d CASCADE"));
+                assertEquals(users[i], "23513",
+                             execute("INSERT INTO t VALUES (-1, 1)"));
+                assertEquals(users[i], "42504",
+                             execute("CREATE TABLE x(id INT, CONSTRAINT dc"
+                                     + " CHECK (id > 0))"));
+                s.execute("INSERT INTO t(v) VALUES (1)");
+                assertEquals(users[i], "4/1", query("SELECT * FROM t"));
+                s.execute("DELETE FROM t");
+                reopen("SHUTDOWN");
+            }
+
+            s.execute("DROP " + drops[i]);
+            s.execute("DROP DOMAIN d CASCADE");
+            s.execute("INSERT INTO t VALUES (-1, 1)");
+            s.execute("DROP TABLE t");
+        }
+    }
 }

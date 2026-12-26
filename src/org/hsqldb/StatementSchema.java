@@ -2012,6 +2012,12 @@ public class StatementSchema extends Statement {
         Type distinct = (Type) session.database.schemaManager.findSchemaObject(
             name);
 
+        if (cascade) {
+            session.database.schemaManager.removeTypeFromColumns(
+                distinct,
+                null);
+        }
+
         session.database.schemaManager.removeSchemaObject(name, cascade);
 
         distinct.userTypeModifier = null;
@@ -2028,12 +2034,14 @@ public class StatementSchema extends Statement {
             session.database.schemaManager.getReferencesTo(
                 domain.getName());
 
-        if (!cascade && set.size() > 0) {
-            HsqlName objectName = set.get(0);
+        for (int i = 0; i < set.size(); i++) {
+            HsqlName objectName = set.get(i);
 
-            throw Error.error(
-                ErrorCode.X_42502,
-                objectName.getSchemaQualifiedStatementName());
+            if (!cascade || objectName.type != SchemaObject.COLUMN) {
+                throw Error.error(
+                    ErrorCode.X_42502,
+                    objectName.getSchemaQualifiedStatementName());
+            }
         }
 
         Constraint[] constraints = domain.userTypeModifier.getConstraints();
@@ -2044,6 +2052,7 @@ public class StatementSchema extends Statement {
         }
 
         session.database.schemaManager.removeSchemaObjects(constraintNames);
+        session.database.schemaManager.removeTypeFromColumns(domain, null);
         session.database.schemaManager.removeSchemaObject(
             domain.getName(),
             cascade);

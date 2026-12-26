@@ -197,6 +197,15 @@ public class SchemaManager {
                     schema.getName());
             }
 
+            Iterator<SchemaObject> typeIterator = schema.schemaObjectIterator(
+                SchemaObject.TYPE);
+
+            while (typeIterator.hasNext()) {
+                removeTypeFromColumns(
+                    (Type) typeIterator.next(),
+                    schema.getName());
+            }
+
             OrderedHashSet<HsqlName> externalReferences =
                 new OrderedHashSet<>();
 
@@ -235,6 +244,13 @@ public class SchemaManager {
                     ((NumberSequence) sequenceIterator.next());
 
                 database.getGranteeManager().removeDbObject(sequence.getName());
+            }
+
+            // the views of other schemas can have columns with the types
+            typeIterator = schema.schemaObjectIterator(SchemaObject.TYPE);
+
+            while (typeIterator.hasNext()) {
+                ((Type) typeIterator.next()).userTypeModifier = null;
             }
 
             schema.release();
@@ -1816,6 +1832,34 @@ public class SchemaManager {
             table.getColumn(index).setIdentity(null);
             table.setColumnTypeVars(index);
             updateReferencesFrom(ref);
+        }
+    }
+
+    /**
+     * Changes the columns with the domain or the distinct type to columns
+     * with its base type, except those of the schema that is dropped.
+     */
+    void removeTypeFromColumns(Type type, HsqlName schema) {
+
+        OrderedHashSet<HsqlName> set  = getReferencesTo(type.getName());
+        Type                     base = type.duplicate();
+
+        base.userTypeModifier = null;
+
+        for (int i = 0; i < set.size(); i++) {
+            HsqlName ref = set.get(i);
+
+            if (ref.type != SchemaObject.COLUMN || ref.schema == schema) {
+                continue;
+            }
+
+            Table        table  = getUserTable(ref.parent);
+            int          index  = table.getColumnIndex(ref.name);
+            ColumnSchema column = table.getColumn(index);
+
+            column.setType(base);
+            table.setColumnTypeVars(index);
+            updateReferencesFrom(ref.parent);
         }
     }
 
