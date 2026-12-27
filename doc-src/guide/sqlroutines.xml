@@ -940,7 +940,9 @@
       statements.</para>
 
       <para>The conditions can be general conditions, or specific
-      conditions.</para>
+      conditions. One handler is executed for a condition: the handler of the
+      innermost block that has any for it, and the one for the specific
+      condition before the one for the general condition.</para>
 
       <para>Among general conditions that can be specified,
       <literal>SQLEXCEPTION</literal> covers all exceptions,
@@ -950,17 +952,16 @@
       affecting any row.</para>
 
       <para>Alternatively, one or more specific conditions can be specified
-      (separated with commas) which apply to specific exceptions or warnings
-      or classes or exceptions or warnings. A specific condition is specified
-      with <literal>SQLSTATE &lt;value&gt;</literal>, for example
-      <literal>SQLSTATE 'W_01003'</literal> specifies the warning raised after
+      (separated with commas) which apply to specific exceptions or warnings.
+      A specific condition is specified with <literal>SQLSTATE &lt;value&gt;</literal>, for example
+      <literal>SQLSTATE '01003'</literal> specifies the warning raised after
       a SQL statement is executed which contains an aggregate function which
       encounters a null value during execution. An example is given below
       which activates the handler when either of the two warnings is
       raised:</para>
 
       <informalexample>
-        <programlisting> DECLARE UNDO HANDLER FOR SQLSTATE 'W_01003', 'W_01004';</programlisting>
+        <programlisting> DECLARE UNDO HANDLER FOR SQLSTATE '01003', SQLSTATE '01004';</programlisting>
       </informalexample>
 
       <para>The BNF for <literal>&lt;handler declaration&gt;</literal> is
@@ -976,8 +977,8 @@
 
       <simpara><literal>&lt;handler declaration&gt; ::= DECLARE {UNDO |
       CONTINUE | EXIT} HANDLER FOR {SQLEXCEPTION | SQLWARNING | NOT FOUND} | {
-      SQLSTATE &lt;state value&gt; [, ...]} [&lt;SQL procedure
-      statement&gt;];</literal></simpara>
+      SQLSTATE &lt;state value&gt; [, SQLSTATE &lt;state value&gt; ...]}
+      [&lt;SQL procedure statement&gt;];</literal></simpara>
 
       <para>A handler declaration may specify an <literal>&lt;SQL procedure
       statement&gt;</literal> to be performed when the handler is activated.
