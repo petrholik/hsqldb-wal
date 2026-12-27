@@ -58,6 +58,7 @@ import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Period;
 
+import java.util.BitSet;
 import java.util.Calendar;
 import java.util.Locale;
 import java.util.Map;
@@ -68,11 +69,14 @@ import org.hsqldb.error.HsqlException;
 import org.hsqldb.lib.IntValueHashMap;
 import org.hsqldb.result.ResultConstants;
 import org.hsqldb.types.BinaryData;
+import org.hsqldb.types.BinaryUUIDType;
+import org.hsqldb.types.BitType;
 import org.hsqldb.types.BlobDataID;
 import org.hsqldb.types.ClobDataID;
 import org.hsqldb.types.DateTimeType;
 import org.hsqldb.types.IntervalMonthData;
 import org.hsqldb.types.IntervalSecondData;
+import org.hsqldb.types.IntervalType;
 import org.hsqldb.types.JavaObjectData;
 import org.hsqldb.types.TimeData;
 import org.hsqldb.types.TimestampData;
@@ -691,6 +695,24 @@ public class JDBCCallableStatement extends JDBCPreparedStatement
             int parameterIndex)
             throws SQLException {
 
+        checkGetParameterIndex(parameterIndex);
+
+        Type sourceType = parameterTypes[parameterIndex - 1];
+
+        if (sourceType.typeCode == Types.SQL_BLOB) {
+            Blob blob = getBlob(parameterIndex);
+
+            if (blob == null) {
+                return null;
+            }
+
+            if (blob.length() > Integer.MAX_VALUE) {
+                throw JDBCUtil.sqlException(ErrorCode.X_42561);
+            }
+
+            return blob.getBytes(1, (int) blob.length());
+        }
+
         Object x = getColumnInType(parameterIndex, Type.SQL_VARBINARY);
 
         if (x == null) {
@@ -871,14 +893,21 @@ public class JDBCCallableStatement extends JDBCPreparedStatement
             case Types.SQL_VARBINARY :
                 return getBytes(parameterIndex);
 
-            case Types.SQL_BIT : {
-                boolean b = getBoolean(parameterIndex);
+            case Types.SQL_GUID :
+                return BinaryUUIDType.getJavaUUID(
+                    (BinaryData) getColumnInType(parameterIndex, sourceType));
 
-                return wasNull()
-                       ? null
-                       : b
-                         ? Boolean.TRUE
-                         : Boolean.FALSE;
+            case Types.SQL_BIT :
+            case Types.SQL_BIT_VARYING : {
+                byte[] bytes = getBytes(parameterIndex);
+
+                if (bytes != null && sourceType.precision == 1) {
+                    return bytes[0] == 0
+                           ? Boolean.FALSE
+                           : Boolean.TRUE;
+                }
+
+                return bytes;
             }
 
             case Types.SQL_CLOB :
@@ -980,9 +1009,7 @@ public class JDBCCallableStatement extends JDBCPreparedStatement
      * <div class="ReleaseSpecificDocumentation">
      * <p class="rshead">HSQLDB-Specific Information:</p>
      *
-     * HSQLDB does not yet support this feature. <p>
-     *
-     * Calling this method always throws an {@code SQLException}.
+     * HSQLDB supports this feature.
      * </div>
      * <!-- end release-specific documentation -->
      *
@@ -1001,9 +1028,7 @@ public class JDBCCallableStatement extends JDBCPreparedStatement
             int parameterIndex,
             Map<String, Class<?>> map)
             throws SQLException {
-        checkGetParameterIndex(parameterIndex);
-
-        throw JDBCUtil.notSupported();
+        return getObject(parameterIndex);
     }
 
     /**
@@ -1075,6 +1100,8 @@ public class JDBCCallableStatement extends JDBCPreparedStatement
 
         if (o instanceof BlobDataID) {
             return new JDBCBlobClient(session, (BlobDataID) o);
+        } else if (o instanceof BinaryData) {
+            return new JDBCBlob(getBytes(parameterIndex));
         }
 
         throw JDBCUtil.sqlException(ErrorCode.X_42561);
@@ -1118,6 +1145,8 @@ public class JDBCCallableStatement extends JDBCPreparedStatement
 
         if (o instanceof ClobDataID) {
             return new JDBCClobClient(session, (ClobDataID) o);
+        } else if (o instanceof String) {
+            return new JDBCClob((String) o);
         }
 
         throw JDBCUtil.sqlException(ErrorCode.X_42561);
@@ -1160,7 +1189,7 @@ public class JDBCCallableStatement extends JDBCPreparedStatement
 
         Object[] data = (Object[]) parameterValues[parameterIndex - 1];
 
-        if (data == null) {
+        if (trackNull(data)) {
             return null;
         }
 
@@ -2608,9 +2637,7 @@ public class JDBCCallableStatement extends JDBCPreparedStatement
      * <div class="ReleaseSpecificDocumentation">
      * <p class="rshead">HSQLDB-Specific Information:</p>
      *
-     * HSQLDB supports this feature. <p>
-     *
-     * Calling this method always throws an {@code SQLException}.
+     * HSQLDB supports this feature.
      * </div>
      * <!-- end release-specific documentation -->
      *
@@ -3495,9 +3522,7 @@ public class JDBCCallableStatement extends JDBCPreparedStatement
      * <div class="ReleaseSpecificDocumentation">
      * <p class="rshead">HSQLDB-Specific Information:</p>
      *
-     * HSQLDB does not yet support this feature. <p>
-     *
-     * Calling this method always throws an {@code SQLException}.
+     * HSQLDB supports this feature.
      * </div>
      * <!-- end release-specific documentation -->
      *
@@ -3516,9 +3541,12 @@ public class JDBCCallableStatement extends JDBCPreparedStatement
      * @since JDK 1.6, HSQLDB 2.0
      */
     public NClob getNClob(int parameterIndex) throws SQLException {
-        checkGetParameterIndex(parameterIndex);
 
-        throw JDBCUtil.notSupported();
+        String s = getString(parameterIndex);
+
+        return s == null
+               ? null
+               : new JDBCNClob(s);
     }
 
     /**
@@ -3529,9 +3557,7 @@ public class JDBCCallableStatement extends JDBCPreparedStatement
      * <div class="ReleaseSpecificDocumentation">
      * <p class="rshead">HSQLDB-Specific Information:</p>
      *
-     * HSQLDB does not yet support this feature. <p>
-     *
-     * Calling this method always throws an {@code SQLException}.
+     * HSQLDB supports this feature.
      * </div>
      * <!-- end release-specific documentation -->
      *
@@ -3651,9 +3677,7 @@ public class JDBCCallableStatement extends JDBCPreparedStatement
      * <div class="ReleaseSpecificDocumentation">
      * <p class="rshead">HSQLDB-Specific Information:</p>
      *
-     * HSQLDB does not yet support this feature. <p>
-     *
-     * Calling this method always throws an {@code SQLException}.
+     * HSQLDB supports this feature.
      * </div>
      * <!-- end release-specific documentation -->
      *
@@ -3669,9 +3693,7 @@ public class JDBCCallableStatement extends JDBCPreparedStatement
      * @see #setNString
      */
     public String getNString(int parameterIndex) throws SQLException {
-        checkGetParameterIndex(parameterIndex);
-
-        throw JDBCUtil.notSupported();
+        return getString(parameterIndex);
     }
 
     /**
@@ -3690,9 +3712,7 @@ public class JDBCCallableStatement extends JDBCPreparedStatement
      * <div class="ReleaseSpecificDocumentation">
      * <p class="rshead">HSQLDB-Specific Information:</p>
      *
-     * HSQLDB does not yet support this feature. <p>
-     *
-     * Calling this method always throws an {@code SQLException}.
+     * HSQLDB supports this feature.
      * </div>
      * <!-- end release-specific documentation -->
      *
@@ -3725,9 +3745,7 @@ public class JDBCCallableStatement extends JDBCPreparedStatement
      * <div class="ReleaseSpecificDocumentation">
      * <p class="rshead">HSQLDB-Specific Information:</p>
      *
-     * HSQLDB does not yet support this feature. <p>
-     *
-     * Calling this method always throws an {@code SQLException}.
+     * HSQLDB supports this feature.
      * </div>
      * <!-- end release-specific documentation -->
      *
@@ -3743,9 +3761,7 @@ public class JDBCCallableStatement extends JDBCPreparedStatement
      * @since JDK 1.6, HSQLDB 2.0
      */
     public Reader getNCharacterStream(int parameterIndex) throws SQLException {
-        checkGetParameterIndex(parameterIndex);
-
-        throw JDBCUtil.notSupported();
+        return getCharacterStream(parameterIndex);
     }
 
     /**
@@ -3759,9 +3775,7 @@ public class JDBCCallableStatement extends JDBCPreparedStatement
      * <div class="ReleaseSpecificDocumentation">
      * <p class="rshead">HSQLDB-Specific Information:</p>
      *
-     * HSQLDB does not yet support this feature. <p>
-     *
-     * Calling this method always throws an {@code SQLException}.
+     * HSQLDB supports this feature.
      * </div>
      * <!-- end release-specific documentation -->
      *
@@ -4301,12 +4315,26 @@ public class JDBCCallableStatement extends JDBCPreparedStatement
                 o = getBytes(parameterIndex);
                 break;
 
+            case "java.util.BitSet" : {
+                Type sourceType = parameterTypes[parameterIndex - 1];
+
+                if (sourceType.isBitType()) {
+                    o = BitType.getJavaBitSet((BinaryData) source);
+                }
+
+                break;
+            }
+
             case "java.lang.Object" :
                 o = getObject(parameterIndex);
                 break;
 
             case "java.math.BigDecimal" :
                 o = getBigDecimal(parameterIndex);
+                break;
+
+            case "java.sql.Array" :
+                o = getArray(parameterIndex);
                 break;
 
             case "java.sql.Blob" :
@@ -4343,10 +4371,9 @@ public class JDBCCallableStatement extends JDBCPreparedStatement
                 if (columnType.isUUIDType()) {
                     o = Type.SQL_GUID.convertSQLToJava(session, source);
                 } else {
-                    Object value = Type.SQL_GUID.convertToTypeJDBC(
-                        session,
-                        source,
-                        columnType);
+                    Object value = getColumnInType(
+                        parameterIndex,
+                        Type.SQL_GUID);
 
                     o = Type.SQL_GUID.convertSQLToJava(session, value);
                 }
@@ -5101,6 +5128,10 @@ public class JDBCCallableStatement extends JDBCPreparedStatement
 
         if (trackNull(value)) {
             return null;
+        }
+
+        if (connection.isTranslateTTIType && targetType.isIntervalType()) {
+            targetType = ((IntervalType) targetType).getCharacterType();
         }
 
         if (sourceType.typeCode != targetType.typeCode) {

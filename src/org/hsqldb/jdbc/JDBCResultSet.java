@@ -4435,12 +4435,13 @@ public class JDBCResultSet implements ResultSet {
 
         checkColumn(columnIndex);
 
-        Type     type = resultMetaData.columnTypes[columnIndex - 1];
-        Object[] data = (Object[]) getCurrent()[columnIndex - 1];
+        Type type = resultMetaData.columnTypes[columnIndex - 1];
 
         if (!type.isArrayType()) {
             throw JDBCUtil.sqlException(ErrorCode.X_42561);
         }
+
+        Object[] data = (Object[]) getCurrent()[columnIndex - 1];
 
         if (trackNull(data)) {
             return null;
@@ -7044,10 +7045,9 @@ public class JDBCResultSet implements ResultSet {
                 if (columnType.isUUIDType()) {
                     o = Type.SQL_GUID.convertSQLToJava(session, source);
                 } else {
-                    Object value = Type.SQL_GUID.convertToTypeJDBC(
-                        session,
-                        source,
-                        columnType);
+                    Object value = getColumnInType(
+                        columnIndex,
+                        Type.SQL_GUID);
 
                     o = Type.SQL_GUID.convertSQLToJava(session, value);
                 }
