@@ -354,6 +354,9 @@ public class QuerySpecification extends QueryExpression {
         }
 
         tempSet.clear();
+        collectGroupingColumns(groupExpressions, tempSet);
+        replaceGroupingCollations(groupExpressions, tempSet);
+        tempSet.clear();
         addGroupingExpressions(groupExpressions, tempSet);
 
         Iterator<Expression> it = tempSet.iterator();
@@ -407,6 +410,54 @@ public class QuerySpecification extends QueryExpression {
 
                 nodes[i]  = set.getOrAdd(e);
                 isGrouped = true;
+            }
+        }
+    }
+
+    /**
+     * Collects the grouping columns without a COLLATE clause.
+     */
+    private static void collectGroupingColumns(
+            Expression[] nodes,
+            OrderedHashSet<Expression> set) {
+
+        for (int i = 0; i < nodes.length; i++) {
+            Expression e = nodes[i];
+
+            if (e.opType == OpTypes.ROW || e.opType == OpTypes.VALUELIST) {
+                collectGroupingColumns(e.nodes, set);
+            } else if (e.opType != OpTypes.COLLATE) {
+                set.add(e);
+            }
+        }
+    }
+
+    /**
+     * The COLLATE clause of a grouping column is used for comparing the rows
+     * and the column can be used without the clause in the select list. If the
+     * same column is also grouped without the clause or with another one, the
+     * two are different expressions.
+     */
+    private static void replaceGroupingCollations(
+            Expression[] nodes,
+            OrderedHashSet<Expression> set) {
+
+        for (int i = 0; i < nodes.length; i++) {
+            Expression e = nodes[i];
+
+            if (e.opType == OpTypes.ROW || e.opType == OpTypes.VALUELIST) {
+                replaceGroupingCollations(e.nodes, set);
+            } else if (e.opType == OpTypes.COLLATE) {
+                Expression column = e.getLeftNode();
+                Expression first  = set.getOrAdd(column);
+
+                if (first == column) {
+                    column.collation = e.collation;
+                }
+
+                if (first.collation == e.collation) {
+                    nodes[i] = first;
+                }
             }
         }
     }
@@ -735,6 +786,10 @@ public class QuerySpecification extends QueryExpression {
                 rangeVariables.length,
                 rangeGroups,
                 false);
+
+            if (isDistinctSelect) {
+                replaceCollatedInOrderBy(e);
+            }
         }
 
         unresolvedExpressions = sortAndSlice.resolveLimitReferences(
@@ -744,6 +799,34 @@ public class QuerySpecification extends QueryExpression {
             unresolvedExpressions);
 
         sortAndSlice.prepare(indexStartOrderBy);
+    }
+
+    /**
+     * The value of a distinct column with a COLLATE clause is also accepted
+     * without the clause and refers to the column.
+     */
+    private void replaceCollatedInOrderBy(Expression orderBy) {
+
+        Expression e     = orderBy.getLeftNode();
+        Expression match = null;
+
+        for (int i = 0; i < indexLimitVisible; i++) {
+            Expression column = exprColumnList.get(i);
+
+            if (column.equals(e)) {
+                return;
+            }
+
+            if (match == null
+                    && column.getType() == OpTypes.COLLATE
+                    && column.getLeftNode().equals(e)) {
+                match = column;
+            }
+        }
+
+        if (match != null) {
+            orderBy.setLeftNode(match);
+        }
     }
 
     private boolean resolveColumnReferences(

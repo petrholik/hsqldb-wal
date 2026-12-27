@@ -244,6 +244,15 @@ public abstract class Type implements SchemaObject, Cloneable {
     }
 
     /**
+     * Returns the type for a column that is made from an expression of this
+     * type. The column has the collation of a COLLATE clause, but not its
+     * precedence.
+     */
+    public Type getImplicitType() {
+        return this;
+    }
+
+    /**
      * Returns the definition of the type of a column. It has the COLLATE
      * clause of a character type, also for the elements of an array.
      */

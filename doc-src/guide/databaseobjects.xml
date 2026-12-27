@@ -234,10 +234,15 @@
 
       <para>A collation can be used in the GROUP BY clause.</para>
 
+      <para>A collation can be used after any value of the CHAR, VARCHAR or
+      CLOB type in an expression, for example in a WHERE condition, in the
+      select list or in a CHECK constraint.</para>
+
       <informalexample>
         <programlisting> CREATE TABLE t (id INTEGER PRIMARY KEY, name VARCHAR(20) COLLATE "English")
  SELECT * FROM t ORDER BY name COLLATE "French"
  SELECT COUNT(*), name FROM t GROUP BY name COLLATE "English 0"
+ SELECT * FROM t WHERE name COLLATE "English 0" = 'smith'
 </programlisting>
       </informalexample>
 
@@ -247,7 +252,7 @@
       <literal>"English 0"</literal> collation is used in the GROUP BY clause.
       This collation is case insensitive, so the same name with different uses
       of upper and lower-case letters is considered the same and counted
-      together.</para>
+      together. The last SELECT finds the name in the same way.</para>
 
       <para>The supported collations are named according to the language. You
       can see the list in the INFORMATION_SCHEMA.COLLATIONS view. You can use
@@ -299,7 +304,9 @@
 
       <para>When two strings with different collations are compared, or
       combined with UNION, COALESCE, etc., the result does not depend on their
-      order. Any other collation has precedence over SQL_TEXT, which is also
+      order. The collation of a COLLATE clause has precedence over the
+      collation of a column, and two different COLLATE clauses cannot be
+      combined. Any other collation has precedence over SQL_TEXT, which is also
       the collation of string literals. When neither of the two is SQL_TEXT, a
       case-insensitive UCC collation has precedence, then a collation with NO
       PAD, then the one with the name that sorts first.</para>

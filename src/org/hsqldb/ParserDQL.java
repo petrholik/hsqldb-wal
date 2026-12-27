@@ -4177,9 +4177,7 @@ public class ParserDQL extends ParserBase {
             }
 
             case Tokens.COLLATE : {
-                Collation collation = readCollateClause();
-
-                e.setCollation(collation);
+                e = readCollateClauseOrNone(e);
             }
         }
 
@@ -4514,8 +4512,7 @@ public class ParserDQL extends ParserBase {
 
     Expression XreadCharacterValueExpression() {
 
-        Expression e         = XreadCharacterPrimary();
-        Collation  collation = readCollateClauseOrNull();
+        Expression e = readCollateClauseOrNone(XreadCharacterPrimary());
 
         while (token.tokenType == Tokens.CONCAT_OP
                 || token.tokenType == Tokens.PLUS_OP) {
@@ -4523,9 +4520,8 @@ public class ParserDQL extends ParserBase {
 
             Expression a = e;
 
-            e         = XreadCharacterPrimary();
-            collation = readCollateClauseOrNull();
-            e         = new ExpressionArithmetic(OpTypes.CONCAT, a, e);
+            e = readCollateClauseOrNone(XreadCharacterPrimary());
+            e = new ExpressionArithmetic(OpTypes.CONCAT, a, e);
         }
 
         return e;
@@ -6542,13 +6538,19 @@ public class ParserDQL extends ParserBase {
     }
 
     // Additional Common Elements
-    Collation readCollateClauseOrNull() {
+    Expression readCollateClauseOrNone(Expression e) {
 
         if (token.tokenType == Tokens.COLLATE) {
-            return readCollateClause();
+            Collation collation = readCollateClause();
+
+            // two different clauses were not refused by the older versions
+            collation = collation.getExplicitCollation(
+                !Expression.isOpening(session));
+
+            return new ExpressionCollate(e, collation);
         }
 
-        return null;
+        return e;
     }
 
     private Collation readCollateClause() {

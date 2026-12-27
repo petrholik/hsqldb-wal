@@ -2479,6 +2479,12 @@
       <simpara><literal>&lt;collate clause&gt; ::= COLLATE &lt;collation
       name&gt;</literal></simpara>
 
+      <simpara>The clause follows a character value and sets the collation that
+      is used when the value is compared, grouped or sorted. The clause belongs
+      only to the last value of a concatenation, unless parentheses are used:
+      <literal>(a || b) COLLATE "English 0"</literal>. An index is not used for
+      a condition when its column has another collation.</simpara>
+
       <simpara>Specify a collation for a column or for an ORDER BY expression.
       This collation is used for comparing the values of the column in
       different rows. Comparison can happen during the execution of SELECT,

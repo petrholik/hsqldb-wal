@@ -33,6 +33,7 @@ package org.hsqldb;
 
 import org.hsqldb.error.Error;
 import org.hsqldb.error.ErrorCode;
+import org.hsqldb.types.Type;
 
 /**
  * Implementation of ORDER BY operations
@@ -52,8 +53,11 @@ public class ExpressionOrderBy extends Expression {
 
         nodes       = new Expression[UNARY];
         nodes[LEFT] = e;
-        collation   = e.collation;
-        e.collation = null;
+
+        if (e.getType() == OpTypes.COLLATE) {
+            nodes[LEFT] = e.getLeftNode();
+            collation   = e.collation;
+        }
     }
 
     /**
@@ -117,6 +121,10 @@ public class ExpressionOrderBy extends Expression {
                 ErrorCode.X_2H000,
                 collation.getName().statementName);
         }
+
+        if (collation != null) {
+            dataType = Type.getType(dataType, collation);
+        }
     }
 
     public String getSQL() {
@@ -132,8 +140,7 @@ public class ExpressionOrderBy extends Expression {
         }
 
         if (collation != null) {
-            sb.append(' ')
-              .append(collation.getName().getSchemaQualifiedStatementName());
+            sb.append(' ').append(collation.getCollateSQL());
         }
 
         if (isDescending) {

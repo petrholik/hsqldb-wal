@@ -189,16 +189,13 @@ public final class ExpressionLike extends ExpressionLogical {
         if (group == Types.SQL_VARCHAR) {
             Collation collation = nodes[LEFT].dataType.getCollation();
 
-            if (collation.isCaseSensitive()
-                    && !nodes[RIGHT].dataType.getCollation()
-                                             .isCaseSensitive()) {
-                collation = nodes[RIGHT].dataType.getCollation();
-            }
-
+            // the same as for the other comparisons
+            collation = collation.getComparisonCollation(
+                nodes[RIGHT].dataType.getCollation());
             likeObject.collation = collation;
             likeObject.isPadded =
                 nodes[LEFT].dataType.typeCode == Types.SQL_CHAR
-                && nodes[LEFT].dataType.getCollation().isPadSpace();
+                && collation.isPadSpace();
         }
 
         boolean isEscapeFixedConstant = true;

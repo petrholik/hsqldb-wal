@@ -1180,6 +1180,8 @@ public class ExpressionLogical extends Expression {
                 throw Error.error(ErrorCode.X_42562);
             }
 
+            checkCollations(nodes[LEFT].dataType, nodes[RIGHT].dataType);
+
             if (nodes[LEFT].opType == OpTypes.VALUE
                     && nodes[RIGHT].opType == OpTypes.VALUE) {
                 setAsConstantValue(session, parent);
@@ -1257,10 +1259,28 @@ public class ExpressionLogical extends Expression {
     private static boolean canCompare(Session session, Type type,
                                       Type otherType) {
 
+        checkCollations(type, otherType);
+
         return type.isSameComparisonGroup(otherType)
                || (isOpening(session)
                    && type.isArrayType()
                    && otherType.isArrayType());
+    }
+
+    /**
+     * Two different COLLATE clauses are an error also when no rows are
+     * compared.
+     */
+    private static void checkCollations(Type type, Type otherType) {
+
+        while (type.isArrayType() && otherType.isArrayType()) {
+            type      = type.collectionBaseType();
+            otherType = otherType.collectionBaseType();
+        }
+
+        if (type.isCharacterType() && otherType.isCharacterType()) {
+            getComparisonCollation(type, otherType);
+        }
     }
 
     /**

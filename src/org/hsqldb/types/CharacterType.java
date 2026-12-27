@@ -884,6 +884,10 @@ public class CharacterType extends Type {
         return collation;
     }
 
+    public Type getImplicitType() {
+        return Type.getType(this, collation.getImplicitCollation());
+    }
+
     public Charset getCharacterSet() {
         return charset;
     }

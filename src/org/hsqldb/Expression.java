@@ -2299,8 +2299,4 @@ public class Expression implements Cloneable {
             throw Error.error(ErrorCode.X_42568);
         }
     }
-
-    public void setCollation(Collation collation) {
-        this.collation = collation;
-    }
 }

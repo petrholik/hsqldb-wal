@@ -210,6 +210,11 @@ public class Collation implements SchemaObject {
     private Charset  charset;
     private HsqlName sourceName;
 
+    // for the COLLATE clause of an expression
+    private Collation   base;
+    private boolean     isStrict;
+    private Collation[] explicitCollations;
+
     private Collation(boolean simple) {
 
         String nameString = simple
@@ -273,6 +278,55 @@ public class Collation implements SchemaObject {
         if (padSpace != null) {
             this.padSpace = padSpace.booleanValue();
         }
+    }
+
+    /**
+     * The collation of a value with a COLLATE clause
+     */
+    private Collation(Collation base, boolean isStrict) {
+
+        this.name               = base.name;
+        this.locale             = base.locale;
+        this.collator           = base.collator;
+        this.isUnicodeSimple    = base.isUnicodeSimple;
+        this.isUpperCaseCompare = base.isUpperCaseCompare;
+        this.isFinal            = base.isFinal;
+        this.padSpace           = base.padSpace;
+        this.charset            = base.charset;
+        this.sourceName         = base.sourceName;
+        this.base               = base;
+        this.isStrict           = isStrict;
+    }
+
+    /**
+     * Returns the collation for a value with a COLLATE clause. It compares the
+     * strings in the same way and has precedence over the collations of
+     * columns.
+     *
+     * @param isStrict if false, two different explicit collations can be used
+     *     together, as in the definitions of older versions
+     * @return the explicit collation
+     */
+    public synchronized Collation getExplicitCollation(boolean isStrict) {
+
+        if (explicitCollations == null) {
+            explicitCollations = new Collation[] {
+                new Collation(this, false), new Collation(this, true)
+            };
+        }
+
+        return explicitCollations[isStrict
+                                  ? 1
+                                  : 0];
+    }
+
+    /**
+     * Returns the collation without the precedence of the COLLATE clause.
+     */
+    public Collation getImplicitCollation() {
+        return base == null
+               ? this
+               : base;
     }
 
     public static Collation getDefaultInstance() {
@@ -519,12 +573,29 @@ public class Collation implements SchemaObject {
     /**
      * Returns the collation that compares a string of this collation with a
      * string of the other one. The result does not depend on the order of the
-     * two: any other collation has precedence over SQL_TEXT, and one that
-     * ignores the case has precedence over one that does not.
+     * two: the collation of a COLLATE clause has precedence over others, any
+     * other collation has precedence over SQL_TEXT, and one that ignores the
+     * case has precedence over one that does not.
      */
     public Collation getComparisonCollation(Collation other) {
 
-        if (this == other || other.isDefaultCollation()) {
+        if (this == other) {
+            return this;
+        }
+
+        if ((base == null) != (other.base == null)) {
+            return base == null
+                   ? other
+                   : this;
+        }
+
+        if (isStrict && other.isStrict && !isSameComparison(other)) {
+            throw Error.error(
+                ErrorCode.X_42562,
+                getCollateSQL() + ", " + other.getCollateSQL());
+        }
+
+        if (other.isDefaultCollation()) {
             return this;
         }
 

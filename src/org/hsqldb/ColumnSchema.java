@@ -68,7 +68,9 @@ public class ColumnSchema extends ColumnBase implements SchemaObject {
 
     ColumnSchema(HsqlName name, Type type) {
         this.columnName = name;
-        this.dataType   = type;
+        this.dataType   = type == null
+                          ? null
+                          : type.getImplicitType();
     }
 
     /**
@@ -85,7 +87,9 @@ public class ColumnSchema extends ColumnBase implements SchemaObject {
         nullability            = isNullable
                                  ? SchemaObject.Nullability.NULLABLE
                                  : SchemaObject.Nullability.NO_NULLS;
-        this.dataType          = type;
+        this.dataType          = type == null
+                                 ? null
+                                 : type.getImplicitType();
         this.isPrimaryKey      = isPrimaryKey;
         this.defaultExpression = defaultExpression;
 
@@ -226,7 +230,7 @@ public class ColumnSchema extends ColumnBase implements SchemaObject {
     }
 
     public void setType(Type type) {
-        this.dataType = type;
+        this.dataType = type.getImplicitType();
 
         setReferences();
     }

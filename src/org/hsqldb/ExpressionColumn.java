@@ -1336,6 +1336,27 @@ public class ExpressionColumn extends Expression {
                     return columns.get(matchIndex);
                 }
 
+                // a column with a COLLATE clause also has the name
+                for (int i = 0; i < length; i++) {
+                    Expression e = columns.get(i);
+
+                    if (e.getType() == OpTypes.COLLATE
+                            && e.alias == null
+                            && isNameOf(e.getLeftNode())) {
+                        if (matchIndex < 0) {
+                            matchIndex = i;
+                        } else if (session.database.sqlEnforceRefs) {
+                            throw Error.error(
+                                ErrorCode.X_42580,
+                                getColumnName());
+                        }
+                    }
+                }
+
+                if (matchIndex >= 0) {
+                    return columns.get(matchIndex);
+                }
+
                 break;
             }
 
@@ -1343,6 +1364,22 @@ public class ExpressionColumn extends Expression {
         }
 
         return this;
+    }
+
+    /**
+     * Returns true if this column in an ORDER BY clause is the given column of
+     * the select list.
+     */
+    private boolean isNameOf(Expression e) {
+
+        if (!(e instanceof ExpressionColumn)) {
+            return false;
+        }
+
+        return equals(e)
+               || tableName == null
+                  && schema == null
+                  && columnName.equals(((ExpressionColumn) e).columnName);
     }
 
     Expression replaceColumnReferences(

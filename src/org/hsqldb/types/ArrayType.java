@@ -417,6 +417,15 @@ public class ArrayType extends Type {
             maxCardinality);
     }
 
+    public Type getImplicitType() {
+
+        Type type = dataType.getImplicitType();
+
+        return type == dataType
+               ? this
+               : new ArrayType(type, maxCardinality);
+    }
+
     public Type collectionBaseType() {
         return dataType;
     }

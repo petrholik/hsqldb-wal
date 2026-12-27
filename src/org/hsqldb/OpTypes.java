@@ -146,7 +146,8 @@ public interface OpTypes {
         VARIANCE                   = 107,
         ANY_VALUE                  = 108,
         GREATEST                   = 109,
-        LEAST                      = 110;
+        LEAST                      = 110,
+        COLLATE                    = 111;
     //J-
     int[] aggOpTypes = new int[] {
 
