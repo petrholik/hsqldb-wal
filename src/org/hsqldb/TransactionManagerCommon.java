@@ -1075,6 +1075,34 @@ class TransactionManagerCommon {
     }
 
     /**
+     * Closes a session together with its transaction. When the session executes
+     * a statement, it does this itself at the end of the statement, and this
+     * method does not wait for it.
+     */
+    public void closeSession(Session session, boolean isAbort) {
+
+        while (!session.closeIdleSession()) {
+            writeLock.lock();
+
+            try {
+                if (session.requestClose(isAbort)) {
+                    if (isAbort) {
+                        prepareReset(session);
+                        session.latch.setCount(0);
+                    }
+
+                    return;
+                }
+            } finally {
+                writeLock.unlock();
+            }
+
+            // the request has just started or ended
+            Thread.yield();
+        }
+    }
+
+    /**
      * The session no longer waits for the others.
      */
     final void prepareReset(Session session) {

@@ -977,7 +977,8 @@ public class Database {
         }
 
         try {
-            sessionManager.closeAllSessions();
+            sessionManager.closeAllSessions(
+                closemode == CLOSEMODE_IMMEDIATELY);
         } catch (Throwable t) {
 
             // the rollback of an open transaction failed, for example after
@@ -1026,7 +1027,7 @@ public class Database {
                 txManager.setSystemChangeNumber(
                     txManager.getSystemChangeNumber() + 1);
                 setState(DATABASE_CLOSING);
-                sessionManager.closeAllSessions();
+                sessionManager.closeAllSessions(true);
                 logger.close(CLOSEMODE_NORMAL);
                 lobManager.close();
                 sessionManager.close();

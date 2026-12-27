@@ -1116,6 +1116,11 @@ public class Session implements SessionInterface {
             isCloseRequested    = false;
             isExecuting         = false;
             abortAction         = false;
+
+            // its transaction has been rolled back and it has failed
+            if (isRollback && !isTransaction) {
+                abortTransaction = false;
+            }
         }
 
         if (isClosed) {
@@ -1176,6 +1181,49 @@ public class Session implements SessionInterface {
         }
 
         return true;
+    }
+
+    /**
+     * Called at the shutdown of the database. Closes the session, together
+     * with its transaction. Returns false if another thread executes a
+     * request.
+     */
+    boolean closeIdleSession() {
+
+        if (!requestLock.tryLock()) {
+            return false;
+        }
+
+        try {
+            close();
+        } finally {
+            requestLock.unlock();
+        }
+
+        return true;
+    }
+
+    /**
+     * Called at the shutdown of the database. The session is closed at the end
+     * of the request. Returns false if no request is executed.
+     */
+    boolean requestClose(boolean isAbort) {
+
+        synchronized (statementLock) {
+            if (!isExecuting) {
+                return false;
+            }
+
+            isCloseRequested = true;
+
+            if (isAbort) {
+                isRollbackRequested = true;
+                abortTransaction    = !isSchemaChanged;
+                abortAction         = true;
+            }
+
+            return true;
+        }
     }
 
     /**

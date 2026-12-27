@@ -1538,6 +1538,15 @@
       saved correctly and the database opens without delay on next
       use.</simpara>
 
+      <simpara>All sessions are closed and their transactions are rolled back.
+      If a session is executing a statement, SHUTDOWN waits until this
+      statement has ended. A statement that waits for the transaction of
+      another session continues when the other session has been closed. SHUTDOWN
+      IMMEDIATELY does not wait. It aborts the statements, which fail with
+      SQLSTATE 40001. If an application commits a transaction after its
+      session has been closed, the commit fails with SQLSTATE
+      08503.</simpara>
+
       <variablelist>
         <varlistentry>
           <term>SHUTDOWN</term>

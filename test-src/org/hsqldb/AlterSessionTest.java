@@ -193,6 +193,9 @@ public class AlterSessionTest extends WaitTestCase {
             : "");
 
         if (isClosed) {
+
+            // the loss of the transaction has been reported
+            b.commit();
             assertEquals(message, "08503", execute(sb, "VALUES 1"));
             assertEquals(
                 message,

@@ -323,7 +323,7 @@ public class ScriptRunner {
                 scr.close();
             }
 
-            database.getSessionManager().closeAllSessions();
+            database.getSessionManager().closeAllSessions(false);
             database.setReferentialIntegrity(true);
         }
     }

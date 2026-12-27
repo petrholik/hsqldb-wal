@@ -146,6 +146,8 @@ public interface TransactionManager {
 
     void setTransactionControl(Session session, int mode);
 
+    void closeSession(Session session, boolean isAbort);
+
     void resetSession(
             Session session,
             Session targetSession,

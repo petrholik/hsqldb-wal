@@ -229,13 +229,27 @@ public class SessionManager {
     }
 
     /**
-     * Closes all Sessions registered with this SessionManager.
+     * Closes all Sessions registered with this SessionManager. No session can
+     * be added at this time.
+     *
+     * <p>All idle sessions are closed before waiting for the others, because
+     * a statement may wait for the end of the transaction of any session.
+     *
+     * @param isAbort if the statements that are executed are aborted,
+     *   otherwise this method waits until they have ended
      */
-    public void closeAllSessions() {
+    public void closeAllSessions(boolean isAbort) {
 
         // don't disconnect system user; need it to save database
-        Session[] sessions = getAllSessions();
+        Session[]          sessions  = getAllSessions();
+        TransactionManager txManager = sysSession.database.txManager;
 
+        for (int i = 0; i < sessions.length; i++) {
+            txManager.closeSession(sessions[i], isAbort);
+        }
+
+        // waits for the end of the requests; the lock of this object must not
+        // be held, because the sessions need it to remove themselves
         for (int i = 0; i < sessions.length; i++) {
             sessions[i].close();
         }
@@ -255,8 +269,8 @@ public class SessionManager {
     /**
      * Closes all sessions and system
      */
-    synchronized void close() {
-        closeAllSessions();
+    void close() {
+        closeAllSessions(true);
         sysSession.close();
         sysLobSession.close();
     }
