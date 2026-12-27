@@ -643,10 +643,7 @@ public class ExpressionLogical extends Expression {
         switch (opType) {
 
             case OpTypes.VALUE :
-                sb.append("VALUE = ")
-                  .append(dataType.convertToSQLString(valueData))
-                  .append(", TYPE = ")
-                  .append(dataType.getNameString());
+                describeValue(sb);
 
                 return sb.toString();
 
@@ -708,6 +705,14 @@ public class ExpressionLogical extends Expression {
 
             case OpTypes.IS_NULL :
                 sb.append(Tokens.T_IS).append(' ').append(Tokens.T_NULL);
+                break;
+
+            case OpTypes.IS_NOT_NULL :
+                sb.append(Tokens.T_IS)
+                  .append(' ')
+                  .append(Tokens.T_NOT)
+                  .append(' ')
+                  .append(Tokens.T_NULL);
                 break;
 
             case OpTypes.UNIQUE :

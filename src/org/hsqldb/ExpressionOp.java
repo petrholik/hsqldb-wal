@@ -363,10 +363,7 @@ public class ExpressionOp extends Expression {
         switch (opType) {
 
             case OpTypes.VALUE :
-                sb.append("VALUE = ")
-                  .append(dataType.convertToSQLString(valueData))
-                  .append(", TYPE = ")
-                  .append(dataType.getNameString());
+                describeValue(sb);
 
                 return sb.toString();
 

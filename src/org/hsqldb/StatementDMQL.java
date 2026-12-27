@@ -668,7 +668,7 @@ public abstract class StatementDMQL extends Statement {
                     return sb.toString();
                 } else {
                     sb.append("INSERT SELECT").append('[').append('\n');
-                    appendColumns(sb, insertColumnMap).append('\n');
+                    appendColumns(session, sb, insertColumnMap).append('\n');
                     appendTable(sb).append('\n');
                     sb.append(queryExpression.describe(session, blanks))
                       .append('\n');
@@ -681,7 +681,7 @@ public abstract class StatementDMQL extends Statement {
 
             case StatementTypes.UPDATE_WHERE : {
                 sb.append("UPDATE").append('[').append('\n');
-                appendColumns(sb, updateColumnMap).append('\n');
+                appendColumns(session, sb, updateColumnMap).append('\n');
                 appendTable(sb).append('\n');
                 appendCondition(session, sb);
 
@@ -723,7 +723,7 @@ public abstract class StatementDMQL extends Statement {
                 sb.append("MERGE");
                 sb.append('[').append('\n');
                 appendMultiColumns(sb, insertColumnMap).append('\n');
-                appendColumns(sb, updateColumnMap).append('\n');
+                appendColumns(session, sb, updateColumnMap).append('\n');
                 appendTable(sb).append('\n');
                 appendCondition(session, sb);
 
@@ -760,6 +760,11 @@ public abstract class StatementDMQL extends Statement {
                 }
 
                 sb.append("value expression");
+
+                if (subqueries[i].dataExpression != null) {
+                    sb.append(
+                        subqueries[i].dataExpression.describe(session, blanks));
+                }
             } else {
                 sb.append(
                     subqueries[i].queryExpression.describe(session, blanks));
@@ -788,7 +793,10 @@ public abstract class StatementDMQL extends Statement {
         return sb;
     }
 
-    private StringBuilder appendColumns(StringBuilder sb, int[] columnMap) {
+    private StringBuilder appendColumns(
+            Session session,
+            StringBuilder sb,
+            int[] columnMap) {
 
         if (columnMap == null || updateExpressions.length == 0) {
             return sb;
@@ -805,7 +813,9 @@ public abstract class StatementDMQL extends Statement {
         }
 
         for (int i = 0; i < updateExpressions.length; i++) {
-            sb.append('[').append(updateExpressions[i]).append(']');
+            sb.append('[')
+              .append(updateExpressions[i].describe(session, 1))
+              .append(']');
         }
 
         sb.append(']');

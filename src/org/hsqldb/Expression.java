@@ -337,10 +337,7 @@ public class Expression implements Cloneable {
         switch (opType) {
 
             case OpTypes.VALUE :
-                sb.append("VALUE = ")
-                  .append(dataType.convertToSQLString(valueData))
-                  .append(", TYPE = ")
-                  .append(dataType.getNameString());
+                describeValue(sb);
                 break;
 
             case OpTypes.ARRAY :
@@ -354,8 +351,14 @@ public class Expression implements Cloneable {
             //
             case OpTypes.ROW_SUBQUERY :
             case OpTypes.TABLE_SUBQUERY :
-                sb.append("QUERY ")
-                  .append(table.queryExpression.describe(session, blanks));
+                if (table.queryExpression == null) {
+                    sb.append("VALUES ")
+                      .append(table.dataExpression.describe(session, blanks));
+                } else {
+                    sb.append("QUERY ")
+                      .append(table.queryExpression.describe(session, blanks));
+                }
+
                 break;
 
             case OpTypes.ROW :
@@ -380,6 +383,21 @@ public class Expression implements Cloneable {
         }
 
         return sb.toString();
+    }
+
+    /**
+     * The type of a literal NULL may be unknown.
+     */
+    void describeValue(StringBuilder sb) {
+
+        sb.append("VALUE = ")
+          .append(dataType == null
+                  ? Tokens.T_NULL
+                  : dataType.convertToSQLString(valueData))
+          .append(", TYPE = ")
+          .append(dataType == null
+                  ? Tokens.T_UNKNOWN
+                  : dataType.getNameString());
     }
 
     /**

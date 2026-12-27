@@ -438,8 +438,7 @@ class Like implements Cloneable {
 
         StringBuilder sb = new StringBuilder();
 
-        sb.append(super.toString())
-          .append("[\n")
+        sb.append("[\n")
           .append("escapeChar=")
           .append(escapeChar)
           .append('\n')
