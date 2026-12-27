@@ -4725,7 +4725,12 @@ public class JDBCPreparedStatement extends JDBCStatementBase
         checkParametersSet();
 
         if (isBatch) {
-            throw JDBCUtil.sqlExceptionSQL(ErrorCode.X_07505);
+            if (!resultOut.getNavigator().isEmpty()) {
+                throw JDBCUtil.sqlExceptionSQL(ErrorCode.X_07505);
+            }
+
+            // clearBatch() was called
+            isBatch = false;
         }
 
         try {
