@@ -439,6 +439,134 @@ public class JavaRoutineChangesTest extends WaitTestCase {
     }
 
     /**
+     * The transaction of a session is ended because of another one while a
+     * routine is executed. The routine cannot go on, whatever it does with the
+     * error, and nothing of the transaction is left.
+     */
+    public void testAborted() throws Exception {
+
+        String   update = "UPDATE t SET v = v + 1";
+        String   again  = "try INSERT INTO o VALUES (13)";
+        String[] calls  = {
+            call(update), call("try " + update),
+            call(ONE, "try " + update, again, again), call("try " + call(ONE,
+                "try " + update, again), again), "CALL b1()", "CALL b2()",
+            "CALL b3()", "INSERT INTO w VALUES (1), (2)",
+            "UPDATE o SET id = agg(id)", "VALUES agg(1)", "CALL agg(1)",
+            "SELECT * FROM (SELECT DISTINCT agg(id) FROM o)"
+        };
+
+        for (String mode : MODES) {
+            open(mode);
+            createRoutines();
+            s.execute(procedure("b1", call("try " + update) + "; "
+                                + call(again) + ";"));
+            s.execute(procedure("b2", "DECLARE CONTINUE HANDLER FOR"
+                                + " SQLEXCEPTION INSERT INTO o VALUES (14);"
+                                + ONE + "; " + call(update) + "; " + TWO
+                                + ";"));
+            s.execute(procedure("b3", "DECLARE i INT DEFAULT 0; WHILE i < 3 DO"
+                                + " SET i = i + 1; " + call("try " + update,
+                                    again) + "; END WHILE;"));
+            s.execute("CREATE TABLE w(k INT)");
+            s.execute("CREATE TRIGGER wt AFTER INSERT ON w FOR EACH ROW"
+                      + " BEGIN ATOMIC " + call(ONE, "try " + update, again)
+                      + "; END");
+            s.execute("CREATE FUNCTION agg(i INT) RETURNS INT READS SQL DATA"
+                      + " LANGUAGE JAVA PARAMETER STYLE JAVA EXTERNAL NAME"
+                      + " 'CLASSPATH:" + getClass().getName() + ".read'");
+
+            for (String sql : calls) {
+
+                // reading waits for the other session only in LOCKS
+                if (!sql.contains("agg") || mode.equals("LOCKS")) {
+                    checkAborted(mode, sql);
+                }
+            }
+
+            s.execute("SHUTDOWN");
+        }
+    }
+
+    /** Reads a table, and ignores the error. */
+    public static int read(Connection c, int value) throws SQLException {
+
+        try (Statement st = c.createStatement()) {
+            st.execute("SELECT * FROM t");
+        } catch (SQLException e) {}
+
+        return value;
+    }
+
+    private void checkAborted(String mode, String sql) throws Exception {
+
+        String     message = mode + ": " + sql;
+        boolean    isMVCC  = mode.equals("MVCC");
+        Connection a       = connect();
+        Connection b       = connect();
+        Statement  sa      = a.createStatement();
+        Statement  sb      = b.createStatement();
+        Running    waiting = null;
+
+        a.setAutoCommit(false);
+        b.setAutoCommit(false);
+
+        if (isMVCC) {
+
+            // the row was changed after the start of the transaction
+            b.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
+            sb.execute("INSERT INTO o VALUES (1)");
+            sb.execute("SELECT * FROM t");
+            sa.execute("UPDATE t SET v = v + 10");
+            a.commit();
+        } else {
+
+            // each one waits for a table of the other one
+            sb.execute("INSERT INTO o VALUES (1)");
+            sa.execute("UPDATE t SET v = v + 10");
+
+            waiting = start(sa, "INSERT INTO o VALUES (2)");
+
+            assertTrue(message, waiting.runs());
+        }
+
+        String[] state = new String[1];
+
+        check(message, "ok", start(() -> state[0] = execute(sb, sql)));
+        assertEquals(message, "40001", state[0]);
+
+        // the other one goes on
+        if (waiting != null) {
+            check(message, "ok", waiting);
+            a.commit();
+        }
+
+        assertEquals(
+            message,
+            isMVCC
+            ? ""
+            : "2",
+            get(s, "SELECT id FROM o ORDER BY id"));
+
+        // the session has a new transaction
+        sb.execute("INSERT INTO o VALUES (3)");
+        sb.execute(call("UPDATE t SET v = v + 1"));
+        b.commit();
+        assertEquals(
+            message,
+            isMVCC
+            ? "3"
+            : "2 3",
+            get(s, "SELECT id FROM o ORDER BY id"));
+        assertEquals(message, "11 11", get(s, "SELECT v FROM t ORDER BY id"));
+        assertEquals(message, "", get(s, "SELECT k FROM w"));
+        s.execute("DELETE FROM o");
+        s.execute("UPDATE t SET v = 0");
+        a.close();
+        b.close();
+    }
+
+    /**
      * In MVCC, a statement that needs a row changed by another transaction
      * waits for its end and is executed again.
      */

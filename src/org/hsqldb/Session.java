@@ -1561,6 +1561,13 @@ public class Session implements SessionInterface {
 
             sessionData.persistentStoreCollection.clearStatementTables();
 
+            // the transaction ended by another session
+            if (abortTransaction
+                    && sessionContext.depth == 0
+                    && (isTransaction || r.isError())) {
+                return handleAbortTransaction();
+            }
+
             // the changes made by the Java routines that were called
             if (r.isError() && rowActionList.size() > startIndex) {
                 rollbackAction(startIndex, startSCN);
@@ -1757,7 +1764,11 @@ public class Session implements SessionInterface {
 
     private Result handleAbortTransaction() {
 
-        rollbackNoCheck(false);
+        // in a routine, all other statements fail too until the statement
+        // that has called it ends the transaction
+        if (sessionContext.depth == 0) {
+            rollbackNoCheck(false);
+        }
 
         sessionContext.currentStatement = null;
         sessionContext.invalidStatement = false;
