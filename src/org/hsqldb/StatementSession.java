@@ -631,6 +631,14 @@ public class StatementSession extends Statement {
 
                     session.setCurrentSchemaHsqlName(schema);
 
+                    // another session may have dropped it meanwhile
+                    if (session.database.schemaManager.findSchemaHsqlName(
+                            schema.name) != schema) {
+                        session.resetSchema();
+
+                        throw Error.error(ErrorCode.X_3F000, name);
+                    }
+
                     return Result.updateZeroResult;
                 } catch (HsqlException e) {
                     return Result.newErrorResult(e, sql);

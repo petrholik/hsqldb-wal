@@ -264,7 +264,12 @@ public class ScriptRunner {
                             database.schemaManager.findSchemaHsqlName(
                                 scr.getCurrentSchema());
 
-                        current.setCurrentSchemaHsqlName(name);
+                        // when another session has dropped the schema, the
+                        // session has another one already
+                        if (name != null) {
+                            current.setCurrentSchemaHsqlName(name);
+                        }
+
                         break;
                     }
 

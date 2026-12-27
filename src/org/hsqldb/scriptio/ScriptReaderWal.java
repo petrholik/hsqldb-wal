@@ -37,12 +37,12 @@ import java.io.IOException;
 import java.io.InputStream;
 
 import java.util.Arrays;
-import java.util.HashMap;
-import java.util.Map;
 import java.util.zip.CRC32;
 
 import org.hsqldb.Database;
+import org.hsqldb.Scanner;
 import org.hsqldb.Session;
+import org.hsqldb.Tokens;
 import org.hsqldb.error.Error;
 import org.hsqldb.error.ErrorCode;
 import org.hsqldb.lib.FileAccess;
@@ -78,7 +78,7 @@ public class ScriptReaderWal extends ScriptReaderBase {
     private final CRC32             crc        = new CRC32();
     private final byte[]            header     =
         new byte[ScriptWriterWal.recordHeaderSize];
-    private final Map<Long, String> schemas    = new HashMap<>();
+    private final Scanner           scanner    = new Scanner();
     private byte[]                  pending;
     private String                  invalidity;
 
@@ -174,7 +174,7 @@ public class ScriptReaderWal extends ScriptReaderBase {
 
             pending = null;
 
-            decodeBody(body);
+            decodeBody(body, true);
 
             return true;
         }
@@ -234,7 +234,7 @@ public class ScriptReaderWal extends ScriptReaderBase {
 
             lineCount++;
 
-            decodeBody(body);
+            decodeBody(body, false);
 
             return true;
         } catch (IOException e) {
@@ -242,12 +242,26 @@ public class ScriptReaderWal extends ScriptReaderBase {
         }
     }
 
+    private boolean isSetSchema(String sql) {
+
+        scanner.reset(sql);
+        scanner.scanNext();
+
+        if (scanner.getTokenType() != Tokens.SET) {
+            return false;
+        }
+
+        scanner.scanNext();
+
+        return scanner.getTokenType() == Tokens.SCHEMA;
+    }
+
     /**
-     * Sets the statement from the record body. A statement in another
-     * schema than the last one of its session is preceded by a schema
-     * change.
+     * Sets the statement from the record body. A statement is preceded by a
+     * change to its schema, as DROP SCHEMA can have changed the schema of the
+     * session since its last statement.
      */
-    private void decodeBody(byte[] body) {
+    private void decodeBody(byte[] body, boolean isSchemaSet) {
 
         RowInputBinary rowIn     = new RowInputBinary(body);
         byte           type      = rowIn.readByte();
@@ -267,11 +281,15 @@ public class ScriptReaderWal extends ScriptReaderBase {
 
                 String sql = rowIn.readString();
 
-                if (!schema.isEmpty()
-                        && !schema.equals(schemas.get(sessionId))) {
-                    schemas.put(sessionId, schema);
+                // the schema of the record is the one that was set; when the
+                // statement was written after DROP SCHEMA of another session,
+                // it would end the replay
+                boolean isSetSchema = isSetSchema(sql);
 
-                    pending       = body;
+                if (isSetSchema || !isSchemaSet) {
+                    pending       = isSetSchema
+                                    ? null
+                                    : body;
                     statementType = StatementLineTypes.SET_SCHEMA_STATEMENT;
                     currentSchema = schema;
 
