@@ -1388,7 +1388,8 @@ C1
     <para>These functions perform bit operations on two values, or in the case
     of BITNOT on a single value. The values are either integer values, or bit
     strings. The result is an integer value of the same type as the arguments,
-    or a bit string of the same length as the argument. Each bit of the result
+    or a bit string of the same length as the argument. The fraction of DECIMAL
+    arguments is ignored and the result is DECIMAL(19). Each bit of the result
     is formed by performing the operation on corresponding bits of the
     arguments. The names of the function indicate NOT, OR, AND, XOR
     operations. The BITANDNOT performs NOT on the second argument, then

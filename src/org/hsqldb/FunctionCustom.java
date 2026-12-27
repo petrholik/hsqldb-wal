@@ -3818,9 +3818,17 @@ public class FunctionCustom extends FunctionSQL {
 
                 switch (dataType.typeCode) {
 
-                    case Types.SQL_DOUBLE :
                     case Types.SQL_DECIMAL :
                     case Types.SQL_NUMERIC :
+
+                        // the result is always the value of a BIGINT
+                        dataType = NumberType.getNumberType(
+                            dataType.typeCode,
+                            NumberType.bigintPrecision,
+                            0);
+                        break;
+
+                    case Types.SQL_DOUBLE :
                     case Types.SQL_BIGINT :
                     case Types.SQL_INTEGER :
                     case Types.SQL_SMALLINT :
