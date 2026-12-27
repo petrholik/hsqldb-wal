@@ -866,6 +866,51 @@ public class ExpressionOp extends Expression {
     void resolveTypesForCaseWhen(Session session, Expression parent) {
 
         nodes[RIGHT].resolveTypes(session, this);
+        resolveCaseResultType();
+
+        Expression expr = this;
+
+        while (expr.opType == OpTypes.CASEWHEN) {
+            expr.nodes[LEFT].resolveTypes(session, expr);
+
+            if (expr.nodes[LEFT].isUnresolvedParam()) {
+                expr.nodes[LEFT].dataType = Type.SQL_BOOLEAN;
+            }
+
+            checkCondition(session, expr.nodes[LEFT]);
+
+            expr.nodes[RIGHT].nodes[LEFT].resolveTypes(
+                session,
+                expr.nodes[RIGHT]);
+
+            if (expr.nodes[RIGHT].nodes[RIGHT].opType != OpTypes.CASEWHEN) {
+                expr.nodes[RIGHT].nodes[RIGHT].resolveTypes(
+                    session,
+                    expr.nodes[RIGHT]);
+            }
+
+            expr = expr.nodes[RIGHT].nodes[RIGHT];
+        }
+
+        if (dataType == null && nodes[LEFT].getType() == OpTypes.EQUAL) {
+
+            // a parameter of NULLIF has its type from the condition
+            nodes[RIGHT].resolveTypes(session, this);
+            resolveCaseResultType();
+        }
+
+        if (parent == null || parent.opType != OpTypes.ALTERNATIVE) {
+            if (dataType == null || dataType.typeCode == Types.SQL_ALL_TYPES) {
+                throw Error.error(ErrorCode.X_42567);
+            }
+        }
+    }
+
+    /**
+     * Sets the type of a CASE, which is common for all its results, and the
+     * type of the parameters and nulls among the results.
+     */
+    private void resolveCaseResultType() {
 
         Expression expr = this;
 
@@ -904,36 +949,6 @@ public class ExpressionOp extends Expression {
                 expr = expr.nodes[RIGHT].nodes[RIGHT];
             } else {
                 expr = expr.nodes[RIGHT].nodes[LEFT];
-            }
-        }
-
-        expr = this;
-
-        while (expr.opType == OpTypes.CASEWHEN) {
-            expr.nodes[LEFT].resolveTypes(session, expr);
-
-            if (expr.nodes[LEFT].isUnresolvedParam()) {
-                expr.nodes[LEFT].dataType = Type.SQL_BOOLEAN;
-            }
-
-            checkCondition(session, expr.nodes[LEFT]);
-
-            expr.nodes[RIGHT].nodes[LEFT].resolveTypes(
-                session,
-                expr.nodes[RIGHT]);
-
-            if (expr.nodes[RIGHT].nodes[RIGHT].opType != OpTypes.CASEWHEN) {
-                expr.nodes[RIGHT].nodes[RIGHT].resolveTypes(
-                    session,
-                    expr.nodes[RIGHT]);
-            }
-
-            expr = expr.nodes[RIGHT].nodes[RIGHT];
-        }
-
-        if (parent == null || parent.opType != OpTypes.ALTERNATIVE) {
-            if (dataType == null || dataType.typeCode == Types.SQL_ALL_TYPES) {
-                throw Error.error(ErrorCode.X_42567);
             }
         }
     }

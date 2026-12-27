@@ -3262,8 +3262,9 @@ VALUES FROM_TZ(TIMESTAMP'2022-03-28 11:00:00','-5:00')
 
     <para>Returns <literal>&lt;value expr 1&gt;</literal> if it is not equal
     to <literal>&lt;value expr 2&gt;</literal>, otherwise returns null. The
-    type of both arguments must be the same. This function is a shorthand for
-    a specific CASE expression. (SQL:2023)</para>
+    type of both arguments must be the same. If one of them is a parameter, it
+    has the type of the other one. This function is a shorthand for a specific
+    CASE expression. (SQL:2023)</para>
 
     <indexterm significance="preferred" type="sql">
       <primary>NVL function</primary>
