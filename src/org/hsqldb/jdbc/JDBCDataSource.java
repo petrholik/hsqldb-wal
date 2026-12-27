@@ -128,7 +128,7 @@ public class JDBCDataSource extends JDBCCommonDataSource
             return getConnection(user, password);
         }
 
-        return getConnection(url, connectionProps);
+        return openConnection(connectionProps);
     }
 
     /**
@@ -161,19 +161,7 @@ public class JDBCDataSource extends JDBCCommonDataSource
         props.setProperty("password", password);
         props.setProperty("loginTimeout", Integer.toString(loginTimeout));
 
-        return getConnection(url, props);
-    }
-
-    private Connection getConnection(
-            String url,
-            Properties props)
-            throws SQLException {
-
-        if (!url.startsWith("jdbc:hsqldb:")) {
-            url = "jdbc:hsqldb:" + url;
-        }
-
-        return JDBCDriver.getConnection(url, props);
+        return openConnection(props);
     }
 
     //------------------------- JDBC 4.0 -----------------------------------

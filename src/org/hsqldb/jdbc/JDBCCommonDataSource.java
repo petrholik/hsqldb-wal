@@ -34,6 +34,7 @@ package org.hsqldb.jdbc;
 import java.io.PrintWriter;
 import java.io.Serializable;
 
+import java.sql.Connection;
 import java.sql.SQLException;
 
 import java.util.Properties;
@@ -346,6 +347,36 @@ public abstract class JDBCCommonDataSource
     }
 
     // ------------------------ internal implementation ------------------------
+
+    /**
+     * Opens a connection to the database. The URL may be without
+     * "jdbc:hsqldb:".
+     *
+     * @param props connection properties
+     * @return a new connection
+     * @throws SQLException if the URL is not set or is wrong, or if the
+     *         connection cannot be opened
+     */
+    protected JDBCConnection openConnection(
+            Properties props)
+            throws SQLException {
+
+        if (url == null) {
+            throw JDBCUtil.nullArgument("url");
+        }
+
+        String fullUrl = url.regionMatches(true, 0, "jdbc:", 0, 5)
+                         ? url
+                         : "jdbc:hsqldb:" + url;
+        Connection connection = JDBCDriver.getConnection(fullUrl, props);
+
+        if (connection == null) {
+            throw JDBCUtil.invalidArgument("url: " + url);
+        }
+
+        return (JDBCConnection) connection;
+    }
+
     protected Properties connectionProps = new Properties();
 
     /** description of data source - informational */

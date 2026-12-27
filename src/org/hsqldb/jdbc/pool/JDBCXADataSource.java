@@ -54,8 +54,6 @@ import javax.transaction.xa.Xid;
 import org.hsqldb.error.Error;
 import org.hsqldb.error.ErrorCode;
 import org.hsqldb.jdbc.JDBCCommonDataSource;
-import org.hsqldb.jdbc.JDBCConnection;
-import org.hsqldb.jdbc.JDBCDriver;
 import org.hsqldb.jdbc.JDBCUtil;
 
 /**
@@ -92,12 +90,7 @@ public class JDBCXADataSource extends JDBCCommonDataSource
 */
 
         // Use JDBCDriver directly so there is no need to register with DriverManager
-        JDBCConnection connection = (JDBCConnection) JDBCDriver.getConnection(
-            url,
-            connectionProps);
-        JDBCXAConnection xaConnection = new JDBCXAConnection(this, connection);
-
-        return xaConnection;
+        return new JDBCXAConnection(this, openConnection(connectionProps));
     }
 
     /**

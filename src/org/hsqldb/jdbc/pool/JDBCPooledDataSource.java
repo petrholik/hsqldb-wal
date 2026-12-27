@@ -47,8 +47,6 @@ import javax.sql.ConnectionPoolDataSource;
 import javax.sql.PooledConnection;
 
 import org.hsqldb.jdbc.JDBCCommonDataSource;
-import org.hsqldb.jdbc.JDBCConnection;
-import org.hsqldb.jdbc.JDBCDriver;
 
 /**
  * A data source that implements {@link javax.sql.ConnectionPoolDataSource}.<p>
@@ -64,11 +62,7 @@ public class JDBCPooledDataSource extends JDBCCommonDataSource
 
     public PooledConnection getPooledConnection() throws SQLException {
 
-        JDBCConnection connection = (JDBCConnection) JDBCDriver.getConnection(
-            url,
-            connectionProps);
-
-        return new JDBCPooledConnection(connection);
+        return new JDBCPooledConnection(openConnection(connectionProps));
     }
 
     public PooledConnection getPooledConnection(
@@ -81,11 +75,7 @@ public class JDBCPooledDataSource extends JDBCCommonDataSource
         props.setProperty("user", user);
         props.setProperty("password", password);
 
-        JDBCConnection connection = (JDBCConnection) JDBCDriver.getConnection(
-            url,
-            props);
-
-        return new JDBCPooledConnection(connection);
+        return new JDBCPooledConnection(openConnection(props));
     }
 
     /**
