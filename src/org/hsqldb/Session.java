@@ -2340,7 +2340,12 @@ public class Session implements SessionInterface {
     // warnings
     HsqlDeque<HsqlException> sqlWarnings;
 
+    // the number of the warnings raised in the session
+    long warningCount;
+
     public void addWarning(HsqlException warning) {
+
+        warningCount++;
 
         if (sqlWarnings == null) {
             sqlWarnings = new HsqlDeque<>();

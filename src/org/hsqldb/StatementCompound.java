@@ -429,25 +429,31 @@ public class StatementCompound extends Statement implements RangeGroup {
      */
     private Result executeStatement(Session session, Statement statement) {
 
-        Result result = executeProtected(session, statement);
+        long   warningCount = session.warningCount;
+        Result result       = executeProtected(session, statement);
 
-        if (result.isError() && statement instanceof StatementCompound) {
+        if (statement instanceof StatementCompound) {
 
-            // no handler was found where the error was raised
+            // its conditions have been handled where they were raised
             return result;
         }
 
-        return handleCondition(session, result);
+        return handleCondition(session, result, warningCount);
     }
 
     /**
-     * Executes the handler for the condition, which is the one of the
-     * innermost block that has any. An error of the handler is handled in the
-     * enclosing blocks.
+     * Executes the handler for the error or for the last warning raised after
+     * the given number of warnings. It is the handler of the innermost block
+     * that has any for the condition. The conditions of the handler itself are
+     * handled in the enclosing blocks. Returns the same result when there is no
+     * handler or when the statement with the warning has ended normally.
      */
-    private Result handleCondition(Session session, Result result) {
+    private Result handleCondition(
+            Session session,
+            Result result,
+            long warningCount) {
 
-        String sqlState = null;
+        String sqlState;
 
         if (result.isError()) {
             if (isStatementEnded(session, result)) {
@@ -455,27 +461,25 @@ public class StatementCompound extends Statement implements RangeGroup {
             }
 
             sqlState = result.getSubString();
-        } else if (session.getLastWarning() != null) {
+        } else if (session.warningCount != warningCount
+                   && session.getLastWarning() != null) {
             sqlState = session.getLastWarning().getSQLState();
         } else {
             return result;
         }
 
-        if (sqlState != null) {
-            if (handlers.length > 0) {
-                session.clearWarnings();
-            }
+        if (sqlState == null) {
+            return result;
+        }
 
-            StatementHandler handler = getHandler(sqlState);
+        for (StatementCompound block = this; block != null;
+                block = block.parent) {
+            StatementHandler handler = block.getHandler(sqlState);
 
             if (handler != null) {
-                return executeHandler(session, handler);
-            }
+                session.clearWarnings();
 
-            if (result.isError() && parent != null) {
-
-                // unhandled exception condition
-                return parent.handleCondition(session, result);
+                return block.executeHandler(session, handler, result);
             }
         }
 
@@ -503,16 +507,22 @@ public class StatementCompound extends Statement implements RangeGroup {
         return null;
     }
 
-    private Result executeHandler(Session session, StatementHandler handler) {
+    private Result executeHandler(
+            Session session,
+            StatementHandler handler,
+            Result result) {
 
         String labelString = label == null
                              ? null
                              : label.name;
-        Result result      = Result.updateZeroResult;
 
         switch (handler.handlerType) {
 
             case StatementHandler.CONTINUE :
+                if (result.isError()) {
+                    result = Result.updateZeroResult;
+                }
+
                 break;
 
             case StatementHandler.UNDO :
@@ -529,11 +539,14 @@ public class StatementCompound extends Statement implements RangeGroup {
                 break;
         }
 
+        long   warningCount = session.warningCount;
         Result actionResult = executeProtected(session, handler);
 
-        if (actionResult.isError() && !handler.isCompound()
-                && parent != null) {
-            actionResult = parent.handleCondition(session, actionResult);
+        if (!handler.isCompound() && parent != null) {
+            actionResult = parent.handleCondition(
+                session,
+                actionResult,
+                warningCount);
         }
 
         if (actionResult.isError()
@@ -559,13 +572,23 @@ public class StatementCompound extends Statement implements RangeGroup {
 
     private Result executeForLoop(Session session) {
 
-        Result queryResult = loopCursor.execute(session);
+        long   warningCount = session.warningCount;
+        Result queryResult  = loopCursor.execute(session);
+        Result result = handleCondition(session, queryResult, warningCount);
 
-        if (queryResult.isError()) {
-            return handleCondition(session, queryResult);
+        if (result != queryResult) {
+            if (!queryResult.isError()) {
+                queryResult.navigator.release();
+            }
+
+            return result;
         }
 
-        Result result = Result.updateZeroResult;
+        if (queryResult.isError()) {
+            return queryResult;
+        }
+
+        result = Result.updateZeroResult;
 
         while (queryResult.navigator.next()) {
             Object[] data = queryResult.navigator.getCurrent();
@@ -635,14 +658,18 @@ public class StatementCompound extends Statement implements RangeGroup {
 
         while (true) {
             if (type == StatementTypes.WHILE) {
-                result = condition.execute(session);
+                long   warningCount = session.warningCount;
+                Result value        = condition.execute(session);
 
-                if (result.isError()) {
+                if (value.isError()) {
 
                     // the loop is the statement with the error
                     session.rollbackAction(actionIndex, actionTimestamp);
+                }
 
-                    result = handleCondition(session, result);
+                result = handleCondition(session, value, warningCount);
+
+                if (result != value || value.isError()) {
                     break;
                 }
 
@@ -708,14 +735,18 @@ public class StatementCompound extends Statement implements RangeGroup {
             }
 
             if (type == StatementTypes.REPEAT) {
-                result = condition.execute(session);
+                long   warningCount = session.warningCount;
+                Result value        = condition.execute(session);
 
-                if (result.isError()) {
+                if (value.isError()) {
 
                     // the loop is the statement with the error
                     session.rollbackAction(actionIndex, actionTimestamp);
+                }
 
-                    result = handleCondition(session, result);
+                result = handleCondition(session, value, warningCount);
+
+                if (result != value || value.isError()) {
                     break;
                 }
 
@@ -740,16 +771,16 @@ public class StatementCompound extends Statement implements RangeGroup {
                     break;
                 }
 
-                result = executeProtected(session, statements[i]);
+                long   warningCount = session.warningCount;
+                Result value        = executeProtected(session, statements[i]);
 
-                if (result.isError()) {
-                    result = handleCondition(session, result);
+                result = handleCondition(session, value, warningCount);
+
+                if (result != value || value.isError()) {
                     break;
                 }
 
-                Object value = result.getValueObject();
-
-                execute = Boolean.TRUE.equals(value);
+                execute = Boolean.TRUE.equals(value.getValueObject());
 
                 i++;
             }
