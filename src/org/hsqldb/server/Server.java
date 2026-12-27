@@ -428,8 +428,20 @@ public class Server implements HsqlSocketRequestHandler, Notified {
             sc.signalClose();
         }
 
+        closeHttpSessions();
         printWithThread("signalCloseAllServerConnections() exited");
     }
+
+    /**
+     * Closes all sessions that are not bound to a network connection.
+     */
+    void closeHttpSessions() {}
+
+    /**
+     * Closes the sessions of a database that are not bound to a network
+     * connection.
+     */
+    void closeHttpSessions(int databaseId) {}
 
     /**
      * Retrieves, in string form, this server's host address.
@@ -1369,6 +1381,7 @@ public class Server implements HsqlSocketRequestHandler, Notified {
             }
         }
 
+        closeHttpSessions(id);
         printWithThread("releaseDatabase(" + id + ") exiting");
     }
 

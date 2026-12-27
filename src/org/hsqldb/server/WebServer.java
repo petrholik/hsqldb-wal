@@ -126,8 +126,19 @@ public class WebServer extends Server {
         "webserver-pages",
         null);
 
+    /** sessions of the clients of this server */
+    final HttpSessions httpSessions = new HttpSessions();
+
     public WebServer() {
         super(ServerConstants.SC_PROTOCOL_HTTP);
+    }
+
+    void closeHttpSessions() {
+        httpSessions.close();
+    }
+
+    void closeHttpSessions(int databaseId) {
+        httpSessions.close(databaseId);
     }
 
     /**

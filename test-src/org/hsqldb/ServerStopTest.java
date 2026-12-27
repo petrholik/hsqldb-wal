@@ -51,12 +51,23 @@ public class ServerStopTest extends WaitTestCase {
         "BEGIN ATOMIC DECLARE i INT DEFAULT 1; UPDATE t SET v = v + 1;"
         + " WHILE i > 0 DO SET i = MOD(i, 9) + 1; END WHILE; END";
 
+    /** Overridden to test another protocol. */
+    protected boolean isHttp() {
+        return false;
+    }
+
+    /** The connection is closed. HTTP has an own code for a lost session. */
+    protected static boolean isClosed(String state) {
+        return state != null
+               && (state.startsWith("08") || state.equals("S0504"));
+    }
+
     /** Closes the connections of a server. */
     private interface Stop {
         void run(Server server) throws Exception;
     }
 
-    private static void checkStop(
+    private void checkStop(
             String message,
             String mode,
             int what,
@@ -69,7 +80,7 @@ public class ServerStopTest extends WaitTestCase {
 
         db.s.execute("CREATE PROCEDURE endless() MODIFIES SQL DATA " + LOOP);
 
-        Server       server  = startServer(db, false);
+        Server       server  = startServer(db, isHttp());
         Connection[] list    = { connect(server), connect(server),
                                  connect(server) };
         Connection   idle    = list[what == 2
@@ -107,12 +118,16 @@ public class ServerStopTest extends WaitTestCase {
                          server.getState());
         }
 
+        boolean isDone = false;
+
         if (running != null) {
             String state = running.getState(LIMIT);
 
+            // the waiting statement may end after the lock has been released
+            isDone = what < 3 && "ok".equals(state);
+
             assertTrue(message + " " + state,
-                       "40001".equals(state)
-                       || String.valueOf(state).startsWith("08"));
+                       isDone || "40001".equals(state) || isClosed(state));
         }
 
         for (Connection c : list) {
@@ -124,7 +139,7 @@ public class ServerStopTest extends WaitTestCase {
                 state = e.getSQLState();
             }
 
-            assertTrue(message + " " + state, state.startsWith("08"));
+            assertTrue(message + " " + state, isClosed(state));
             c.close();
         }
 
@@ -133,9 +148,9 @@ public class ServerStopTest extends WaitTestCase {
         if (!isClosed) {
             values = checkUsable(message, db);
 
-            // the waiting statement may end after the lock has been released
+            // its connection can also be closed before it returns
             assertTrue(message + " " + values,
-                       values.equals("0 0")
+                       values.equals("0 0") && !isDone
                        || (what == 1 || what == 2) && values.equals("7 7"));
         }
 
@@ -152,7 +167,7 @@ public class ServerStopTest extends WaitTestCase {
         if (!isClosed) {
 
             // the database is still open and can have another server
-            Server     next = startServer(db, false);
+            Server     next = startServer(db, isHttp());
             Connection c    = connect(next);
 
             assertEquals(message, "1",

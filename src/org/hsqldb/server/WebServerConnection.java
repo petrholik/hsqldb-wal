@@ -356,6 +356,17 @@ class WebServerConnection implements Runnable {
                         resultIn.getMainString(),
                         resultIn.getSubString(),
                         resultIn.getZoneString());
+
+                    server.httpSessions.add(session, dbID);
+
+                    // the server has been stopped at the same time
+                    if (server.dbID[dbIndex] != dbID) {
+                        server.httpSessions.close(dbID);
+
+                        throw Error.error(
+                            ErrorCode.SERVER_DATABASE_DISCONNECTED);
+                    }
+
                     resultOut = Result.newConnectionAcknowledgeResponse(
                         session);
                 } catch (HsqlException e) {
@@ -387,6 +398,10 @@ class WebServerConnection implements Runnable {
             }
 
 // patched 2.2.9 by Aart 2012-05-15: Make sure 'Content-length' is correctly set
+            if (session != null && session.isClosed()) {
+                server.httpSessions.remove(session);
+            }
+
             if (type == ResultConstants.DISCONNECT
                     || type == ResultConstants.RESETSESSION) {
                 dataOut = new DataOutputStream(socket.getOutputStream());

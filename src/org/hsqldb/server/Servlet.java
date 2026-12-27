@@ -144,6 +144,9 @@ public class Servlet extends HttpServlet {
     private String           dbPath;
     private String           initError;
 
+    /** sessions of the clients of this servlet */
+    private final HttpSessions httpSessions = new HttpSessions();
+
     public void init(ServletConfig config) {
 
         try {
@@ -199,6 +202,15 @@ public class Servlet extends HttpServlet {
             log("Database could not be initialised.");
             log(initError);
         }
+    }
+
+    /**
+     * Closes the sessions of the clients. The database is closed together with
+     * the last one if it has the property shutdown=true.
+     */
+    public void destroy() {
+        httpSessions.close();
+        super.destroy();
     }
 
     private static long lModified = 0;
@@ -278,6 +290,9 @@ public class Servlet extends HttpServlet {
                         resultIn.getSubString(),
                         new HsqlProperties(),
                         TimeZone.getTimeZone(resultIn.getZoneString()));
+
+                    httpSessions.add(session, 0);
+
                     resultOut = Result.newConnectionAcknowledgeResponse(
                         session);
                 } catch (HsqlException e) {
@@ -305,6 +320,10 @@ public class Servlet extends HttpServlet {
                                     ErrorCode.SERVER_DATABASE_DISCONNECTED));
                         }
                     }
+                }
+
+                if (session != null && session.isClosed()) {
+                    httpSessions.remove(session);
                 }
 
                 if (type == ResultConstants.DISCONNECT
