@@ -109,14 +109,13 @@ public final class StatementManager {
     }
 
     /**
-     * Clears all internal data structures, removing any references to Statements.
+     * Clears all internal data structures, removing any references to
+     * Statements. The ids are not used again, because a client may still have
+     * a prepared statement with an old id, and would execute another statement.
      */
     void reset() {
-
         statementSet.clear();
         csidMap.clear();
-
-        next_cs_id = 0;
     }
 
     /**
