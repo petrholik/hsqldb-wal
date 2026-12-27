@@ -1261,11 +1261,48 @@ public class ParserDML extends ParserDQL {
 
         qe.setReturningResult();
 
-        if (degree != qe.getColumnCount()) {
-            throw Error.error(ErrorCode.X_42546);
+        return new SetClauseQuery(td, degree);
+    }
+
+    /**
+     * The query of a set clause. The number of its columns is not known until
+     * an asterisk is replaced with the columns of the tables.
+     */
+    private static class SetClauseQuery extends Expression {
+
+        private final int targetCount;
+
+        SetClauseQuery(TableDerived table, int targetCount) {
+
+            super(OpTypes.ROW_SUBQUERY, table);
+
+            this.targetCount = targetCount;
         }
 
-        return new Expression(OpTypes.ROW_SUBQUERY, td);
+        public List<Expression> resolveColumnReferences(
+                Session session,
+                RangeGroup rangeGroup,
+                int rangeCount,
+                RangeGroup[] rangeGroups,
+                List<Expression> unresolvedSet,
+                boolean acceptsSequences) {
+
+            unresolvedSet = super.resolveColumnReferences(
+                session,
+                rangeGroup,
+                rangeCount,
+                rangeGroups,
+                unresolvedSet,
+                acceptsSequences);
+
+            // a routine of an older version fails when it is called
+            if (table.queryExpression.getColumnCount() != targetCount
+                    && !isOpening(session)) {
+                throw Error.error(ErrorCode.X_42546);
+            }
+
+            return unresolvedSet;
+        }
     }
 
     void readOnDuplicateClauseList(
@@ -1288,6 +1325,10 @@ public class ParserDML extends ParserDQL {
             readThis(Tokens.EQUALS_OP);
 
             Expression e = XreadValueExpressionOnDuplicate();
+
+            if (e.getType() == OpTypes.ROW_SUBQUERY) {
+                e = new SetClauseQuery(e.table, 1);
+            }
 
             expressions.add(e);
 

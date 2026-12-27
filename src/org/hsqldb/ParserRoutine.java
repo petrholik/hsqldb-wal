@@ -247,7 +247,8 @@ public class ParserRoutine extends ParserTable {
 
         Expression expression = exprList.get(0);
 
-        if (expression.getDegree() != targetSet.size()) {
+        if (expression.getType() != OpTypes.ROW_SUBQUERY
+                && expression.getDegree() != targetSet.size()) {
             throw Error.error(ErrorCode.X_42546, Tokens.T_SET);
         }
 

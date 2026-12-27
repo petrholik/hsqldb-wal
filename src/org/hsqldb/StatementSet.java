@@ -388,6 +388,10 @@ public class StatementSet extends StatementDMQL {
                 // todo - verify semantics
                 return null;
             }
+
+            if (values.length != targets.length) {
+                throw Error.error(ErrorCode.X_42546);
+            }
         } else {
             values    = new Object[1];
             values[0] = expression.getValue(session);
