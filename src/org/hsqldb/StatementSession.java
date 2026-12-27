@@ -856,8 +856,18 @@ public class StatementSession extends Statement {
                     (HsqlArrayList<Constraint>) arguments[1];
                 StatementDMQL statement   = (StatementDMQL) arguments[3];
                 Boolean       ifNotExists = (Boolean) arguments[4];
+                boolean       isDeclared  = false;
 
                 try {
+                    if (session.sessionContext.findSessionTable(
+                            table.getName().name) != null) {
+                        if (ifNotExists != null && ifNotExists.booleanValue()) {
+                            return Result.updateZeroResult;
+                        }
+
+                        throw Error.error(ErrorCode.X_42504);
+                    }
+
                     if (tempConstraints.size() > 0) {
                         table = ParserDDL.addTableConstraintDefinitions(
                             session,
@@ -869,29 +879,32 @@ public class StatementSession extends Statement {
 
                     table.compile(session, null);
 
-                    try {
-                        session.sessionContext.addSessionTable(table);
-                        session.setSessionTablesTimestamp();
-                    } catch (HsqlException e) {
-                        if (ifNotExists != null && ifNotExists.booleanValue()) {
-                            return Result.updateZeroResult;
-                        } else {
-                            return Result.newErrorResult(e, sql);
-                        }
-                    }
-
                     if (table.hasLobColumn) {
                         throw Error.error(ErrorCode.X_42534);
                     }
 
+                    session.sessionContext.addSessionTable(table);
+
+                    isDeclared = true;
+
+                    session.setSessionTablesTimestamp();
+
                     if (statement != null) {
                         Result result = statement.execute(session);
+
+                        if (result.isError()) {
+                            throw result.getException();
+                        }
 
                         table.insertIntoTable(session, result);
                     }
 
                     return Result.updateZeroResult;
                 } catch (HsqlException e) {
+                    if (isDeclared) {
+                        dropSessionTable(session, table);
+                    }
+
                     return Result.newErrorResult(e, sql);
                 }
             }
@@ -910,10 +923,7 @@ public class StatementSession extends Statement {
                     }
                 }
 
-                session.sessionData.persistentStoreCollection.removeStore(
-                    table);
-                session.sessionContext.dropSessionTable(name.name);
-                session.setSessionTablesTimestamp();
+                dropSessionTable(session, table);
 
                 return Result.updateZeroResult;
             }
@@ -921,6 +931,12 @@ public class StatementSession extends Statement {
             default :
                 throw Error.runtimeError(ErrorCode.U_S0500, "StatementSession");
         }
+    }
+
+    private static void dropSessionTable(Session session, Table table) {
+        session.sessionData.persistentStoreCollection.removeStore(table);
+        session.sessionContext.dropSessionTable(table.getName().name);
+        session.setSessionTablesTimestamp();
     }
 
     public boolean isAutoCommitStatement() {
