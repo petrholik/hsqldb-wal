@@ -1603,7 +1603,10 @@ public class Session implements SessionInterface {
         }
 */
         if (sqlWarnings != null && sqlWarnings.size() > 0) {
-            if (result.mode == ResultConstants.UPDATECOUNT) {
+
+            // the results without generated keys can be shared constants
+            if (result.mode == ResultConstants.UPDATECOUNT
+                    && result.getChainedResult() == null) {
                 result = new Result(
                     ResultConstants.UPDATECOUNT,
                     result.getUpdateCount());
