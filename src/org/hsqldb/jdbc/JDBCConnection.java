@@ -33,6 +33,9 @@ package org.hsqldb.jdbc;
 
 import java.io.Serializable;
 
+import java.math.BigDecimal;
+import java.math.BigInteger;
+
 import java.sql.Array;
 import java.sql.Blob;
 import java.sql.CallableStatement;
@@ -56,6 +59,7 @@ import java.sql.Statement;
 import java.sql.Struct;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Properties;
@@ -81,8 +85,12 @@ import org.hsqldb.result.ResultProperties;
 import org.hsqldb.types.ArrayType;
 import org.hsqldb.types.BinaryData;
 import org.hsqldb.types.BinaryUUIDType;
+import org.hsqldb.types.BitType;
+import org.hsqldb.types.DTIType;
+import org.hsqldb.types.IntervalType;
 import org.hsqldb.types.JavaObjectData;
 import org.hsqldb.types.JavaObjectDataInternal;
+import org.hsqldb.types.NumberType;
 import org.hsqldb.types.Type;
 import org.hsqldb.types.Types;
 
@@ -2890,24 +2898,11 @@ public class JDBCConnection implements Connection {
 
         checkClosed();
 
-        if (typeName == null) {
+        if (typeName == null || elements == null) {
             throw JDBCUtil.nullArgument();
         }
 
-        typeName = typeName.toUpperCase();
-
-        int typeNumber = Type.getTypeNr(typeName);
-
-        if (typeNumber == Integer.MIN_VALUE) {
-            throw JDBCUtil.invalidArgument(typeName);
-        }
-
-        Type type = Type.getDefaultType(typeNumber);
-
-        if (type.isArrayType() || type.isLobType() || type.isRowType()) {
-            throw JDBCUtil.invalidArgument(typeName);
-        }
-
+        Type     type    = getElementType(typeName, elements);
         Object[] newData = new Object[elements.length];
 
         try {
@@ -2923,6 +2918,202 @@ public class JDBCConnection implements Connection {
         Type arrayType = new ArrayType(type, newData.length);
 
         return new JDBCArray(newData, type, arrayType, this);
+    }
+
+    /**
+     * Returns the type of the elements of a new array. A name has no
+     * precision, therefore the type is wide enough for all elements.
+     */
+    private Type getElementType(
+            String typeName,
+            Object[] elements)
+            throws SQLException {
+
+        String name       = typeName.trim().toUpperCase();
+        int    typeNumber = Type.getTypeNr(name);
+
+        if (typeNumber == Integer.MIN_VALUE) {
+            typeNumber = getCompoundTypeNr(name);
+        }
+
+        switch (typeNumber) {
+
+            case Types.LONGVARCHAR :
+            case Types.VARCHAR_IGNORECASE :
+                return Type.getDefaultType(Types.SQL_VARCHAR);
+
+            case Types.LONGVARBINARY :
+                return Type.getDefaultType(Types.SQL_VARBINARY);
+
+            case Types.SQL_NUMERIC :
+            case Types.SQL_DECIMAL :
+                return getDecimalType(typeNumber, elements);
+
+            case Types.SQL_BIT :
+            case Types.SQL_BIT_VARYING :
+                return getBitType(typeNumber, elements);
+
+            case Types.SQL_TIME :
+            case Types.SQL_TIME_WITH_TIME_ZONE :
+            case Types.SQL_TIMESTAMP :
+            case Types.SQL_TIMESTAMP_WITH_TIME_ZONE :
+                return Type.getType(
+                    typeNumber,
+                    null,
+                    null,
+                    0,
+                    DTIType.maxFractionPrecision);
+
+            case Types.SQL_INTERVAL_SECOND :
+                return IntervalType.getIntervalType(
+                    typeNumber,
+                    DTIType.maxIntervalSecondPrecision,
+                    DTIType.maxFractionPrecision);
+
+            case Types.SQL_INTERVAL_DAY_TO_SECOND :
+            case Types.SQL_INTERVAL_HOUR_TO_SECOND :
+            case Types.SQL_INTERVAL_MINUTE_TO_SECOND :
+                return IntervalType.getIntervalType(
+                    typeNumber,
+                    DTIType.maxIntervalPrecision,
+                    DTIType.maxFractionPrecision);
+
+            case Types.SQL_INTERVAL_YEAR :
+            case Types.SQL_INTERVAL_YEAR_TO_MONTH :
+            case Types.SQL_INTERVAL_MONTH :
+            case Types.SQL_INTERVAL_DAY :
+            case Types.SQL_INTERVAL_DAY_TO_HOUR :
+            case Types.SQL_INTERVAL_DAY_TO_MINUTE :
+            case Types.SQL_INTERVAL_HOUR :
+            case Types.SQL_INTERVAL_HOUR_TO_MINUTE :
+            case Types.SQL_INTERVAL_MINUTE :
+                return IntervalType.getIntervalType(
+                    typeNumber,
+                    DTIType.maxIntervalPrecision,
+                    0);
+
+            case Integer.MIN_VALUE :
+                throw JDBCUtil.invalidArgument(typeName);
+
+            default :
+                Type type = Type.getDefaultType(typeNumber);
+
+                // INTERVAL without the fields is not a type
+                if (type == null || type.isLobType()) {
+                    throw JDBCUtil.invalidArgument(typeName);
+                }
+
+                return type;
+        }
+    }
+
+    /**
+     * Returns the number of a type with a name of several words, as it is
+     * returned by Array.getBaseTypeName() or used in SQL statements.
+     */
+    private static int getCompoundTypeNr(String name) {
+
+        switch (name) {
+
+            case "BIT VARYING" :
+                return Types.SQL_BIT_VARYING;
+
+            case "CHAR VARYING" :
+            case "CHARACTER VARYING" :
+                return Types.SQL_VARCHAR;
+
+            case "BINARY VARYING" :
+                return Types.SQL_VARBINARY;
+
+            case "DOUBLE PRECISION" :
+                return Types.SQL_DOUBLE;
+
+            case "TIME WITHOUT TIME ZONE" :
+                return Types.SQL_TIME;
+
+            case "TIMESTAMP WITHOUT TIME ZONE" :
+                return Types.SQL_TIMESTAMP;
+
+            default :
+        }
+
+        for (int i = Types.SQL_INTERVAL_YEAR;
+                i <= Types.SQL_INTERVAL_MINUTE_TO_SECOND; i++) {
+            if (name.equals("INTERVAL " + IntervalType.getQualifier(i))) {
+                return i;
+            }
+        }
+
+        return Integer.MIN_VALUE;
+    }
+
+    private Type getDecimalType(
+            int typeNumber,
+            Object[] elements)
+            throws SQLException {
+
+        int scale  = 0;
+        int digits = 1;
+
+        for (int i = 0; i < elements.length; i++) {
+            Object     o = elements[i];
+            BigDecimal value;
+
+            if (o == null || o instanceof BigInteger) {
+                value = new BigDecimal(o == null
+                                       ? BigInteger.ZERO
+                                       : (BigInteger) o);
+            } else if (o instanceof BigDecimal) {
+                value = (BigDecimal) o;
+            } else {
+                o     = convertValue(Type.SQL_DECIMAL_DEFAULT, o);
+                value = ((BigDecimal) o).stripTrailingZeros();
+            }
+
+            scale  = Math.max(scale, value.scale());
+            digits = Math.max(digits, value.precision() - value.scale());
+        }
+
+        return NumberType.getNumberType(
+            typeNumber,
+            (long) digits + scale,
+            scale);
+    }
+
+    private Type getBitType(
+            int typeNumber,
+            Object[] elements)
+            throws SQLException {
+
+        long max  = Type.SQL_BIT_VARYING.getMaxPrecision();
+        Type type = BitType.getBitType(Types.SQL_BIT_VARYING, max);
+        long bits = 1;
+
+        for (int i = 0; i < elements.length; i++) {
+            Object o = elements[i];
+
+            if (o instanceof BitSet) {
+                bits = Math.max(bits, ((BitSet) o).length());
+            } else if (o instanceof byte[] || o instanceof String) {
+                BinaryData data   = (BinaryData) convertValue(type, o);
+                long       length = data.bitLength(sessionProxy);
+
+                // the bytes of a BIT(n) value end with unused bits
+                if (o instanceof byte[]
+                        && length > 0
+                        && typeNumber == Types.SQL_BIT) {
+                    int last = data.getBytes()[(int) length / 8 - 1];
+
+                    length -= last == 0
+                              ? 7
+                              : Integer.numberOfTrailingZeros(last);
+                }
+
+                bits = Math.max(bits, length);
+            }
+        }
+
+        return BitType.getBitType(typeNumber, Math.min(bits, max));
     }
 
     /**
