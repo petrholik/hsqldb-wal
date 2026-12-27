@@ -42,10 +42,12 @@ import org.hsqldb.error.Error;
 import org.hsqldb.error.ErrorCode;
 import org.hsqldb.error.HsqlException;
 import org.hsqldb.lib.FrameworkLogger;
+import org.hsqldb.lib.HashSet;
 import org.hsqldb.lib.HsqlArrayList;
 import org.hsqldb.lib.HsqlTimer;
 import org.hsqldb.lib.List;
 import org.hsqldb.lib.OrderedHashMap;
+import org.hsqldb.lib.OrderedHashSet;
 import org.hsqldb.map.ValuePool;
 import org.hsqldb.persist.HsqlDatabaseProperties;
 import org.hsqldb.persist.HsqlProperties;
@@ -251,6 +253,7 @@ public class Database {
 
             lobManager.open();
             dbInfo.setWithContent(true);
+            recompileOpenedObjects();
 
             checkpointRunner = new CheckpointRunner();
             timeoutRunner    = new TimeoutRunner();
@@ -270,6 +273,28 @@ public class Database {
         }
 
         setState(DATABASE_ONLINE);
+    }
+
+    /**
+     * A definition of an older version that is not valid doesn't prevent
+     * opening the database.
+     */
+    private void recompileOpenedObjects() {
+
+        schemaManager.recompileOpenedObjects();
+
+        OrderedHashSet<HsqlName> names = schemaManager.getInvalidObjectNames();
+
+        for (int i = 0; i < names.size(); i++) {
+            HsqlName name = names.get(i);
+            Routine routine = SchemaManager.getSQLRoutine(
+                schemaManager.findSchemaObject(name));
+
+            logger.logWarningEvent(
+                "definition is not valid: "
+                + name.getSchemaQualifiedStatementName(),
+                routine.getInvalidError());
+        }
     }
 
     /**
@@ -791,9 +816,10 @@ public class Database {
             // some names are found only while the script is read
             sql = null;
 
+            db.schemaManager.recompileOpenedObjects();
             db.schemaManager.recompileObjects();
 
-            return null;
+            return getInvalidObjectError(db.schemaManager);
         } catch (HsqlException e) {
             if (sql == null) {
                 return e;
@@ -814,6 +840,37 @@ public class Database {
             db.setState(DATABASE_SHUTDOWN);
             db.clearStructures();
         }
+    }
+
+    /**
+     * Returns the error of a routine or trigger that is valid in this database
+     * but not with the other settings, or null.
+     */
+    private HsqlException getInvalidObjectError(SchemaManager other) {
+
+        OrderedHashSet<HsqlName> names  = schemaManager.getInvalidObjectNames();
+        OrderedHashSet<HsqlName> others = other.getInvalidObjectNames();
+        HashSet<String>          set    = new HashSet<>();
+
+        for (int i = 0; i < names.size(); i++) {
+            set.add(names.get(i).getSchemaQualifiedStatementName());
+        }
+
+        for (int i = 0; i < others.size(); i++) {
+            String name = others.get(i).getSchemaQualifiedStatementName();
+
+            if (!set.contains(name)) {
+                HsqlException e = SchemaManager.getSQLRoutine(
+                    other.findSchemaObject(others.get(i))).getInvalidError();
+
+                return Error.error(
+                    e,
+                    ErrorCode.X_42502,
+                    name + " (" + e.getMessage() + ')');
+            }
+        }
+
+        return null;
     }
 
     public void setUniqueNulls(boolean mode) {

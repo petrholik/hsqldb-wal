@@ -843,6 +843,7 @@ public class ParserRoutine extends ParserTable {
 
     void readRoutineSQLBody(Routine routine) {
 
+        int      position = getPosition();
         Recorder recorder = startRecording();
 
         session.sessionContext.pushRoutineTables();
@@ -860,9 +861,40 @@ public class ParserRoutine extends ParserTable {
 
             statement.setSQL(sql);
             routine.setProcedure(statement);
+
+            if (Expression.isOpening(session)) {
+                routine.resolve(session);
+            }
+        } catch (HsqlException e) {
+            readInvalidBody(routine, position, recorder, e);
         } finally {
             session.sessionContext.popRoutineTables();
         }
+    }
+
+    /**
+     * A body that is not valid does not prevent opening the database. For
+     * example, the routines that change a view are created before the INSTEAD
+     * OF triggers of the view. The body is compiled again later, and until it
+     * is valid it returns the error when it is executed.
+     */
+    private void readInvalidBody(
+            Routine routine,
+            int position,
+            Recorder recorder,
+            HsqlException e) {
+
+        if (!Expression.isOpening(session)) {
+            throw e;
+        }
+
+        rewind(position);
+
+        while (token.tokenType != Tokens.X_ENDPARSE) {
+            read();
+        }
+
+        routine.setInvalid(recorder.getSQL(), e);
     }
 
     void readRoutineJavaBody(Routine routine) {
@@ -2836,10 +2868,12 @@ public class ParserRoutine extends ParserTable {
             beforeOrAfter,
             operation);
 
+        int      position = getPosition();
+        Recorder recorder = startRecording();
+
         session.sessionContext.pushRoutineTables();
 
         try {
-            Recorder recorder = startRecording();
             StatementCompound parent = new StatementCompound(
                 StatementTypes.BEGIN_END,
                 null,
@@ -2859,6 +2893,9 @@ public class ParserRoutine extends ParserTable {
 
             statement.setSQL(sql);
             routine.setProcedure(statement);
+            routine.resolve(session);
+        } catch (HsqlException e) {
+            readInvalidBody(routine, position, recorder, e);
             routine.resolve(session);
         } finally {
             session.sessionContext.popRoutineTables();

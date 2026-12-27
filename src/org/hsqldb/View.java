@@ -210,60 +210,59 @@ public class View extends TableDerived {
 
     void addTrigger(TriggerDef td, HsqlName otherName) {
 
-        switch (td.operationType) {
-
-            case StatementTypes.INSERT :
-                if (isTriggerInsertable) {
-                    throw Error.error(ErrorCode.X_42538);
-                }
-
-                isTriggerInsertable = true;
-                break;
-
-            case StatementTypes.DELETE_WHERE :
-                if (isTriggerDeletable) {
-                    throw Error.error(ErrorCode.X_42538);
-                }
-
-                isTriggerDeletable = true;
-                break;
-
-            case StatementTypes.UPDATE_WHERE :
-                if (isTriggerUpdatable) {
-                    throw Error.error(ErrorCode.X_42538);
-                }
-
-                isTriggerUpdatable = true;
-                break;
-
-            default :
-                throw Error.runtimeError(ErrorCode.U_S0500, "View");
+        if (hasInsteadOfTrigger(td.operationType)) {
+            throw Error.error(ErrorCode.X_42538);
         }
 
+        setInsteadOfTrigger(td.operationType, true);
         super.addTrigger(td, otherName);
     }
 
     void removeTrigger(TriggerDef td) {
+        setInsteadOfTrigger(td.operationType, false);
+        super.removeTrigger(td);
+    }
 
-        switch (td.operationType) {
+    /**
+     * True if there is an INSTEAD OF trigger for the operation.
+     */
+    boolean hasInsteadOfTrigger(int operationType) {
+
+        switch (operationType) {
 
             case StatementTypes.INSERT :
-                isTriggerInsertable = false;
+                return isTriggerInsertable;
+
+            case StatementTypes.DELETE_WHERE :
+                return isTriggerDeletable;
+
+            case StatementTypes.UPDATE_WHERE :
+                return isTriggerUpdatable;
+
+            default :
+                throw Error.runtimeError(ErrorCode.U_S0500, "View");
+        }
+    }
+
+    void setInsteadOfTrigger(int operationType, boolean value) {
+
+        switch (operationType) {
+
+            case StatementTypes.INSERT :
+                isTriggerInsertable = value;
                 break;
 
             case StatementTypes.DELETE_WHERE :
-                isTriggerDeletable = false;
+                isTriggerDeletable = value;
                 break;
 
             case StatementTypes.UPDATE_WHERE :
-                isTriggerUpdatable = false;
+                isTriggerUpdatable = value;
                 break;
 
             default :
                 throw Error.runtimeError(ErrorCode.U_S0500, "View");
         }
-
-        super.removeTrigger(td);
     }
 
     /**

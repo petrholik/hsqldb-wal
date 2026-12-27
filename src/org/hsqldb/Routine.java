@@ -42,6 +42,7 @@ import org.hsqldb.HsqlNameManager.SimpleName;
 import org.hsqldb.ParserBase.Recorder;
 import org.hsqldb.error.Error;
 import org.hsqldb.error.ErrorCode;
+import org.hsqldb.error.HsqlException;
 import org.hsqldb.jdbc.JDBCResultSet;
 import org.hsqldb.lib.HsqlArrayList;
 import org.hsqldb.lib.OrderedHashMap;
@@ -186,11 +187,17 @@ public class Routine implements SchemaObject, RangeGroup, Cloneable {
         return references;
     }
 
+    /**
+     * Compiles the body again. A body that was not valid can still have an
+     * error, any other must be valid.
+     */
     public void compile(Session session, SchemaObject parentObject) {
 
+        boolean isInvalid = isInvalid();
+        String  oldSQL    = statement.getSQL();
         ParserRoutine p = new ParserRoutine(
             session,
-            new Scanner(session, statement.getSQL()));
+            new Scanner(session, oldSQL));
 
         p.compileContext.isStored = true;
 
@@ -208,9 +215,31 @@ public class Routine implements SchemaObject, RangeGroup, Cloneable {
             newStatement.setSQL(sql);
             setProcedure(newStatement);
             resolve(session);
+        } catch (HsqlException e) {
+            if (!isInvalid) {
+                throw e;
+            }
+
+            setInvalid(oldSQL, e);
         } finally {
             session.sessionContext.popRoutineTables();
         }
+    }
+
+    /**
+     * True if the body could not be compiled. It returns the error when it is
+     * executed.
+     */
+    boolean isInvalid() {
+        return statement instanceof StatementInvalid;
+    }
+
+    void setInvalid(String sql, HsqlException e) {
+        statement = new StatementInvalid(sql, e);
+    }
+
+    HsqlException getInvalidError() {
+        return ((StatementInvalid) statement).error;
     }
 
     public String getSQL() {

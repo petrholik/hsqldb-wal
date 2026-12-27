@@ -2343,10 +2343,6 @@ public class ParserDQL extends ParserBase {
                         break;
                     }
 
-                    if (session.isProcessingScript()) {
-                        break;
-                    }
-
                     throw Error.error(ErrorCode.X_42545);
 
                 case StatementTypes.TRUNCATE :

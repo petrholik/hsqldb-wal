@@ -338,6 +338,10 @@ public class StatementSchema extends Statement {
 
         session.database.schemaManager.setSchemaChangeTimestamp();
 
+        if (!Expression.isOpening(session)) {
+            session.database.schemaManager.recompileInvalidObjects();
+        }
+
         HsqlName sessionSchema = session.currentSchema;
 
         try {
@@ -1787,6 +1791,15 @@ public class StatementSchema extends Statement {
                     trigger.table.addTrigger(trigger, otherName);
                     schemaManager.addSchemaObject(trigger);
                     trigger.start();
+
+                    if (trigger.table.isView()
+                            && !Expression.isOpening(session)) {
+                        OrderedHashSet<Table> views = new OrderedHashSet<>();
+
+                        views.add(trigger.table);
+                        schemaManager.recompileForTriggers(views);
+                    }
+
                     break;
                 } catch (HsqlException e) {
                     if (ifNotExists != null && ifNotExists.booleanValue()) {

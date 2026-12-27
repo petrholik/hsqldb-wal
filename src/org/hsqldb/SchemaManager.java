@@ -1038,6 +1038,141 @@ public class SchemaManager {
     }
 
     /**
+     * Compiles the objects that use views after INSTEAD OF triggers of the
+     * views were created or dropped. They change a view with the triggers or
+     * else the table of the view. A routine or trigger that can do neither
+     * returns an error when it is executed, until it can.
+     */
+    void recompileForTriggers(OrderedHashSet<Table> views) {
+
+        if (views.isEmpty()) {
+            return;
+        }
+
+        writeLock.lock();
+
+        try {
+            OrderedHashSet<HsqlName> set = new OrderedHashSet<>();
+
+            for (int i = 0; i < views.size(); i++) {
+                getCascadingReferencesTo(views.get(i).getName(), set);
+                addTriggerNames(views.get(i), set);
+            }
+
+            for (int i = 0; i < set.size(); i++) {
+                Routine routine = getSQLRoutine(findSchemaObject(set.get(i)));
+
+                if (routine != null) {
+                    routine.setInvalid(
+                        routine.getProcedure().getSQL(),
+                        Error.error(ErrorCode.X_42545));
+                }
+            }
+
+            recompile(set, true);
+        } finally {
+            writeLock.unlock();
+        }
+    }
+
+    /**
+     * Compiles the objects that were created, when the database was opened,
+     * before other objects that they use.
+     */
+    void recompileOpenedObjects() {
+
+        OrderedHashSet<Table> views  = new OrderedHashSet<>();
+        HsqlArrayList<Table>  tables = getAllTables(false);
+
+        for (int i = 0; i < tables.size(); i++) {
+            Table table = tables.get(i);
+
+            if (table.isView() && table.getTriggers().length > 0) {
+                views.add(table);
+            }
+        }
+
+        recompileForTriggers(views);
+        recompileInvalidObjects();
+    }
+
+    /**
+     * Compiles the routines and triggers that are not valid. They may use an
+     * object that has been created or changed.
+     */
+    void recompileInvalidObjects() {
+
+        writeLock.lock();
+
+        try {
+            OrderedHashSet<HsqlName> set  = getInvalidObjectNames();
+            int                      size = set.size() + 1;
+
+            // again if an object can use another one that is valid now
+            while (!set.isEmpty() && set.size() < size) {
+                size = set.size();
+
+                recompile(set, true);
+
+                set = getInvalidObjectNames();
+            }
+        } finally {
+            writeLock.unlock();
+        }
+    }
+
+    /**
+     * The names of the routines and triggers with a body that is not valid.
+     */
+    OrderedHashSet<HsqlName> getInvalidObjectNames() {
+
+        OrderedHashSet<HsqlName> set = new OrderedHashSet<>();
+        final int[]              types = {
+            SchemaObject.SPECIFIC_ROUTINE, SchemaObject.TRIGGER
+        };
+
+        for (int i = 0; i < types.length; i++) {
+            Iterator<SchemaObject> it = databaseObjectIterator(types[i]);
+
+            while (it.hasNext()) {
+                SchemaObject object  = it.next();
+                Routine      routine = getSQLRoutine(object);
+
+                if (routine != null && routine.isInvalid()) {
+                    set.add(getObjectName(object));
+                }
+            }
+        }
+
+        return set;
+    }
+
+    private static HsqlName getObjectName(SchemaObject object) {
+        return object instanceof Routine
+               ? ((Routine) object).getSpecificName()
+               : object.getName();
+    }
+
+    /**
+     * Returns the routine, or the routine of the trigger, if it is defined
+     * with SQL statements, otherwise null.
+     */
+    static Routine getSQLRoutine(SchemaObject object) {
+
+        Routine routine = null;
+
+        if (object instanceof Routine) {
+            routine = (Routine) object;
+        } else if (object instanceof TriggerDefSQL) {
+            routine = ((TriggerDefSQL) object).routine;
+        }
+
+        return routine == null || routine.getProcedure() == null
+               ? null
+               : routine;
+    }
+
+    /**
      * Compiles all views, routines and triggers of the users.
      */
     void recompileObjects() {
@@ -1083,6 +1218,16 @@ public class SchemaManager {
      * compiled after those that it uses, because it has their column types.
      */
     private void recompile(OrderedHashSet<HsqlName> set) {
+        recompile(set, false);
+    }
+
+    /**
+     * @param ignoreErrors true if no object has changed: a view that is not
+     *   valid, which was made by an older version, is left as it is
+     */
+    private void recompile(
+            OrderedHashSet<HsqlName> set,
+            boolean ignoreErrors) {
 
         Session                     session =
             database.sessionManager.getSysSession();
@@ -1126,12 +1271,12 @@ public class SchemaManager {
                 }
             }
 
-            recompile(session, name);
+            recompile(session, name, ignoreErrors);
             names.remove(name);
         }
 
         for (int i = 0; i < triggers.size(); i++) {
-            recompile(session, triggers.get(i));
+            recompile(session, triggers.get(i), ignoreErrors);
         }
 
         if (Error.TRACE) {
@@ -1149,7 +1294,10 @@ public class SchemaManager {
      * Compiles an object. It may use other columns than before, for example
      * those of a system period.
      */
-    private void recompile(Session session, HsqlName name) {
+    private void recompile(
+            Session session,
+            HsqlName name,
+            boolean ignoreErrors) {
 
         SchemaObject object = findSchemaObject(name);
 
@@ -1158,11 +1306,13 @@ public class SchemaManager {
         try {
             object.compile(session, null);
         } catch (HsqlException e) {
-            throw Error.error(
-                e,
-                ErrorCode.X_42502,
-                name.getSchemaQualifiedStatementName() + " ("
-                + e.getMessage() + ')');
+            if (!ignoreErrors) {
+                throw Error.error(
+                    e,
+                    ErrorCode.X_42502,
+                    name.getSchemaQualifiedStatementName() + " ("
+                    + e.getMessage() + ')');
+            }
         } finally {
             addReferencesFrom(object);
         }
@@ -2346,13 +2496,7 @@ public class SchemaManager {
                     break;
             }
 
-            if (objectSet.isEmpty()) {
-                removeSchemaObject(name);
-
-                return;
-            }
-
-            if (!cascade) {
+            if (!objectSet.isEmpty() && !cascade) {
                 HsqlName objectName = objectSet.get(0);
 
                 throw Error.error(
@@ -2372,8 +2516,19 @@ public class SchemaManager {
         writeLock.lock();
 
         try {
+            OrderedHashSet<Table> views = new OrderedHashSet<>();
+
             for (int i = 0; i < set.size(); i++) {
                 HsqlName name = set.get(i);
+
+                if (name.type == SchemaObject.TRIGGER
+                        && !set.contains(name.parent)) {
+                    Table table = (Table) findSchemaObject(name.parent);
+
+                    if (table != null && table.isView()) {
+                        views.add(table);
+                    }
+                }
 
                 if (name.parent != null) {
                     removeSchemaObject(name);
@@ -2387,6 +2542,8 @@ public class SchemaManager {
                     removeSchemaObject(name);
                 }
             }
+
+            recompileForTriggers(views);
         } finally {
             writeLock.unlock();
         }

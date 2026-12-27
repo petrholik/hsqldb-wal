@@ -81,7 +81,33 @@ public class TriggerDefSQL extends TriggerDef {
 
     public void compile(Session session, SchemaObject parentObject) {
         super.compile(session, parentObject);
-        routine.compile(session, this);
+        compileRoutine(session, routine);
+    }
+
+    /**
+     * A statement of an INSTEAD OF trigger that does the operation of the
+     * trigger on the view of the trigger changes the table of the view, the
+     * same as when the trigger was created. It doesn't fire the trigger again.
+     */
+    private void compileRoutine(Session session, Routine routine) {
+
+        View view = table.isView()
+                    ? (View) table
+                    : null;
+
+        if (view == null || !view.hasInsteadOfTrigger(operationType)) {
+            routine.compile(session, this);
+
+            return;
+        }
+
+        view.setInsteadOfTrigger(operationType, false);
+
+        try {
+            routine.compile(session, this);
+        } finally {
+            view.setInsteadOfTrigger(operationType, true);
+        }
     }
 
     void setTable(Table newTable) {
@@ -102,7 +128,7 @@ public class TriggerDefSQL extends TriggerDef {
             routine.triggerOperation);
 
         newRoutine.setProcedure(routine.statement);
-        newRoutine.compile(session, this);
+        compileRoutine(session, newRoutine);
     }
 
     public String getClassName() {
