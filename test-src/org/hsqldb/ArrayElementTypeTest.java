@@ -242,6 +242,69 @@ public class ArrayElementTypeTest extends TestCase {
         }
     }
 
+    /** null elements, also in an array of arrays, read with JDBC */
+    public void testNullElement() throws SQLException {
+
+        String[] values = {
+            "i", "bi", "d", "e", "v", "c", "dt", "ts", "tz", "b", "iv", "TRUE",
+            "B'1'", "CAST(v AS CLOB)", "CAST(b AS BLOB)", "TIME '01:02:03'",
+            "INTERVAL '1' YEAR", "UUID()", "ARRAY[i, 2]", "ARRAY[NULL, v]",
+            "ARRAY[ARRAY[i], NULL]"
+        };
+
+        for (String value : values) {
+            String sql = "SELECT ARRAY[NULL, " + value + ", NULL], CAST(NULL AS"
+                         + " INT ARRAY) FROM t WHERE i = 5";
+
+            try (ResultSet rs = s.executeQuery(sql)) {
+                rs.next();
+                assertNull(rs.getArray(2));
+
+                java.sql.Array array    = rs.getArray(1);
+                Object[]       elements = (Object[]) array.getArray();
+
+                assertEquals(value, 3, elements.length);
+                assertNull(value, elements[0]);
+                assertNotNull(value, elements[1]);
+                assertNull(value, elements[2]);
+
+                elements = (Object[]) array.getArray(2, 2);
+
+                assertEquals(value, 2, elements.length);
+                assertNotNull(value, elements[0]);
+                assertNull(value, elements[1]);
+
+                try (ResultSet rows = array.getResultSet()) {
+                    for (int i = 1; i <= 3; i++) {
+                        assertTrue(value, rows.next());
+                        assertEquals(value, i, rows.getInt(1));
+                        assertEquals(value, i != 2, rows.getObject(2) == null);
+                        assertEquals(value, i != 2, rows.wasNull());
+                    }
+
+                    assertFalse(value, rows.next());
+                }
+            }
+        }
+
+        // the elements of an array in an array
+        try (ResultSet rs = s.executeQuery(
+                "SELECT ARRAY[ARRAY[1, NULL], NULL, ARRAY[]] FROM t")) {
+            rs.next();
+
+            Object[] outer = (Object[]) rs.getArray(1).getArray();
+            Object[] inner =
+                (Object[]) ((java.sql.Array) outer[0]).getArray();
+
+            assertEquals("[1, null]", Arrays.toString(inner));
+            assertNull(outer[1]);
+
+            inner = (Object[]) ((java.sql.Array) outer[2]).getArray();
+
+            assertEquals(0, inner.length);
+        }
+    }
+
     public void testRefused() {
 
         String[][] rows = {

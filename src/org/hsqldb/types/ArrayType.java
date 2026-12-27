@@ -282,6 +282,10 @@ public class ArrayType extends Type {
 
     public Object convertSQLToJava(SessionInterface session, Object a) {
 
+        if (a == null) {
+            return null;
+        }
+
         if (a instanceof Object[]) {
             Object[] data = (Object[]) a;
 
