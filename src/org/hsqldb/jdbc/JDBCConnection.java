@@ -2639,6 +2639,9 @@ public class JDBCConnection implements Connection {
             }
         };
 
+        // it may wait for a server that does not respond
+        t.setDaemon(true);
+
         if (timeout > 60) {
             timeout = 60;
         }
@@ -3607,6 +3610,7 @@ public class JDBCConnection implements Connection {
         sessionProxy      = c.sessionProxy;
         connProperties    = c.connProperties;
         clientProperties  = c.clientProperties;
+        isNetConn         = c.isNetConn;
         isPooled          = true;
         poolEventListener = eventListener;
 
