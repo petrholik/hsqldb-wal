@@ -2119,8 +2119,10 @@
       datetime periods. This predicate has two forms. The one without the
       PERIOD keywords is more relaxed in terms of valid periods.</simpara>
 
-      <simpara>If there is there is any overlap between the two datetime
-      periods, the result is TRUE. Otherwise it is false.</simpara>
+      <simpara>If there is any overlap between the two datetime periods, the
+      result is TRUE. Otherwise it is false. The end of a period is not part of
+      it, but two periods that begin at the same time always overlap, even when
+      the beginning and the end of one of them are the same.</simpara>
 
       <simpara>If any of the values is NULL, the result is
       UNDEFINED.</simpara>

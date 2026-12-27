@@ -2497,8 +2497,9 @@ public final class DateTimeType extends DTIType {
      * The predicate "a OVERLAPS b" applies when both a and b are either period
      * names or period constructors.
      * This predicate returns True if the two periods have at least one time
-     * point in common, i.e, if {@code a[0] < b[1] && a[1] > b[0]}. This predicate is commutative: "a OVERLAPS B" must return
-     * the same result of "b OVERLAPS a"
+     * point in common, i.e, if {@code a[0] < b[1] && a[1] > b[0]}, or if they
+     * begin at the same time. This predicate is commutative: "a OVERLAPS b"
+     * must return the same result as "b OVERLAPS a"
      *
      * @param session The session
      * @param a First period to compare
@@ -2522,7 +2523,14 @@ public final class DateTimeType extends DTIType {
             return null;
         }
 
-        if (commonType.compare(session, a[0], b[0]) > 0) {
+        int comparison = commonType.compare(session, a[0], b[0]);
+
+        // also when one of them has no length
+        if (comparison == 0) {
+            return Boolean.TRUE;
+        }
+
+        if (comparison > 0) {
             Object[] temp = a;
 
             a = b;
@@ -2539,8 +2547,9 @@ public final class DateTimeType extends DTIType {
     /**
      * The predicate "a OVERLAPS b" applies when both a and b are rows.
      * This predicate returns True if the two periods have at least one time
-     * point in common, i.e, if {@code a[0] < b[1] && a[1] > b[0]}. This predicate is commutative: "a OVERLAPS B" must return
-     * the same result of "b OVERLAPS a"
+     * point in common, i.e, if {@code a[0] < b[1] && a[1] > b[0]}, or if they
+     * begin at the same time. This predicate is commutative: "a OVERLAPS b"
+     * must return the same result as "b OVERLAPS a"
      * <p>
      * Important: when this method returns, the boundaries of the periods may
      * have been changed.
@@ -2567,7 +2576,14 @@ public final class DateTimeType extends DTIType {
             return null;
         }
 
-        if (commonType.compare(session, a[0], b[0]) > 0) {
+        int comparison = commonType.compare(session, a[0], b[0]);
+
+        // also when one of them has no length
+        if (comparison == 0) {
+            return Boolean.TRUE;
+        }
+
+        if (comparison > 0) {
             Object[] temp = a;
 
             a = b;
