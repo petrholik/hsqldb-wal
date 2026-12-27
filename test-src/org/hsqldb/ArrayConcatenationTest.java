@@ -333,6 +333,54 @@ public class ArrayConcatenationTest extends TestCase {
         refused("42563", "SELECT i || 1 FROM t");
     }
 
+    /** an element of an array of arrays is concatenated */
+    public void testElement() throws SQLException {
+
+        s.execute("CREATE TABLE t(id INT, a INT ARRAY, n INT ARRAY ARRAY, v"
+                  + " VARCHAR(5) ARRAY, w DECIMAL(3,1) ARRAY ARRAY, z INT ARRAY"
+                  + " GENERATED ALWAYS AS (a || n[2]))");
+        s.execute("INSERT INTO t VALUES (1, ARRAY[1, 2], ARRAY[ARRAY[3], ARRAY["
+                  + "4, 5]], ARRAY['a', 'b'], ARRAY[ARRAY[0.5]], DEFAULT)");
+
+        String[][] rows = {
+            { "a || n[1]", "ARRAY[1,2,3]" }, { "a || n[2]", "ARRAY[1,2,4,5]" },
+            { "a || (n[2])", "ARRAY[1,2,4,5]" },
+            { "n[2] || a", "ARRAY[4,5,1,2]" },
+            { "n[1] || n[2]", "ARRAY[3,4,5]" },
+            { "a || a || n[2]", "ARRAY[1,2,1,2,4,5]" },
+            { "a || n[1] || a", "ARRAY[1,2,3,1,2]" },
+            { "a || n[a[2]]", "ARRAY[1,2,4,5]" },
+            { "a || w[1]", "ARRAY[1.0,2.0,0.5]" },
+            { "w[1] || n[1]", "ARRAY[0.5,3.0]" },
+            { "ARRAY[] || n[2]", "ARRAY[4,5]" },
+            { "a || ARRAY[ARRAY[7], ARRAY[8]][2]", "ARRAY[1,2,8]" },
+            { "CARDINALITY(a || n[2])", "4" }, { "(a || n[2])[4]", "5" },
+            { "n || ARRAY[a]", "ARRAY[ARRAY[3],ARRAY[4,5],ARRAY[1,2]]" },
+            { "z", "ARRAY[1,2,4,5]" },
+
+            // the index of the whole concatenation, as before
+            { "a || a[3]", "1" }, { "(a || a)[4]", "2" }, { "v || v[4]", "b" },
+            { "a || n[2][3]", "4" }, { "a || n[2][1]", "1" },
+            { "n || n[4]", "ARRAY[4,5]" }, { "ARRAY[a] || n[1]", "ARRAY[1,2]" },
+            { "v[1] || v[2]", "ab" }
+        };
+
+        for (String[] row : rows) {
+            assertEquals(row[0], row[1], get("SELECT " + row[0] + " FROM t"));
+        }
+
+        assertEquals("1", get("SELECT id FROM t WHERE a || n[2] = ARRAY[1, 2,"
+                              + " 4, 5]"));
+        assertEquals("1", get("SELECT id FROM t WHERE a || a[3] = 1"));
+        refused("42562", "SELECT v || n[1] FROM t");
+        refused("2202E", "SELECT a || n[3] FROM t");
+        s.execute("SHUTDOWN SCRIPT");
+        connect();
+        s.execute("UPDATE t SET a = a || n[1]");
+        assertEquals("ARRAY[1,2,3] ARRAY[1,2,3,4,5]",
+                     get("SELECT a, z FROM t"));
+    }
+
     /** arrays of parameters, and a constant expression */
     public void testParameters() throws SQLException {
 

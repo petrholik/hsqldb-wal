@@ -636,7 +636,11 @@ public class ExpressionArithmetic extends Expression {
         if (nodes[LEFT].dataType.isArrayType()) {
             Expression e = nodes[RIGHT];
 
-            if (e.opType == OpTypes.ARRAY_ACCESS) {
+            // in a || b[1] the index belongs to the concatenated array, except
+            // when b is an array of such arrays
+            if (e.opType == OpTypes.ARRAY_ACCESS
+                    && !nodes[LEFT].dataType.isSameComparisonGroup(
+                        e.dataType)) {
                 if (parent == null) {
                     throw Error.error(ErrorCode.X_42563);
                 }
