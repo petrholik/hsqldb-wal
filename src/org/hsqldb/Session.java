@@ -1368,6 +1368,10 @@ public class Session implements SessionInterface {
                 return result;
             }
 
+            // over the network, the statement does not exist any more
+            case ResultConstants.EXECUTE_INVALID :
+                return Result.newErrorResult(Error.error(ErrorCode.X_07502));
+
             case ResultConstants.BATCHEXECUTE : {
                 isBatch = true;
 
