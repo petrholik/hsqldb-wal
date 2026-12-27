@@ -602,8 +602,9 @@ public class ClientConnection implements SessionInterface, Cloneable {
     }
 
     /**
-     * Used by pooled connections to reset the server-side session to a new
-     * one. In case of failure, the connection is closed.
+     * Used by pooled connections to reset the server-side session to the state
+     * of a new one, with the same IDs. In case of failure, the connection is
+     * closed.
      *
      * When the Connection.close() method is called, a pooled connection calls
      * this method instead of HSQLClientConnection.close(). It can then
@@ -612,19 +613,19 @@ public class ClientConnection implements SessionInterface, Cloneable {
      */
     public synchronized void resetSession() {
 
-        Result login    = Result.newResetSessionRequest();
-        Result resultIn = execute(login);
+        try {
+            Result resultIn = execute(Result.newResetSessionRequest());
 
-        if (resultIn.isError()) {
+            if (resultIn.isError()) {
+                throw Error.error(resultIn);
+            }
+        } catch (HsqlException e) {
             isClosed = true;
 
             closeConnection();
 
-            throw Error.error(resultIn);
+            throw e;
         }
-
-        sessionID  = resultIn.getSessionId();
-        databaseID = resultIn.getDatabaseId();
     }
 
     protected void write(Result r) throws IOException,

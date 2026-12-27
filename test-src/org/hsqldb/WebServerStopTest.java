@@ -289,7 +289,7 @@ public class WebServerStopTest extends ServerStopTest {
     }
 
     /** A minimal container for the servlet. */
-    private static class Container implements AutoCloseable {
+    static class Container implements AutoCloseable {
 
         final Servlet      servlet = new Servlet();
         final ServerSocket socket  = new ServerSocket(

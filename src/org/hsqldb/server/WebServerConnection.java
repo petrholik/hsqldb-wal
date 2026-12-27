@@ -391,7 +391,13 @@ class WebServerConnection implements Runnable {
                         if (randomID == session.getRandomId()) {
                             resultIn.readLobResults(session, dataIn);
 
-                            resultOut = session.execute(resultIn);
+                            if (type == ResultConstants.RESETSESSION) {
+                                session.resetSession();
+
+                                resultOut = Result.updateZeroResult;
+                            } else {
+                                resultOut = session.execute(resultIn);
+                            }
                         } else {
                             resultOut = Result.newErrorResult(
                                 Error.error(
@@ -406,8 +412,7 @@ class WebServerConnection implements Runnable {
                 server.httpSessions.remove(session);
             }
 
-            if (type == ResultConstants.DISCONNECT
-                    || type == ResultConstants.RESETSESSION) {
+            if (type == ResultConstants.DISCONNECT) {
                 dataOut = new DataOutputStream(socket.getOutputStream());
 
                 // Upon DISCONNECT 6 bytes are read by the ClientConnectionHTTP: mode (1 byte), a length (int), and an 'additional results (1 byte)
