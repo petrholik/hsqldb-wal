@@ -3122,6 +3122,8 @@ public class ParserDQL extends ParserBase {
                 e = XreadRowElementList(true);
 
                 readThis(Tokens.CLOSEBRACKET);
+
+                e = XreadArrayElementReference(e);
             }
         }
 
@@ -3153,6 +3155,8 @@ public class ParserDQL extends ParserBase {
             e = XreadValueExpression();
 
             readThis(Tokens.CLOSEBRACKET);
+
+            e = XreadArrayElementReference(e);
         } else {
             return null;
         }

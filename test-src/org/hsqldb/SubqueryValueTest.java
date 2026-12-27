@@ -73,6 +73,8 @@ public class SubqueryValueTest extends TestCase {
         "CASE WHEN (SELECT a FROM o) = 7 THEN (SELECT a FROM o) + 0 END",
         "(CASE (SELECT a FROM o) WHEN 7 THEN 7 END)",
         "CAST((SELECT a FROM o) + 0 AS INT)", "ABS((SELECT a FROM o))",
+        "(ARRAY(SELECT a FROM o))[1]", "ARRAY(SELECT a FROM o)[1]",
+        "(ARRAY(SELECT a FROM o) || ARRAY[1])[1] + 0",
         "(SELECT ')' || a FROM o) IS NULL"
     };
 
