@@ -1698,13 +1698,20 @@ public class Session implements SessionInterface {
                 }
             }
 
-            if (recompile) {
-                cs = compileStatement(cs.getSQL(), cmd.getExecuteProperties());
-            }
+            try {
+                if (recompile) {
+                    cs = compileStatement(
+                        cs.getSQL(),
+                        cmd.getExecuteProperties());
+                }
 
-            cs.setGeneratedColumnInfo(
-                cmd.getGeneratedResultType(),
-                cmd.getGeneratedResultMetaData());
+                cs.setGeneratedColumnInfo(
+                    cmd.getGeneratedResultType(),
+                    cmd.getGeneratedResultMetaData());
+            } catch (Throwable e) {
+                result = Result.newErrorResult(e);
+                break;
+            }
 
             result = executeCompiledStatement(
                 cs,
