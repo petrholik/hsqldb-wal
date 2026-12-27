@@ -191,6 +191,15 @@ public class JDBCXAResource implements XAResource {
         this.xaDataSource = xaDataSource;
     }
 
+    private static XAException newException(int code, String message) {
+
+        XAException e = new XAException(message);
+
+        e.errorCode = code;
+
+        return e;
+    }
+
     JDBCXADataSource getXADataSource() {
         return xaDataSource;
     }
@@ -342,11 +351,12 @@ public class JDBCXAResource implements XAResource {
     }
 
     /**
-     * Stub. See implementation comment in the method for why this is not
-     * implemented yet.
+     * Returns true only for the resource of the same connection. The sessions
+     * of two connections to the same database cannot share a transaction, so
+     * the transaction manager must use a branch for each of them.
      *
      * @param xares XAResource
-     * @return false.
+     * @return whether both have the same connection
      * @throws XAException on error
      */
     public boolean isSameRM(XAResource xares) throws XAException {
@@ -355,7 +365,7 @@ public class JDBCXAResource implements XAResource {
             return false;
         }
 
-        return xaDataSource == ((JDBCXAResource) xares).getXADataSource();
+        return connection == ((JDBCXAResource) xares).getConnection();
     }
 
     /**
@@ -509,7 +519,27 @@ public class JDBCXAResource implements XAResource {
             throw new XAException("Null Xid");
         }
 
+        // each connection has its own session, and each session has only one
+        // transaction
+        if (this.xid != null && !this.xid.equals(xid)) {
+            throw newException(
+                XAException.XAER_RMERR,
+                "Another transaction of the connection has not been committed "
+                + "or rolled back");
+        }
+
+        JDBCXAResource other = xaDataSource.getResource(xid);
+
+        if (other != null && other != this) {
+            throw newException(
+                flags == XAResource.TMNOFLAGS
+                ? XAException.XAER_DUPID
+                : XAException.XAER_RMERR,
+                "The transaction uses another connection");
+        }
+
         try {
+
             // real/phys.
             if (this.xid == null) {
                 originalAutoCommitMode = connection.getAutoCommit();
@@ -522,7 +552,7 @@ public class JDBCXAResource implements XAResource {
             throw new XAException(se.toString());
         }
 
-        if (!xid.equals(this.xid)) {
+        if (this.xid == null) {
             this.xid = xid;
 
             xaDataSource.addResource(this.xid, this);
