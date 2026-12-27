@@ -4354,17 +4354,7 @@ public class ParserDQL extends ParserBase {
 
         Expression e = XreadAllTypesCommonValueExpression(true);
 
-        if (token.tokenType == Tokens.LEFTBRACKET) {
-            read();
-
-            Expression e1 = XreadNumericValueExpression();
-
-            readThis(Tokens.RIGHTBRACKET);
-
-            e = new ExpressionAccessor(e, e1);
-        }
-
-        return e;
+        return XreadArrayElementReference(e);
     }
 
     // union of <numeric | datetime | string | interval value expression>
@@ -6584,7 +6574,8 @@ public class ParserDQL extends ParserBase {
 
     Expression XreadArrayElementReference(Expression e) {
 
-        if (token.tokenType == Tokens.LEFTBRACKET) {
+        // an element of an array of arrays has several indexes
+        while (token.tokenType == Tokens.LEFTBRACKET) {
             read();
 
             Expression e1 = XreadNumericValueExpression();
