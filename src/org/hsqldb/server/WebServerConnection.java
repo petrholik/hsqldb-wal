@@ -163,7 +163,7 @@ class WebServerConnection implements Runnable {
         }
 
         // if not found, search default mapping
-        if (mimeType == null && key.length() > 1) {
+        if (mimeType == null && key != null && key.length() > 1) {
             mimeType = ResourceBundleHandler.getString(
                 hnd_content_types,
                 key.substring(1));
