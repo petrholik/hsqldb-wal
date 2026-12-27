@@ -29,12 +29,25 @@
  */
 package org.hsqldb;
 
+import java.net.BindException;
+import java.net.ServerSocket;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+
+import org.hsqldb.server.Server;
+import org.hsqldb.server.ServerConstants;
+import org.hsqldb.server.WebServer;
 
 import junit.framework.TestCase;
 
@@ -54,7 +67,7 @@ public abstract class WaitTestCase extends TestCase {
 
     private static int count;
 
-    protected String     url;
+    protected Db         db;
     protected Connection admin;
     protected Statement  s;
 
@@ -141,21 +154,128 @@ public abstract class WaitTestCase extends TestCase {
         assertEquals(message, expected, state);
     }
 
+    /**
+     * A new database with two tables.
+     */
+    protected static class Db {
+
+        final String     name;
+        final String     url;
+        final Connection admin;
+        final Statement  s;
+
+        Db(String mode) throws SQLException {
+
+            synchronized (WaitTestCase.class) {
+                name = "wait" + (++count);
+            }
+
+            url   = "jdbc:hsqldb:mem:" + name;
+            admin = connect();
+            s     = admin.createStatement();
+
+            s.execute("SET DATABASE TRANSACTION CONTROL " + mode);
+            s.execute("CREATE TABLE t(id INT PRIMARY KEY, v INT)");
+            s.execute("CREATE TABLE o(id INT)");
+            s.execute("INSERT INTO t VALUES (1, 0), (2, 0)");
+        }
+
+        Connection connect() throws SQLException {
+            return DriverManager.getConnection(url, "SA", "");
+        }
+    }
+
     /** Opens another empty database in the transaction mode. */
     protected void open(String mode) throws Exception {
 
-        url   = "jdbc:hsqldb:mem:wait" + (++count);
-        admin = connect();
-        s     = admin.createStatement();
-
-        s.execute("SET DATABASE TRANSACTION CONTROL " + mode);
-        s.execute("CREATE TABLE t(id INT PRIMARY KEY, v INT)");
-        s.execute("CREATE TABLE o(id INT)");
-        s.execute("INSERT INTO t VALUES (1, 0), (2, 0)");
+        db    = new Db(mode);
+        admin = db.admin;
+        s     = db.s;
     }
 
     protected Connection connect() throws SQLException {
-        return DriverManager.getConnection(url, "SA", "");
+        return db.connect();
+    }
+
+    protected static Server startServer(
+            Db db,
+            boolean isHttp)
+            throws Exception {
+
+        Server server = null;
+
+        for (int i = 0; i < 20; i++) {
+            server = isHttp
+                     ? new WebServer()
+                     : new Server();
+
+            try (ServerSocket socket = new ServerSocket(0)) {
+                server.setPort(socket.getLocalPort());
+            }
+
+            server.setLogWriter(null);
+            server.setErrWriter(null);
+            server.setDatabaseName(0, "wait");
+            server.setDatabasePath(0, "mem:" + db.name);
+            server.start();
+
+            if (!(server.getServerError() instanceof BindException)) {
+                break;
+            }
+        }
+
+        assertEquals(
+            String.valueOf(server.getServerError()),
+            ServerConstants.SERVER_STATE_ONLINE,
+            server.getState());
+
+        return server;
+    }
+
+    protected static Connection connect(Server server) throws SQLException {
+        return DriverManager.getConnection(
+            "jdbc:hsqldb:" + (server instanceof WebServer
+                              ? "http"
+                              : "hsql") + "://localhost:" + server.getPort()
+                              + "/wait",
+            "SA",
+            "");
+    }
+
+    /** Runs independent parts of a test, a few of them at the same time. */
+    protected static void runAll(
+            int parallel,
+            Map<String, Action> actions)
+            throws Exception {
+
+        final ExecutorService       executor =
+            Executors.newFixedThreadPool(parallel);
+        Map<String, Future<Object>> results = new LinkedHashMap<>();
+
+        try {
+            for (Map.Entry<String, Action> entry : actions.entrySet()) {
+                final Action action = entry.getValue();
+
+                results.put(entry.getKey(), executor.submit(() -> {
+                    action.run();
+
+                    return null;
+                }));
+            }
+
+            for (Map.Entry<String, Future<Object>> entry :
+                    results.entrySet()) {
+                try {
+                    entry.getValue().get(60, TimeUnit.SECONDS);
+                } catch (ExecutionException e) {
+                    throw (AssertionError) new AssertionError(
+                        entry.getKey() + ": " + e.getCause()).initCause(
+                            e.getCause());
+                }
+            }
+        } finally {
+            executor.shutdownNow();
+        }
     }
 
     protected static Session getSession(Connection c) throws SQLException {

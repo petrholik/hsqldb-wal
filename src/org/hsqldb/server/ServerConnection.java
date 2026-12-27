@@ -1579,31 +1579,30 @@ class ServerConnection implements Runnable {
         }
     }
 
+    /**
+     * Cancels the statement of the session of another connection. That session
+     * must not be closed together with this connection.
+     */
     private Result cancelStatement(Result resultIn) {
 
         try {
-            dbID = resultIn.getDatabaseId();
-
-            long sessionId = resultIn.getSessionId();
-
-            session = DatabaseManager.getSession(dbID, sessionId);
+            int     databaseId = resultIn.getDatabaseId();
+            Session target = DatabaseManager.getSession(
+                databaseId,
+                resultIn.getSessionId());
 
             if (!server.isSilent()) {
                 server.printWithThread(mThread
                                        + ":Trying to cancel statement "
-                                       + " to DB (" + dbID + ')');
+                                       + " to DB (" + databaseId + ')');
             }
 
-            return session.cancel(resultIn);
-        } catch (HsqlException e) {
-            session = null;
+            if (target != null) {
+                target.cancel(resultIn);
+            }
+        } catch (Throwable t) {}
 
-            return Result.updateZeroResult;
-        } catch (Throwable t) {
-            session = null;
-
-            return Result.updateZeroResult;
-        }
+        return Result.updateZeroResult;
     }
 
     /**
