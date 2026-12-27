@@ -44,6 +44,7 @@ import org.hsqldb.types.CharacterType;
 import org.hsqldb.types.Collation;
 import org.hsqldb.types.DTIType;
 import org.hsqldb.types.DateTimeType;
+import org.hsqldb.types.IntervalType;
 import org.hsqldb.types.NumberType;
 import org.hsqldb.types.Type;
 import org.hsqldb.types.Types;
@@ -1090,7 +1091,7 @@ public class ExpressionLogical extends Expression {
             convertArray(session);
 
             if (!nodes[LEFT].dataType.canCompareDirect(nodes[RIGHT].dataType)) {
-                if (convertDateTime(session)) {
+                if (convertDateTime(session) || convertInterval(session)) {
 
                     // compatibility for BIT with number and BOOLEAN - convert bit to other type
                 } else if (nodes[LEFT].dataType.isBitType()
@@ -1347,6 +1348,8 @@ public class ExpressionLogical extends Expression {
                               && !left.isBooleanType()
                               && (right.isBitType()
                                   || right.isBooleanType()
+                                  || (left.isCharacterType()
+                                      && right.isIntervalType())
                                   || (!left.isNumberType()
                                       && (right.isNumberType()
                                           || (!left.isDateTimeType()
@@ -1377,11 +1380,25 @@ public class ExpressionLogical extends Expression {
     }
 
     /**
-     * Returns the type for the text of a value that is compared with a text.
-     * The text can be longer than the values of the other side, which are then
-     * not equal to it.
+     * Returns the type for a value that is converted to the type of the other
+     * side. A text can be longer than the values of the other side, and an
+     * interval can be larger or have more fraction digits, which are then not
+     * equal to it.
      */
     private static Type getTypeForText(Type textType, Type valueType) {
+
+        if (textType.isIntervalType()) {
+            IntervalType type = (IntervalType) textType;
+
+            return IntervalType.getIntervalType(
+                type,
+                type.startIntervalType == Types.SQL_INTERVAL_SECOND
+                ? DTIType.maxIntervalSecondPrecision
+                : DTIType.maxIntervalPrecision,
+                type.endIntervalType == Types.SQL_INTERVAL_SECOND
+                ? DTIType.maxFractionPrecision
+                : 0);
+        }
 
         if (!textType.isCharacterType()) {
             return textType;
@@ -1441,6 +1458,33 @@ public class ExpressionLogical extends Expression {
                 nodes[b] = new ExpressionOp(nodes[b], nodes[a].dataType);
 
                 nodes[b].resolveTypes(session, this);
+
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * A text that is compared with an interval is converted to an interval,
+     * the same as for datetime values and numbers. An invalid constant in a
+     * view of an older version is refused when it is used.
+     */
+    private boolean convertInterval(Session session) {
+
+        for (int i = LEFT; i <= RIGHT; i++) {
+            Type type = nodes[i].dataType;
+
+            if (nodes[1 - i].dataType.isIntervalType()
+                    && type.isCharacterType()) {
+                type     = getTypeForText(nodes[1 - i].dataType, type);
+                nodes[i] = isOpening(session)
+                           ? new ExpressionOp(nodes[i], type)
+                           : ExpressionOp.getCastExpression(
+                               session,
+                               nodes[i],
+                               type);
 
                 return true;
             }

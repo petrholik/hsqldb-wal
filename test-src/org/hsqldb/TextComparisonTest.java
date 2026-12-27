@@ -43,7 +43,8 @@ import junit.framework.TestCase;
 /**
  * A text column compared with a value of another type, whose text is longer
  * than the column. The comparison failed with "string data, right truncation"
- * and is now false.
+ * and is now false. A text compared with an interval is converted to an
+ * interval, see IntervalTextComparisonTest.
  */
 @ForSubject(ExpressionLogical.class)
 public class TextComparisonTest extends TestCase {
@@ -51,10 +52,6 @@ public class TextComparisonTest extends TestCase {
     /** column, type, value */
     private static final String[][] VALUES = {
         { "u", "UUID", "CAST('01020304-0000-0000-0000-000000000001' AS UUID)" },
-        { "di", "INTERVAL DAY(3)", "INTERVAL '100' DAY(3)" },
-        { "hi", "INTERVAL HOUR TO SECOND(0)",
-          "INTERVAL '1:02:03' HOUR TO SECOND(0)" },
-        { "yi", "INTERVAL YEAR TO MONTH", "INTERVAL '1-2' YEAR TO MONTH" },
         { "vb", "VARBINARY(20)", "X'0102030405'" },
         { "bb", "BINARY(3)", "X'010203'" }
     };

@@ -1993,7 +1993,9 @@ SELECT obj FROM movies WHERE director LIKE 'Luc%'
     <para>An interval value can be cast into a character type, which results
     in an INTERVAL literal. A character value can be cast into an INTERVAL
     type so long as it is a string with a format compatible with an INTERVAL
-    literal.</para>
+    literal. A character value that is compared with an interval is converted
+    to an interval of the same type, whatever the order of the two
+    values.</para>
 
     <para>Two interval values can be added or subtracted so long as the types
     of both are based on the same field, i.e., both are based on MONTH or
