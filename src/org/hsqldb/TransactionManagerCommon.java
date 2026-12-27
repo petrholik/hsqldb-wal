@@ -994,6 +994,14 @@ class TransactionManagerCommon {
             return;
         }
 
+        if (mode == TransactionManager.resetSessionResetAll) {
+            if (session == targetSession) {
+                targetSession.resetSession();
+            }
+
+            return;
+        }
+
         writeLock.lock();
 
         try {
@@ -1017,17 +1025,6 @@ class TransactionManagerCommon {
 
                     if (!targetSession.isInMidTransaction()) {
                         targetSession.sessionData.persistentStoreCollection.clearAllTables();
-                    }
-
-                    break;
-
-                case TransactionManager.resetSessionResetAll :
-                    if (session != targetSession) {
-                        break;
-                    }
-
-                    if (!targetSession.isInMidTransaction()) {
-                        targetSession.resetSession();
                     }
 
                     break;

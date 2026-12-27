@@ -105,9 +105,6 @@ public class SessionContext {
     OrderedHashMap<String, Table> sessionTables;
     OrderedHashMap<String, Table> popSessionTables;
 
-    // statements compiled before this point may use other session tables
-    long sessionTablesTimestamp;
-
     //
     public volatile Statement currentStatement;
     public volatile boolean   invalidStatement;
@@ -382,6 +379,12 @@ public class SessionContext {
 
         routineVariables        = vars;
         routineVariables[index] = variable.getDefaultValue(session);
+    }
+
+    /** Returns true if the session has variables or tables of its own. */
+    boolean hasDefinitions() {
+        return !sessionVariables.isEmpty()
+               || (sessionTables != null && !sessionTables.isEmpty());
     }
 
     public void pushRoutineTables() {

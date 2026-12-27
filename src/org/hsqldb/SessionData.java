@@ -799,6 +799,19 @@ public class SessionData {
         return value;
     }
 
+    /**
+     * The values are not visible after a reset of the session, but the use of
+     * the sequences is still written to the log.
+     */
+    void clearCurrentValues() {
+
+        currentValue = null;
+
+        if (sequenceCurrentMap != null) {
+            sequenceCurrentMap.clear();
+        }
+    }
+
     public Number getSequenceCurrent(NumberSequence sequence) {
         return sequenceCurrentMap == null
                ? null

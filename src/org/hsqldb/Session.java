@@ -102,8 +102,8 @@ public class Session implements SessionInterface {
     long                           transactionSCN;
     boolean                        isReadOnlyTransaction;
     long                           transactionEndSCN;
-    final boolean                  txConflictRollback;
-    final boolean                  txInterruptRollback;
+    boolean                        txConflictRollback;
+    boolean                        txInterruptRollback;
     volatile boolean               isPreTransaction;
     volatile boolean               isTransaction;
     boolean                        isBatch;
@@ -134,6 +134,9 @@ public class Session implements SessionInterface {
     /** set when a statement of this session is written to the log */
     public boolean                 writtenToLog;
     HsqlArrayList<RowAction>       rowActionList;
+
+    /** statements compiled before this point may use other session tables */
+    private long                   sessionTablesTimestamp;
     volatile boolean               tempUnlocked;
     public OrderedHashSet<Session> waitedSessions;
     public OrderedHashSet<Session> waitingSessions;
@@ -148,7 +151,8 @@ public class Session implements SessionInterface {
     final String                zoneString;
     boolean                     isNetwork;
     private int                 sessionMaxRows;
-    int                         sessionOptimization = 8;
+    static final int            DEFAULT_OPTIMIZATION = 8;
+    int                         sessionOptimization;
     private final long          sessionId;
     private final long          randomId;
     private boolean             ignoreCase;
@@ -198,39 +202,54 @@ public class Session implements SessionInterface {
             long id,
             TimeZone zone) {
 
-        this.database               = db;
-        this.sessionUser            = user;
-        this.user                   = user;
-        this.sessionId              = id;
-        this.timeZone               = zone;
-        this.currentTimeZone        = zone;
-        this.zoneString             = zone.getID();
-        randomId                    = database.secureRandomGen.nextLong();
-        rowActionList = new HsqlArrayList<>(new RowAction[128], 0, true);
-        waitedSessions              = new OrderedHashSet<>();
-        waitingSessions             = new OrderedHashSet<>();
-        tempSet                     = new OrderedHashSet<>();
-        actionSet                   = new OrderedHashSet<>();
+        this.database    = db;
+        this.sessionUser = user;
+        this.sessionId   = id;
+        this.timeZone    = zone;
+        this.zoneString  = zone.getID();
+        randomId         = database.secureRandomGen.nextLong();
+        rowActionList    = new HsqlArrayList<>(new RowAction[128], 0, true);
+        waitedSessions   = new OrderedHashSet<>();
+        waitingSessions  = new OrderedHashSet<>();
+        tempSet          = new OrderedHashSet<>();
+        actionSet        = new OrderedHashSet<>();
+        parser           = new ParserCommand(this, new Scanner());
+        sessionData      = new SessionData(database, this);
+        statementManager = new StatementManager(this);
+        timeoutManager   = new TimeoutManager();
+
+        initialiseSettings(autocommit, readonly);
+
+        connectTimestamp = getCurrentTimestamp();
+    }
+
+    /**
+     * All that a user of the session can change, for a new session and for one
+     * that is reset. It includes the session variables and tables.
+     */
+    private void initialiseSettings(boolean autocommit, boolean readonly) {
+
+        user                        = sessionUser;
+        role                        = null;
         isolationLevelDefault       = database.defaultIsolationLevel;
-        ignoreCase                  = database.sqlIgnoreCase;
         isolationLevel              = isolationLevelDefault;
-        txConflictRollback          = database.txConflictRollback;
-        txInterruptRollback         = database.txInterruptRollback;
-        isReadOnlyDefault           = readonly;
         isReadOnlyIsolation = isolationLevel
                               == SessionInterface.TX_READ_UNCOMMITTED;
+        isReadOnlyDefault           = readonly;
+        txConflictRollback          = database.txConflictRollback;
+        txInterruptRollback         = database.txInterruptRollback;
+        ignoreCase                  = database.sqlIgnoreCase;
+        sessionMaxRows              = 0;
+        sessionOptimization         = DEFAULT_OPTIMIZATION;
+        randomGenerator             = new Random();
+        seed                        = -1;
         sessionContext              = new SessionContext(this);
         sessionContext.isAutoCommit = autocommit;
         sessionContext.isReadOnly   = isReadOnlyDefault;
-        parser                      = new ParserCommand(this, new Scanner());
-        sessionData                 = new SessionData(database, this);
-        statementManager            = new StatementManager(this);
-        timeoutManager              = new TimeoutManager();
 
         setResultMemoryRowCount(database.getResultMaxMemoryRows());
         resetSchema();
-
-        connectTimestamp = getCurrentTimestamp();
+        resetTimeZone();
     }
 
     void resetSchema() {
@@ -764,8 +783,9 @@ public class Session implements SessionInterface {
     }
 
     /**
-     * Clear structures and reset variables to original. For JDBC use only.
-     * Note: sets autocommit true
+     * Rolls back the transaction, clears all structures and resets all
+     * settings to those of a new session. Used when a connection is returned
+     * to a pool and by ALTER SESSION RESET ALL.
      */
     public synchronized void resetSession() {
 
@@ -776,22 +796,20 @@ public class Session implements SessionInterface {
         rollbackNoCheck(false);
         sessionData.closeAllNavigators();
         sessionData.persistentStoreCollection.clearAllTables();
+        sessionData.clearCurrentValues();
         statementManager.reset();
 
-        sessionContext.lastIdentity = ValuePool.INTEGER_0;
-        sessionContext.isAutoCommit = true;
+        // an old statement must not use the removed variables and tables
+        if (sessionContext.hasDefinitions()) {
+            setSessionTablesTimestamp();
+        }
 
-        setResultMemoryRowCount(database.getResultMaxMemoryRows());
+        int currentMaxRows = sessionContext.currentMaxRows;
 
-        user = sessionUser;
+        initialiseSettings(true, database.databaseReadOnly);
 
-        resetSchema();
-        resetTimeZone();
-
-        sessionMaxRows = 0;
-        ignoreCase     = database.sqlIgnoreCase;
-
-        setIsolation(isolationLevelDefault);
+        // the limit of the request in which the session is reset
+        sessionContext.currentMaxRows = currentMaxRows;
     }
 
     /**
@@ -1045,14 +1063,14 @@ public class Session implements SessionInterface {
     long getSchemaChangeTimestamp() {
         return Math.max(
             database.schemaManager.getSchemaChangeTimestamp(),
-            sessionContext.sessionTablesTimestamp);
+            sessionTablesTimestamp);
     }
 
     /**
      * Sets the timestamp after a table of this session is declared or dropped.
      */
     void setSessionTablesTimestamp() {
-        sessionContext.sessionTablesTimestamp =
+        sessionTablesTimestamp =
             database.txManager.getNextSystemChangeNumber();
     }
 
@@ -2809,7 +2827,7 @@ public class Session implements SessionInterface {
     TypedComparator  typedComparator = new TypedComparator(this);
     Scanner          secondaryScanner;
     SimpleDateFormat simpleDateFormatGMT;
-    Random           randomGenerator = new Random();
+    Random           randomGenerator;
     long             seed            = -1;
 
     //

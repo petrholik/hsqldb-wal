@@ -588,13 +588,17 @@
 
     <simpara>The <literal>&lt;alter current session statement&gt;</literal> is
     used to clear and reset different states of the current session. When ALL
-    is specified, the current transaction is rolled back, the session settings
-    such as time zone, current schema etc. are restored to their original
-    state at the time the session was opened and all open result sets are
-    closed and temporary tables cleared. When RESULT SETS is specified, all
-    currently open result sets are closed and the resources are released. When
-    TABLE DATA is specified, the data in all temporary tables is
-    cleared.</simpara>
+    is specified, the current transaction is rolled back and the session is in
+    the same state as a new one: all settings such as the user, time zone,
+    current schema, autocommit mode, isolation level and read-only mode have
+    the values of a new session, the session variables and session tables no
+    longer exist, all open result sets are closed and temporary tables cleared.
+    A connection returned to a <classname>JDBCPool</classname> or to another
+    pool that uses the pooled connections of HyperSQL is reset in the same way.
+    This statement cannot be executed in a routine. When RESULT SETS is
+    specified, all currently open result sets are closed and the resources are
+    released. When TABLE DATA is specified, the data in all temporary tables is
+    cleared. These two have no effect during a transaction.</simpara>
 
     <indexterm significance="preferred" type="sql">
       <primary>SET AUTOCOMMIT</primary>

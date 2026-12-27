@@ -1651,6 +1651,12 @@ public class StatementCommand extends Statement {
                     switch (action) {
 
                         case Tokens.ALL :
+
+                            // the routine is executed in a transaction
+                            if (session.sessionContext.depth > 0) {
+                                throw Error.error(ErrorCode.X_46000);
+                            }
+
                             session.database.txManager.resetSession(
                                 session,
                                 targetSession,
