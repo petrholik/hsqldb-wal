@@ -37,6 +37,7 @@ import java.util.Calendar;
 import java.util.GregorianCalendar;
 import java.util.Random;
 import java.util.TimeZone;
+import java.util.concurrent.locks.ReentrantLock;
 
 import org.hsqldb.HsqlNameManager.HsqlName;
 import org.hsqldb.error.Error;
@@ -109,11 +110,19 @@ public class Session implements SessionInterface {
     volatile boolean               abortTransaction;
     volatile boolean               redoAction;
 
+    /** held while a request is executed or an idle session is ended */
+    private final ReentrantLock    requestLock = new ReentrantLock();
+
     /** guards the fields that other threads use to end the statement */
     private final Object           statementLock = new Object();
 
     /** true while a request of the connection is executed */
     private boolean                isExecuting;
+
+    /** what other sessions want to happen when the request ends */
+    private boolean                isRollbackRequested;
+    private boolean                isCloseRequested;
+    private boolean                isSchemaChanged;
 
     /** set when a statement of a Java routine has used the transaction */
     private boolean                isRoutineTransaction;
@@ -688,7 +697,12 @@ public class Session implements SessionInterface {
 
     private void endTransaction(boolean commit, boolean chain) {
 
-        abortTransaction  = false;
+        synchronized (statementLock) {
+
+            // no other statement of the current request is executed
+            abortTransaction = isRollbackRequested;
+        }
+
         transactionUTCSet = false;
 
         sessionContext.resetStack();
@@ -1035,24 +1049,127 @@ public class Session implements SessionInterface {
      * @param cmd the command to execute
      * @return the result of executing the command
      */
-    public synchronized Result execute(Result cmd) {
+    public Result execute(Result cmd) {
 
         // a routine uses the session of the statement that executes it
-        if (isExecuting) {
+        if (requestLock.isHeldByCurrentThread()) {
             return executeRequest(cmd);
         }
 
+        requestLock.lock();
+
+        try {
+            synchronized (statementLock) {
+                isExecuting = true;
+            }
+
+            synchronized (this) {
+                try {
+                    return executeRequest(cmd);
+                } finally {
+                    endRequest();
+                }
+            }
+        } finally {
+            requestLock.unlock();
+        }
+    }
+
+    /**
+     * Ends the transaction or the session when another session has requested
+     * this while the request was executed.
+     */
+    private void endRequest() {
+
+        boolean isRollback;
+        boolean isClose;
+
         synchronized (statementLock) {
-            isExecuting = true;
+            isRollback          = isRollbackRequested;
+            isClose             = isCloseRequested;
+            isRollbackRequested = false;
+            isCloseRequested    = false;
+            isExecuting         = false;
+            abortAction         = false;
+        }
+
+        if (isClosed) {
+            return;
+        }
+
+        if (isClose) {
+            close();
+        } else if (isRollback) {
+            rollbackNoCheck(true);
+        }
+    }
+
+    /**
+     * Called by another session to roll back the transaction of this session,
+     * or to close it if it has no transaction. Returns false if a request is
+     * executed. This method does not wait for its end, because the request may
+     * wait for the other session.
+     */
+    boolean endIdleSession(boolean isClose) {
+
+        if (!requestLock.tryLock()) {
+            return false;
         }
 
         try {
-            return executeRequest(cmd);
-        } finally {
-            synchronized (statementLock) {
-                isExecuting = false;
-                abortAction = false;
+            synchronized (this) {
+                if (isClose) {
+                    if (!isInMidTransaction()) {
+                        close();
+                    }
+                } else if (isInMidTransaction()) {
+                    rollbackNoCheck(true);
+                }
             }
+        } finally {
+            requestLock.unlock();
+        }
+
+        return true;
+    }
+
+    /**
+     * Called by another session to end the request that is executed together
+     * with its transaction. A session with a transaction is closed only after
+     * a request to roll it back. Returns false if no request is executed.
+     */
+    boolean abortRequest(boolean isClose) {
+
+        synchronized (statementLock) {
+            if (!isExecuting) {
+                return false;
+            }
+
+            if (isClose) {
+                if (isInMidTransaction() && !isRollbackRequested) {
+                    return true;
+                }
+
+                isCloseRequested = true;
+            }
+
+            isRollbackRequested = true;
+            abortTransaction    = !isSchemaChanged;
+            abortAction         = true;
+
+            return true;
+        }
+    }
+
+    /**
+     * A schema definition statement that has succeeded cannot be rolled back.
+     * A request to end its transaction holds for the time after its commit.
+     */
+    private void setSchemaChanged(boolean isChanged) {
+
+        synchronized (statementLock) {
+            isSchemaChanged  = isChanged;
+            abortTransaction = !isChanged && isRollbackRequested;
         }
     }
 
@@ -1525,6 +1642,10 @@ public class Session implements SessionInterface {
             } catch (HsqlException e) {
                 database.logger.logInfoEvent("Exception at commit");
             }
+
+            if (abortTransaction) {
+                return handleAbortTransaction();
+            }
         }
 
         sessionContext.currentStatement = cs;
@@ -1614,11 +1735,8 @@ public class Session implements SessionInterface {
 
             awaitLatch();
 
-            if (abortTransaction) {
-                return handleAbortTransaction();
-            }
-
-            if (abortAction) {
+            // abortTransaction is set before abortAction by other sessions
+            if (abortAction && !abortTransaction) {
                 r = Result.newErrorResult(Error.error(ErrorCode.X_40502));
 
                 endAction(r);
@@ -1629,6 +1747,10 @@ public class Session implements SessionInterface {
                 }
 
                 break repeatLoop;
+            }
+
+            if (abortTransaction) {
+                return handleAbortTransaction();
             }
 
             database.txManager.beginActionResume(this);
@@ -1659,6 +1781,12 @@ public class Session implements SessionInterface {
             }
 
             endAction(r);
+
+            if (cs.isAutoCommitStatement() && !r.isError()) {
+                setSchemaChanged(true);
+
+                break repeatLoop;
+            }
 
             if (abortTransaction) {
                 break repeatLoop;
@@ -1691,6 +1819,10 @@ public class Session implements SessionInterface {
                     }
                 } catch (Exception e) {
                     return autoCommitErrorResult(e);
+                } finally {
+                    if (isSchemaChanged) {
+                        setSchemaChanged(false);
+                    }
                 }
             } else if (sessionContext.autoCommitRows > 0) {
                 if (rowActionList.size() > sessionContext.autoCommitRows) {

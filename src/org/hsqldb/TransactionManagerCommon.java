@@ -980,6 +980,20 @@ class TransactionManagerCommon {
             Session targetSession,
             int mode) {
 
+        if (mode == TransactionManager.resetSessionRollback) {
+            endSession(targetSession, false);
+
+            return;
+        }
+
+        if (mode == TransactionManager.resetSessionClose) {
+            if (session != targetSession) {
+                endSession(targetSession, true);
+            }
+
+            return;
+        }
+
         writeLock.lock();
 
         try {
@@ -1018,21 +1032,6 @@ class TransactionManagerCommon {
 
                     break;
 
-                case TransactionManager.resetSessionRollback :
-                    if (targetSession.isInMidTransaction()) {
-                        prepareReset(targetSession);
-
-                        targetSession.abortTransaction = true;
-
-                        if (targetSession.latch.getCount() > 0) {
-                            targetSession.latch.setCount(0);
-                        } else {
-                            targetSession.rollbackNoCheck(true);
-                        }
-                    }
-
-                    break;
-
                 case TransactionManager.resetSessionStatement :
                     if (targetSession.abortStatement()) {
                         prepareReset(targetSession);
@@ -1040,21 +1039,38 @@ class TransactionManagerCommon {
                     }
 
                     break;
-
-                case TransactionManager.resetSessionClose :
-                    if (session == targetSession) {
-                        break;
-                    }
-
-                    if (!targetSession.isInMidTransaction()) {
-                        targetSession.rollbackNoCheck(true);
-                        targetSession.close();
-                    }
-
-                    break;
             }
         } finally {
             writeLock.unlock();
+        }
+    }
+
+    /**
+     * Rolls back the transaction of a session or closes the session. When the
+     * session executes a statement, it does this itself at the end of the
+     * statement. The lock of the transactions must not be held while waiting
+     * for the session.
+     */
+    private void endSession(Session targetSession, boolean isClose) {
+
+        while (!targetSession.endIdleSession(isClose)) {
+            writeLock.lock();
+
+            try {
+                if (targetSession.abortRequest(isClose)) {
+                    if (targetSession.abortAction) {
+                        prepareReset(targetSession);
+                        targetSession.latch.setCount(0);
+                    }
+
+                    return;
+                }
+            } finally {
+                writeLock.unlock();
+            }
+
+            // the request has just started or ended
+            Thread.yield();
         }
     }
 
