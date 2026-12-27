@@ -122,9 +122,12 @@ public class GeneratedKeysRightsTest extends WaitTestCase {
     private void check(String user, String sql, String[] keys,
                        String expected) throws SQLException {
 
-        for (int way = 0; way < (keys == ID || keys == SECRET
-                                 ? 3
-                                 : 2); way++) {
+        // the positions of the columns in the table
+        int ways = (keys == ID || keys == SECRET) && sql.contains(" p")
+                   ? 3
+                   : 2;
+
+        for (int way = 0; way < ways; way++) {
             s.execute("DELETE FROM p");
             s.execute("INSERT INTO p(id, a, secret) VALUES (1, 1, 's1'), "
                           + "(2, 2, 's2'), (3, 3, 's3')");

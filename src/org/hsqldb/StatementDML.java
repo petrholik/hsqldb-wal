@@ -607,7 +607,8 @@ public class StatementDML extends StatementDMQL {
                 return;
         }
 
-        int idColIndex = baseTable.getIdentityColumnIndex();
+        int            idColIndex = baseTable.getIdentityColumnIndex();
+        ColumnSchema[] columns    = null;
 
         generatedType          = generate;
         generatedInputMetaData = meta;
@@ -618,14 +619,19 @@ public class StatementDML extends StatementDMQL {
                 return;
 
             case ResultConstants.RETURN_GENERATED_KEYS_COL_INDEXES :
-                generatedIndexes = meta.getGeneratedColumnIndexes();
+                int[] indexes = meta.getGeneratedColumnIndexes();
 
-                for (int i = 0; i < generatedIndexes.length; i++) {
-                    if (generatedIndexes[i] < 0
-                            || generatedIndexes[i]
-                               >= baseTable.getColumnCount()) {
+                generatedIndexes = new int[indexes.length];
+                columns          = new ColumnSchema[indexes.length];
+
+                for (int i = 0; i < indexes.length; i++) {
+                    if (indexes[i] < 0
+                            || indexes[i] >= targetTable.getColumnCount()) {
                         throw Error.error(ErrorCode.X_42501);
                     }
+
+                    columns[i]          = targetTable.getColumn(indexes[i]);
+                    generatedIndexes[i] = getBaseColumnIndex(indexes[i]);
                 }
 
                 break;
@@ -659,25 +665,33 @@ public class StatementDML extends StatementDMQL {
             case ResultConstants.RETURN_GENERATED_KEYS_COL_NAMES :
                 String[] columnNames = meta.getGeneratedColumnNames();
 
-                generatedIndexes = baseTable.findColumnIndexes(columnNames);
+                generatedIndexes = new int[columnNames.length];
+                columns          = new ColumnSchema[columnNames.length];
 
-                for (int i = 0; i < generatedIndexes.length; i++) {
+                for (int i = 0; i < columnNames.length; i++) {
                     if (columnNames[i] == null) {
                         throw Error.error(ErrorCode.X_42501, "NULL");
                     }
 
-                    if (generatedIndexes[i] < 0) {
-                        String upperName = columnNames[i].toUpperCase(
-                            Locale.ENGLISH);
+                    int index = findColumn(targetTable, columnNames[i]);
 
-                        generatedIndexes[i] = baseTable.findColumn(upperName);
-
-                        if (generatedIndexes[i] < 0) {
-                            throw Error.error(
-                                ErrorCode.X_42501,
-                                columnNames[i]);
-                        }
+                    if (index >= 0) {
+                        columns[i]          = targetTable.getColumn(index);
+                        generatedIndexes[i] = getBaseColumnIndex(index);
+                        continue;
                     }
+
+                    // the table of a view can have other columns
+                    index = findColumn(baseTable, columnNames[i]);
+
+                    if (index < 0) {
+                        throw Error.error(
+                            ErrorCode.X_42501,
+                            columnNames[i]);
+                    }
+
+                    columns[i]          = baseTable.getColumn(index);
+                    generatedIndexes[i] = index;
                 }
 
                 break;
@@ -701,14 +715,42 @@ public class StatementDML extends StatementDMQL {
             generatedIndexes.length);
 
         for (int i = 0; i < generatedIndexes.length; i++) {
-            ColumnSchema column = baseTable.getColumn(generatedIndexes[i]);
-
-            generatedResultMetaData.columns[i] = column;
+            generatedResultMetaData.columns[i] = columns == null
+                    ? baseTable.getColumn(generatedIndexes[i])
+                    : columns[i];
         }
 
         generatedResultMetaData.prepareData();
 
         isSimpleInsert = false;
+    }
+
+    private static int findColumn(Table table, String name) {
+
+        int index = table.findColumn(name);
+
+        return index < 0
+               ? table.findColumn(name.toUpperCase(Locale.ENGLISH))
+               : index;
+    }
+
+    /**
+     * Returns the index in the base table for a column of the table or view.
+     */
+    private int getBaseColumnIndex(int index) {
+
+        int baseIndex = targetTable == baseTable
+                        ? index
+                        : targetTable.getBaseTableColumnMap()[index];
+
+        // an expression in a view
+        if (baseIndex < 0) {
+            throw Error.error(
+                ErrorCode.X_42501,
+                targetTable.getColumn(index).getName().name);
+        }
+
+        return baseIndex;
     }
 
     /**

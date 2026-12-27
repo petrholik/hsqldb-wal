@@ -4273,6 +4273,10 @@ DIRECT SALES (null) (null)  3778500
       function, or when there are BEFORE triggers on the table that may
       provide the inserted value for some of the columns.</para>
 
+      <para>When the target of the statement is an updatable view, the indexes
+      and the names are those of the columns of the view. The name of a column
+      of the base table that is not in the view can also be used.</para>
+
       <para>The same methods can be used with UPDATE, DELETE and MERGE
       statements. As the rows existed before the statement, the user needs the
       SELECT privilege on the returned columns. With the first method, columns

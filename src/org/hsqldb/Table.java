@@ -2191,17 +2191,6 @@ public class Table extends TableBase implements SchemaObject {
         return columnCheckList;
     }
 
-    int[] findColumnIndexes(String[] list) {
-
-        int[] cols = new int[list.length];
-
-        for (int i = 0; i < cols.length; i++) {
-            cols[i] = findColumn(list[i]);
-        }
-
-        return cols;
-    }
-
     int[] getColumnIndexes(OrderedHashSet<String> set) {
 
         int[] cols = new int[set.size()];
