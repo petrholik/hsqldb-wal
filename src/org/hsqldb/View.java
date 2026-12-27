@@ -35,7 +35,6 @@ import org.hsqldb.HsqlNameManager.HsqlName;
 import org.hsqldb.ParserDQL.CompileContext;
 import org.hsqldb.error.Error;
 import org.hsqldb.error.ErrorCode;
-import org.hsqldb.error.HsqlException;
 import org.hsqldb.lib.OrderedHashSet;
 import org.hsqldb.types.Type;
 
@@ -268,24 +267,6 @@ public class View extends TableDerived {
     }
 
     /**
-     * Throws if a trigger of this view can't be used with the new view.
-     */
-    private void checkTriggers(Session session, View newView) {
-
-        for (int i = 0; i < triggerList.length; i++) {
-            try {
-                triggerList[i].checkTable(session, newView);
-            } catch (HsqlException e) {
-                throw Error.error(
-                    e,
-                    ErrorCode.X_42502,
-                    triggerList[i].getName().getSchemaQualifiedStatementName()
-                    + " (" + e.getMessage() + ')');
-            }
-        }
-    }
-
-    /**
      * Uses the new view, with a compiled query, instead of this one. The
      * objects that use this view must be valid with the columns of the new
      * view and must not be used by it, otherwise nothing is changed.
@@ -308,7 +289,7 @@ public class View extends TableDerived {
             }
         }
 
-        checkTriggers(session, newView);
+        TriggerDef.checkTriggers(session, triggerList, newView);
 
         boolean done = false;
 

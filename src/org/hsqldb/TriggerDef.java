@@ -34,6 +34,7 @@ package org.hsqldb;
 import org.hsqldb.HsqlNameManager.HsqlName;
 import org.hsqldb.error.Error;
 import org.hsqldb.error.ErrorCode;
+import org.hsqldb.error.HsqlException;
 import org.hsqldb.lib.ArrayUtil;
 import org.hsqldb.lib.HsqlDeque;
 import org.hsqldb.lib.OrderedHashSet;
@@ -327,11 +328,30 @@ public class TriggerDef implements Runnable, SchemaObject {
     }
 
     /**
-     * Throws if the trigger can't be used with the new definition of the
-     * table. Nothing is changed.
+     * Throws, with the name of the trigger, if one of the triggers can't be
+     * used with the new definition of their table. Nothing is changed.
      */
-    void checkTable(Session session, Table newTable) {
-        checkTable(session, newTable, getRowRangeVariables(newTable));
+    static void checkTriggers(
+            Session session,
+            TriggerDef[] triggers,
+            Table newTable) {
+
+        for (int i = 0; i < triggers.length; i++) {
+            TriggerDef trigger = triggers[i];
+
+            try {
+                trigger.checkTable(
+                    session,
+                    newTable,
+                    trigger.getRowRangeVariables(newTable));
+            } catch (HsqlException e) {
+                throw Error.error(
+                    e,
+                    ErrorCode.X_42502,
+                    trigger.getName().getSchemaQualifiedStatementName() + " ("
+                    + e.getMessage() + ')');
+            }
+        }
     }
 
     void checkTable(Session session, Table newTable, RangeVariable[] ranges) {

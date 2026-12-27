@@ -490,7 +490,7 @@ public class TriggerAlterTableTest extends TestCase {
                               + " DATE");
                     fail(triggers[i]);
                 } catch (SQLException e) {
-                    assertTrue(e.toString(), e.getSQLState().startsWith("42"));
+                    assertDependent(e, triggers[i].split(" ")[0]);
                 }
 
                 calls.clear();
@@ -501,6 +501,60 @@ public class TriggerAlterTableTest extends TestCase {
                                             : 5) + " B=null ) ()",
                              calls.get(calls.size() - 1));
                 s.execute("ALTER TABLE t ALTER COLUMN q SET DATA TYPE DATE");
+                s.execute("SHUTDOWN");
+            }
+        }
+    }
+
+    /** the error has the name of the trigger, the same as that of a view */
+    private static void assertDependent(SQLException e, String name) {
+
+        String message = e.getMessage();
+
+        assertEquals(message, "42502", e.getSQLState());
+        assertTrue(message, message.contains(" PUBLIC." + name.toUpperCase()
+                                             + ' '));
+    }
+
+    /** columns that make a name in a trigger ambiguous */
+    public void testAmbiguousColumn() throws Exception {
+
+        String[] triggers = {
+            "one AFTER INSERT ON t INSERT INTO log(a) (SELECT i FROM t, f)",
+            "two AFTER DELETE ON t WHEN (EXISTS (SELECT 1 FROM t, f WHERE i ="
+            + " 1)) INSERT INTO log(a) VALUES (1)"
+        };
+        String[] changes  = {
+            "ADD COLUMN i INT", "ADD COLUMN i INT BEFORE a",
+            "ADD (h INT, i INT)"
+        };
+
+        for (int i = 0; i < triggers.length; i++) {
+            try (Connection c = connect("ambiguous" + i);
+                    Statement s = c.createStatement()) {
+                s.execute("SET DATABASE SQL REFERENCES TRUE");
+                create(s, "ok AFTER INSERT ON t REFERENCING NEW ROW AS n FOR"
+                       + " EACH ROW INSERT INTO log(b) VALUES (n.a)",
+                       triggers[i]);
+
+                for (String change : changes) {
+                    try {
+                        s.execute("ALTER TABLE t " + change);
+                        fail(change);
+                    } catch (SQLException e) {
+                        assertDependent(e, triggers[i].split(" ")[0]);
+                    }
+                }
+
+                try (ResultSet rs = s.executeQuery("SELECT * FROM t")) {
+                    assertEquals(4, rs.getMetaData().getColumnCount());
+                }
+
+                s.execute("INSERT INTO t(a) VALUES (1)");
+                s.execute("DROP TRIGGER " + triggers[i].split(" ")[0]);
+                s.execute("ALTER TABLE t " + changes[i]);
+                s.execute("INSERT INTO t(a) VALUES (2)");
+
                 s.execute("SHUTDOWN");
             }
         }

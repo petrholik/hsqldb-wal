@@ -540,11 +540,7 @@ public class TableWorks {
      */
     private void checkTriggers(Table tn) {
 
-        TriggerDef[] triggers = table.getTriggers();
-
-        for (int i = 0; i < triggers.length; i++) {
-            triggers[i].checkTable(session, tn);
-        }
+        TriggerDef.checkTriggers(session, table.getTriggers(), tn);
     }
 
     /**
