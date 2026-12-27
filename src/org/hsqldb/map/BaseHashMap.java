@@ -1457,6 +1457,10 @@ public class BaseHashMap {
 
         hashIndex.removeEmptyNode(lookup);
         removeFromElementArrays(size, lookup);
+
+        if (hasZeroKey && zeroKeyIndex > lookup) {
+            zeroKeyIndex--;
+        }
     }
 
     protected void insertRow(int lookup) {
@@ -1477,6 +1481,10 @@ public class BaseHashMap {
 
         insertIntoElementArrays(size, lookup);
         hashIndex.insertEmptyNode(lookup);
+
+        if (hasZeroKey && zeroKeyIndex >= lookup) {
+            zeroKeyIndex++;
+        }
     }
 
     /**
