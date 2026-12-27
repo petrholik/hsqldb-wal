@@ -75,9 +75,7 @@ public class SmallNumberParameterTest extends WaitTestCase {
     }
 
     private static boolean isExact(long n) {
-        return n == (long) (double) n
-               && n != Long.MAX_VALUE
-               && n != Long.MIN_VALUE;
+        return n == (long) (double) n && n != Long.MAX_VALUE;
     }
 
     /** Returns false if the number does not have the Java type. */

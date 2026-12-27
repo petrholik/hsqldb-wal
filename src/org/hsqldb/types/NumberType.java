@@ -1141,7 +1141,7 @@ public final class NumberType extends Type {
         } else if (a instanceof BigDecimal) {
             BigDecimal bd = ((BigDecimal) a);
 
-            if (bd.compareTo(MAX_INT) > 0 || bd.compareTo(MIN_INT) < 0) {
+            if (isOutOfRange(bd, MIN_INT, MAX_INT)) {
                 throw Error.error(ErrorCode.X_22003);
             }
 
@@ -1193,7 +1193,7 @@ public final class NumberType extends Type {
         } else if (a instanceof BigDecimal) {
             BigDecimal bd = (BigDecimal) a;
 
-            if (bd.compareTo(MAX_LONG) > 0 || bd.compareTo(MIN_LONG) < 0) {
+            if (isOutOfRange(bd, MIN_LONG, MAX_LONG)) {
                 throw Error.error(ErrorCode.X_22003);
             }
 
@@ -1210,7 +1210,7 @@ public final class NumberType extends Type {
             if (Double.isInfinite(d)
                     || Double.isNaN(d)
                     || d >= (double) Long.MAX_VALUE + 1
-                    || d <= (double) Long.MIN_VALUE - 1) {
+                    || d < (double) Long.MIN_VALUE) {
                 throw Error.error(ErrorCode.X_22003);
             }
 
@@ -1246,6 +1246,19 @@ public final class NumberType extends Type {
         }
 
         return value;
+    }
+
+    /**
+     * The fraction of a value is removed, so 127.9 is in the range of TINYINT.
+     */
+    private static boolean isOutOfRange(
+            BigDecimal value,
+            BigDecimal min,
+            BigDecimal max) {
+        return value.compareTo(max) > 0
+               && value.compareTo(max.add(BigDecimal.ONE)) >= 0
+               || value.compareTo(min) < 0
+                  && value.compareTo(min.subtract(BigDecimal.ONE)) <= 0;
     }
 
     private static BigDecimal convertToDecimal(Object a) {

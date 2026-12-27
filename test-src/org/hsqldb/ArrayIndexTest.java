@@ -93,9 +93,9 @@ public class ArrayIndexTest extends TestCase {
             st.execute("UPDATE t SET n = " + index + ", e = " + index);
             assertError("2202E", "SELECT a[n] FROM t");
 
-            // the largest numbers are no BIGINT when rounded to a DOUBLE
-            assertError(index.contains("9223372036854775807") ? "22003"
-                                                              : "2202E",
+            // the largest number is no BIGINT when rounded to a DOUBLE
+            assertError(index.equals("9223372036854775807") ? "22003"
+                                                            : "2202E",
                         "SELECT a[e] FROM t");
         }
 
