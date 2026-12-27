@@ -349,6 +349,39 @@ public abstract class JDBCCommonDataSource
     // ------------------------ internal implementation ------------------------
 
     /**
+     * Opens a connection of the user, with the other properties of this data
+     * source.
+     *
+     * @param user the user name
+     * @param password the password
+     * @return a new connection
+     * @throws SQLException if the user, the password or the URL is null, or
+     *         if the connection cannot be opened
+     */
+    protected JDBCConnection openConnection(
+            String user,
+            String password)
+            throws SQLException {
+
+        if (user == null) {
+            throw JDBCUtil.invalidArgument("user");
+        }
+
+        if (password == null) {
+            throw JDBCUtil.invalidArgument("password");
+        }
+
+        Properties props = connectionProps == null
+                           ? new Properties()
+                           : (Properties) connectionProps.clone();
+
+        props.setProperty("user", user);
+        props.setProperty("password", password);
+
+        return openConnection(props);
+    }
+
+    /**
      * Opens a connection to the database. The URL may be without
      * "jdbc:hsqldb:".
      *

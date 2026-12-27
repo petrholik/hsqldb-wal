@@ -37,8 +37,6 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Wrapper;
 
-import java.util.Properties;
-
 import javax.sql.DataSource;
 
 /**
@@ -147,21 +145,7 @@ public class JDBCDataSource extends JDBCCommonDataSource
             String password)
             throws SQLException {
 
-        if (username == null) {
-            throw JDBCUtil.invalidArgument("user");
-        }
-
-        if (password == null) {
-            throw JDBCUtil.invalidArgument("password");
-        }
-
-        Properties props = new Properties();
-
-        props.setProperty("user", username);
-        props.setProperty("password", password);
-        props.setProperty("loginTimeout", Integer.toString(loginTimeout));
-
-        return openConnection(props);
+        return openConnection(username, password);
     }
 
     //------------------------- JDBC 4.0 -----------------------------------

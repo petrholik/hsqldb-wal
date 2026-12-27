@@ -35,8 +35,6 @@ import java.io.Serializable;
 
 import java.sql.SQLException;
 
-import java.util.Properties;
-
 import javax.naming.NamingException;
 import javax.naming.Reference;
 import javax.naming.Referenceable;
@@ -70,12 +68,7 @@ public class JDBCPooledDataSource extends JDBCCommonDataSource
             String password)
             throws SQLException {
 
-        Properties props = new Properties();
-
-        props.setProperty("user", user);
-        props.setProperty("password", password);
-
-        return new JDBCPooledConnection(openConnection(props));
+        return new JDBCPooledConnection(openConnection(user, password));
     }
 
     /**
