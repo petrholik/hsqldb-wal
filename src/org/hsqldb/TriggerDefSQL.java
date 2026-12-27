@@ -148,7 +148,8 @@ public class TriggerDefSQL extends TriggerDef {
             Object[] oldData,
             Object[] newData) {
 
-        Result result = Result.updateZeroResult;
+        Result result      = Result.updateZeroResult;
+        long   noDataState = session.getNoDataState();
 
         session.sessionContext.push();
 
@@ -168,6 +169,7 @@ public class TriggerDefSQL extends TriggerDef {
             }
         } finally {
             session.sessionContext.pop();
+            session.removeNoDataConditions(noDataState);
         }
 
         if (result.isError()) {

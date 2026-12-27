@@ -1197,6 +1197,8 @@ public class Routine implements SchemaObject, RangeGroup, Cloneable {
         }
 
         if (isPSM()) {
+            long noDataState = session.getNoDataState();
+
             try {
                 session.sessionContext.routineArguments = data;
                 session.sessionContext.routineVariables =
@@ -1227,6 +1229,8 @@ public class Routine implements SchemaObject, RangeGroup, Cloneable {
             } catch (Throwable e) {
                 result = Result.newErrorResult(e);
             }
+
+            session.removeNoDataConditions(noDataState);
         } else {
             if (isAggregate) {
                 data = convertArgsToJava(session, data);

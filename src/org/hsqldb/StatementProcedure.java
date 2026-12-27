@@ -263,11 +263,10 @@ public class StatementProcedure extends StatementDMQL {
         session.sessionContext.routineVariables = new Object[variableCount];
         session.sessionContext.routineCursors   = new Result[cursorCount];
 
-        Result result = procedure.statement.execute(session);
+        long   noDataState = session.getNoDataState();
+        Result result      = procedure.statement.execute(session);
 
-        if (result.isError()) {
-            return result;
-        }
+        session.removeNoDataConditions(noDataState);
 
         return result;
     }

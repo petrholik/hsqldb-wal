@@ -2798,9 +2798,16 @@ public class Session implements SessionInterface {
     // the number of the warnings raised in the session
     long warningCount;
 
+    // the number of the NOT FOUND conditions among them
+    private long noDataCount;
+
     public void addWarning(HsqlException warning) {
 
         warningCount++;
+
+        if (warning == HsqlException.noDataCondition) {
+            noDataCount++;
+        }
 
         if (sqlWarnings == null) {
             sqlWarnings = new HsqlDeque<>();
@@ -2845,6 +2852,41 @@ public class Session implements SessionInterface {
     public void clearWarnings() {
         if (sqlWarnings != null) {
             sqlWarnings.clear();
+        }
+    }
+
+    /**
+     * Returns the state of the NOT FOUND conditions before a trigger or a
+     * routine is executed.
+     */
+    long getNoDataState() {
+
+        return sqlWarnings != null
+               && sqlWarnings.contains(HsqlException.noDataCondition)
+               ? -noDataCount
+               : noDataCount;
+    }
+
+    /**
+     * Removes the NOT FOUND conditions raised by the statements of a trigger
+     * or a routine. They are not conditions of the statement that has executed
+     * it. Other warnings remain.
+     */
+    void removeNoDataConditions(long state) {
+
+        long count = noDataCount - Math.abs(state);
+
+        if (count == 0) {
+            return;
+        }
+
+        warningCount -= count;
+        noDataCount  -= count;
+
+        if (sqlWarnings != null
+                && sqlWarnings.remove(HsqlException.noDataCondition)
+                && state < 0) {
+            sqlWarnings.addFirst(HsqlException.noDataCondition);
         }
     }
 
