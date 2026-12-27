@@ -340,7 +340,9 @@ public class StatementCompound extends Statement implements RangeGroup {
             case StatementTypes.BEGIN_END : {
                 initialiseVariables(session);
 
-                result = executeBlock(session);
+                result = hasUndoHandler
+                         ? executeUndoBlock(session)
+                         : executeBlock(session);
                 break;
             }
 
@@ -373,6 +375,30 @@ public class StatementCompound extends Statement implements RangeGroup {
         return result;
     }
 
+    /**
+     * Executes the block and keeps the point to which its UNDO handler rolls
+     * back. The same block may be executed again by a recursive routine.
+     */
+    private Result executeUndoBlock(Session session) {
+
+        session.actionSCN =
+            session.database.txManager.getNextSystemChangeNumber();
+
+        long[] point    = new long[]{ session.rowActionList.size(),
+                                      session.actionSCN };
+        long[] oldPoint = session.sessionContext.undoPoints.put(this, point);
+
+        try {
+            return executeBlock(session);
+        } finally {
+            if (oldPoint == null) {
+                session.sessionContext.undoPoints.remove(this);
+            } else {
+                session.sessionContext.undoPoints.put(this, oldPoint);
+            }
+        }
+    }
+
     private Result executeBlock(Session session) {
 
         Result  result = Result.updateZeroResult;
@@ -380,14 +406,6 @@ public class StatementCompound extends Statement implements RangeGroup {
 
         if (push) {
             session.sessionContext.push();
-
-            if (hasUndoHandler) {
-                String name = HsqlNameManager.getAutoSavepointNameString(
-                    session.actionSCN,
-                    session.sessionContext.depth);
-
-                session.savepoint(name);
-            }
         }
 
         for (int i = 0; i < statements.length; i++) {
@@ -526,9 +544,9 @@ public class StatementCompound extends Statement implements RangeGroup {
                 break;
 
             case StatementHandler.UNDO :
-                if (session.sessionContext.savepoints.size() > 0) {
-                    session.rollbackToSavepoint();
-                }
+                long[] point = session.sessionContext.undoPoints.get(this);
+
+                session.rollbackAction((int) point[0], point[1]);
 
             // fall through
             case StatementHandler.EXIT :

@@ -88,6 +88,9 @@ public class SessionContext {
     OrderedHashMap<String, Integer> savepoints;
     LongDeque                       savepointTimestamps;
 
+    // number of row actions and timestamp at the start of executing blocks
+    HashMap<StatementCompound, long[]> undoPoints = new HashMap<>();
+
     // range variable data
     RangeIterator[] rangeIterators;
 
