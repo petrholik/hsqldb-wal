@@ -36,6 +36,7 @@ import org.hsqldb.error.Error;
 import org.hsqldb.error.ErrorCode;
 import org.hsqldb.error.HsqlException;
 import org.hsqldb.lib.HashSet;
+import org.hsqldb.lib.HsqlArrayList;
 import org.hsqldb.lib.OrderedHashMap;
 import org.hsqldb.lib.OrderedHashSet;
 import org.hsqldb.lib.OrderedIntHashSet;
@@ -228,74 +229,62 @@ public class StatementCompound extends Statement implements RangeGroup {
         return isLoop;
     }
 
-    void setLocalDeclarations(Object[] declarations) {
+    void setLocalVariables(HsqlArrayList<Object> declarations) {
 
-        int varCount     = 0;
-        int handlerCount = 0;
-        int cursorCount  = 0;
-        int tableCount   = 0;
+        int varCount = 0;
 
-        for (int i = 0; i < declarations.length; i++) {
-            if (declarations[i] instanceof ColumnSchema) {
+        for (int i = 0; i < declarations.size(); i++) {
+            if (declarations.get(i) instanceof ColumnSchema) {
                 varCount++;
-            } else if (declarations[i] instanceof StatementHandler) {
-                handlerCount++;
-            } else if (declarations[i] instanceof Table) {
-                tableCount++;
-            } else {
-                cursorCount++;
             }
         }
 
-        if (varCount > 0) {
-            variables = new ColumnSchema[varCount];
-        }
+        variables = new ColumnSchema[varCount];
+        tables    = new Table[declarations.size() - varCount];
 
-        if (handlerCount > 0) {
-            handlers = new StatementHandler[handlerCount];
-        }
+        int varIndex   = 0;
+        int tableIndex = 0;
 
-        if (tableCount > 0) {
-            tables = new Table[tableCount];
-        }
+        for (int i = 0; i < declarations.size(); i++) {
+            Object declaration = declarations.get(i);
 
-        if (cursorCount > 0) {
-            cursors = new StatementCursor[cursorCount];
-        }
-
-        varCount     = 0;
-        handlerCount = 0;
-        tableCount   = 0;
-        cursorCount  = 0;
-
-        for (int i = 0; i < declarations.length; i++) {
-            if (declarations[i] instanceof StatementCursor) {
-                StatementCursor cursor = (StatementCursor) declarations[i];
-
-                cursors[cursorCount++] = cursor;
-            } else if (declarations[i] instanceof ColumnSchema) {
-                variables[varCount++] = (ColumnSchema) declarations[i];
-            } else if (declarations[i] instanceof StatementHandler) {
-                StatementHandler handler = (StatementHandler) declarations[i];
-
-                handler.setParent(this);
-
-                handlers[handlerCount++] = handler;
-
-                if (handler.handlerType == StatementHandler.UNDO) {
-                    hasUndoHandler = true;
-                }
-            } else if (declarations[i] instanceof Table) {
-                Table table = (Table) declarations[i];
-
-                tables[tableCount++] = table;
+            if (declaration instanceof ColumnSchema) {
+                variables[varIndex++] = (ColumnSchema) declaration;
+            } else {
+                tables[tableIndex++] = (Table) declaration;
             }
         }
 
         setVariables();
-        setHandlers();
         setTables();
+    }
+
+    void setLocalCursors(HsqlArrayList<Object> declarations) {
+
+        cursors = new StatementCursor[declarations.size()];
+
+        for (int i = 0; i < cursors.length; i++) {
+            cursors[i] = (StatementCursor) declarations.get(i);
+        }
+
         setCursors();
+    }
+
+    void setLocalHandlers(HsqlArrayList<Object> declarations) {
+
+        handlers = new StatementHandler[declarations.size()];
+
+        for (int i = 0; i < handlers.length; i++) {
+            handlers[i] = (StatementHandler) declarations.get(i);
+
+            handlers[i].setParent(this);
+
+            if (handlers[i].handlerType == StatementHandler.UNDO) {
+                hasUndoHandler = true;
+            }
+        }
+
+        setHandlers();
     }
 
     void setLoopStatement(HsqlName name, StatementQuery cursorStatement) {
@@ -305,20 +294,21 @@ public class StatementCompound extends Statement implements RangeGroup {
         HsqlName[] colNames =
             cursorStatement.queryExpression.getResultColumnNames();
         Type[] colTypes = cursorStatement.queryExpression.getColumnTypes();
-        ColumnSchema[] columns = new ColumnSchema[colNames.length];
+
+        variables = new ColumnSchema[colNames.length];
 
         for (int i = 0; i < colNames.length; i++) {
-            columns[i] = new ColumnSchema(
+            variables[i] = new ColumnSchema(
                 colNames[i],
                 colTypes[i],
                 false,
                 false,
                 null);
 
-            columns[i].setParameterMode(SchemaObject.ParameterModes.PARAM_IN);
+            variables[i].setParameterMode(SchemaObject.ParameterModes.PARAM_IN);
         }
 
-        setLocalDeclarations(columns);
+        setVariables();
     }
 
     void setStatements(Statement[] statements) {

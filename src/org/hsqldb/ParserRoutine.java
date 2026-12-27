@@ -69,9 +69,14 @@ public class ParserRoutine extends ParserTable {
 
         read();
 
-        for (int i = 0; i < context.cursors.length; i++) {
-            if (context.cursors[i].getCursorName().name.equals(tokenString)) {
-                return context.cursors[i];
+        for (StatementCompound block = context; block != null;
+                block = block.parent) {
+            StatementCursor[] cursors = block.cursors;
+
+            for (int i = 0; i < cursors.length; i++) {
+                if (cursors[i].getCursorName().name.equals(tokenString)) {
+                    return cursors[i];
+                }
             }
         }
 
@@ -934,9 +939,10 @@ public class ParserRoutine extends ParserTable {
 
 
      */
-    Object[] readLocalDeclarationList(
+    void readLocalDeclarationList(
             Routine routine,
-            StatementCompound context) {
+            StatementCompound context,
+            StatementCompound statement) {
 
         HsqlArrayList<Object> list                = new HsqlArrayList<>();
         final int             table               = 0;
@@ -966,7 +972,13 @@ public class ParserRoutine extends ParserTable {
                 ColumnSchema[] vars = readLocalVariableDeclarationOrNull();
 
                 if (vars == null) {
-                    objectType = cursor;
+
+                    // the cursors and handlers can use the variables
+                    statement.setLocalVariables(list);
+                    list.clear();
+
+                    rangeGroups[0] = statement;
+                    objectType     = cursor;
                 } else {
                     list.addAll(vars);
                 }
@@ -974,6 +986,9 @@ public class ParserRoutine extends ParserTable {
                 Statement s = compileDeclareCursorOrNull(rangeGroups, true);
 
                 if (s == null) {
+                    statement.setLocalCursors(list);
+                    list.clear();
+
                     objectType = handler;
                 } else {
                     list.add(s);
@@ -982,17 +997,19 @@ public class ParserRoutine extends ParserTable {
             } else if (objectType == handler) {
                 StatementHandler hand = compileLocalHandlerDeclaration(
                     routine,
-                    context);
+                    statement);
 
                 list.add(hand);
             }
         }
 
-        Object[] declarations = new Object[list.size()];
-
-        list.toArray(declarations);
-
-        return declarations;
+        if (objectType == handler) {
+            statement.setLocalHandlers(list);
+        } else if (objectType == cursor) {
+            statement.setLocalCursors(list);
+        } else {
+            statement.setLocalVariables(list);
+        }
     }
 
     Table readLocalTableVariableDeclarationOrNull(Routine routine) {
@@ -1280,9 +1297,7 @@ public class ParserRoutine extends ParserTable {
         statement.setAtomic(atomic);
         statement.setRoot(routine);
 
-        Object[] declarations = readLocalDeclarationList(routine, context);
-
-        statement.setLocalDeclarations(declarations);
+        readLocalDeclarationList(routine, context, statement);
 
         Statement[] statements = compileSQLProcedureStatementList(
             routine,
