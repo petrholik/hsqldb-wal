@@ -152,7 +152,24 @@ public class StatementHandler extends Statement {
         return array;
     }
 
+    public void setParent(StatementCompound statement) {
+
+        super.setParent(statement);
+
+        if (this.statement != null) {
+            this.statement.setParent(statement);
+        }
+
+        if (isCompound()) {
+            ((StatementCompound) this.statement).isHandlerStatement = true;
+        }
+    }
+
     public void resolve(Session session) {
+
+        if (statement instanceof StatementSimple) {
+            parent.checkLabel((StatementSimple) statement);
+        }
 
         if (statement != null) {
             statement.resolve(session);

@@ -61,6 +61,9 @@ public class StatementCompound extends Statement implements RangeGroup {
     StatementExpression condition;
     boolean             isAtomic;
 
+    // this is the statement of a handler of the parent
+    boolean isHandlerStatement;
+
     //
     ColumnSchema[]                       variables = ColumnSchema.emptyArray;
     StatementCursor[]                    cursors = StatementCursor.emptyArray;
@@ -424,15 +427,9 @@ public class StatementCompound extends Statement implements RangeGroup {
             }
         }
 
-        if (result.getType() == ResultConstants.VALUE) {
-            if (result.getErrorCode() == StatementTypes.LEAVE) {
-                if (result.getMainString() == null) {
-                    result = Result.updateZeroResult;
-                } else if (label != null
-                           && label.name.equals(result.getMainString())) {
-                    result = Result.updateZeroResult;
-                }
-            }
+        if (result.getType() == ResultConstants.VALUE
+                && isForLabel(result, StatementTypes.LEAVE)) {
+            result = Result.updateZeroResult;
         }
 
         if (push) {
@@ -491,7 +488,7 @@ public class StatementCompound extends Statement implements RangeGroup {
         }
 
         for (StatementCompound block = this; block != null;
-                block = block.parent) {
+                block = block.getHandlerParent()) {
             StatementHandler handler = block.getHandler(sqlState);
 
             if (handler != null) {
@@ -502,6 +499,16 @@ public class StatementCompound extends Statement implements RangeGroup {
         }
 
         return result;
+    }
+
+    /**
+     * Returns the enclosing statement whose handlers are used after those of
+     * this one. The handlers of a block are not used for its own handlers.
+     */
+    private StatementCompound getHandlerParent() {
+        return isHandlerStatement
+               ? parent.parent
+               : parent;
     }
 
     /**
@@ -616,49 +623,10 @@ public class StatementCompound extends Statement implements RangeGroup {
                 data,
                 queryResult.metaData.getColumnCount());
 
-            for (int i = 0; i < statements.length; i++) {
-                result = executeStatement(session, statements[i]);
+            Result end = executeIteration(session);
 
-                if (result.isError()) {
-                    break;
-                }
-
-                if (result.getType() == ResultConstants.VALUE) {
-                    break;
-                }
-
-                if (result.getType() == ResultConstants.DATA) {
-                    break;
-                }
-            }
-
-            if (result.isError()) {
-                break;
-            }
-
-            if (result.getType() == ResultConstants.VALUE) {
-                if (result.getErrorCode() == StatementTypes.ITERATE) {
-                    if (result.getMainString() == null) {
-                        continue;
-                    }
-
-                    if (label != null
-                            && label.name.equals(result.getMainString())) {
-                        continue;
-                    }
-
-                    break;
-                }
-
-                if (result.getErrorCode() == StatementTypes.LEAVE) {
-                    break;
-                }
-
-                // return
-                break;
-            }
-
-            if (result.getType() == ResultConstants.DATA) {
+            if (end != null) {
+                result = end;
                 break;
             }
         }
@@ -670,12 +638,12 @@ public class StatementCompound extends Statement implements RangeGroup {
 
     private Result executeLoop(Session session) {
 
-        int    actionIndex     = session.rowActionList.size();
-        long   actionTimestamp = session.actionSCN;
-        Result result          = Result.updateZeroResult;
+        int     actionIndex     = session.rowActionList.size();
+        long    actionTimestamp = session.actionSCN;
+        boolean checkCondition  = type == StatementTypes.WHILE;
 
         while (true) {
-            if (type == StatementTypes.WHILE) {
+            if (checkCondition) {
                 long   warningCount = session.warningCount;
                 Result value        = condition.execute(session);
 
@@ -685,97 +653,72 @@ public class StatementCompound extends Statement implements RangeGroup {
                     session.rollbackAction(actionIndex, actionTimestamp);
                 }
 
-                result = handleCondition(session, value, warningCount);
+                Result result = handleCondition(session, value, warningCount);
 
                 if (result != value || value.isError()) {
-                    break;
+                    return result;
                 }
 
-                if (!Boolean.TRUE.equals(result.getValueObject())) {
-                    result = Result.updateZeroResult;
-                    break;
-                }
-            }
-
-            for (int i = 0; i < statements.length; i++) {
-                result = executeStatement(session, statements[i]);
-
-                if (result.isError()) {
-                    break;
-                }
-
-                if (result.getType() == ResultConstants.VALUE) {
-                    break;
-                }
-
-                if (result.getType() == ResultConstants.DATA) {
-                    break;
+                // REPEAT ends with a true condition
+                if (Boolean.TRUE.equals(value.getValueObject())
+                        == (type == StatementTypes.REPEAT)) {
+                    return Result.updateZeroResult;
                 }
             }
 
-            if (result.isError()) {
-                break;
+            Result result = executeIteration(session);
+
+            if (result != null) {
+                return result;
+            }
+
+            checkCondition = type != StatementTypes.LOOP;
+        }
+    }
+
+    /**
+     * Executes the statements of a loop once. Returns null if the loop goes on
+     * after them or after an ITERATE statement, or the result of the loop.
+     */
+    private Result executeIteration(Session session) {
+
+        for (int i = 0; i < statements.length; i++) {
+            Result result = executeStatement(session, statements[i]);
+
+            if (result.isError() || result.getType() == ResultConstants.DATA) {
+                return result;
             }
 
             if (result.getType() == ResultConstants.VALUE) {
-                if (result.getErrorCode() == StatementTypes.ITERATE) {
-                    if (result.getMainString() == null) {
-                        continue;
-                    }
-
-                    if (label != null
-                            && label.name.equals(result.getMainString())) {
-                        continue;
-                    }
-
-                    break;
+                if (isForLabel(result, StatementTypes.ITERATE)) {
+                    return null;
                 }
 
-                if (result.getErrorCode() == StatementTypes.LEAVE) {
-                    if (result.getMainString() == null) {
-                        result = Result.updateZeroResult;
-                    }
-
-                    if (label != null
-                            && label.name.equals(result.getMainString())) {
-                        result = Result.updateZeroResult;
-                    }
-
-                    break;
+                if (isForLabel(result, StatementTypes.LEAVE)) {
+                    return Result.updateZeroResult;
                 }
 
-                // return
-                break;
-            }
-
-            if (result.getType() == ResultConstants.DATA) {
-                break;
-            }
-
-            if (type == StatementTypes.REPEAT) {
-                long   warningCount = session.warningCount;
-                Result value        = condition.execute(session);
-
-                if (value.isError()) {
-
-                    // the loop is the statement with the error
-                    session.rollbackAction(actionIndex, actionTimestamp);
-                }
-
-                result = handleCondition(session, value, warningCount);
-
-                if (result != value || value.isError()) {
-                    break;
-                }
-
-                if (Boolean.TRUE.equals(result.getValueObject())) {
-                    result = Result.updateZeroResult;
-                    break;
-                }
+                // return or a statement for an enclosing block or loop
+                return result;
             }
         }
 
-        return result;
+        return null;
+    }
+
+    /**
+     * Returns true for the result of a LEAVE or ITERATE statement with the
+     * label of this statement or without any.
+     */
+    private boolean isForLabel(Result result, int statementType) {
+
+        if (result.getErrorCode() != statementType) {
+            return false;
+        }
+
+        String name = result.getMainString();
+
+        return name == null || (label != null && label.name.equals(name));
     }
 
     private Result executeIf(Session session) {
@@ -818,6 +761,10 @@ public class StatementCompound extends Statement implements RangeGroup {
             if (result.getType() == ResultConstants.VALUE) {
                 break;
             }
+
+            if (result.getType() == ResultConstants.DATA) {
+                break;
+            }
         }
 
         return result;
@@ -845,12 +792,7 @@ public class StatementCompound extends Statement implements RangeGroup {
         for (int i = 0; i < statements.length; i++) {
             if (statements[i].getType() == StatementTypes.LEAVE
                     || statements[i].getType() == StatementTypes.ITERATE) {
-                if (!findLabel((StatementSimple) statements[i])) {
-                    throw Error.error(
-                        ErrorCode.X_42508,
-                        ((StatementSimple) statements[i]).label.name);
-                }
-
+                checkLabel((StatementSimple) statements[i]);
                 continue;
             }
 
@@ -1093,6 +1035,12 @@ public class StatementCompound extends Statement implements RangeGroup {
                     ErrorCode.X_42606,
                     cursor.getCursorName().name);
             }
+        }
+    }
+
+    void checkLabel(StatementSimple statement) {
+        if (!findLabel(statement)) {
+            throw Error.error(ErrorCode.X_42508, statement.label.name);
         }
     }
 
