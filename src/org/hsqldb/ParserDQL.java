@@ -661,6 +661,8 @@ public class ParserDQL extends ParserBase {
         switch (typeNumber) {
 
             case Types.LONGVARCHAR : {
+                isCharacter = true;
+
                 if (database.sqlLongvarIsLob) {
                     typeNumber = Types.SQL_CLOB;
                     length     = ClobType.defaultClobSize;
