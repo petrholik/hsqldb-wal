@@ -115,6 +115,9 @@ public class Session implements SessionInterface {
     /** true while a request of the connection is executed */
     private boolean                isExecuting;
 
+    /** set when a statement of a Java routine has used the transaction */
+    private boolean                isRoutineTransaction;
+
     /** set when the last commit could not be written to the log */
     HsqlException                  commitLogFailure;
 
@@ -1461,6 +1464,10 @@ public class Session implements SessionInterface {
                 actionIndex    = outerActionIndex;
                 actionStartSCN = outerActionStartSCN;
 
+                if (isTransaction) {
+                    isRoutineTransaction = true;
+                }
+
                 timeoutManager.endNestedTimeout(outerTimeout);
             }
         }
@@ -1544,6 +1551,10 @@ public class Session implements SessionInterface {
             int  startIndex = rowActionList.size();
             long startSCN   = actionSCN;
 
+            if (sessionContext.depth == 0) {
+                isRoutineTransaction = false;
+            }
+
             r                               = cs.execute(this);
             sessionContext.currentStatement = null;
             sessionContext.invalidStatement = false;
@@ -1555,15 +1566,22 @@ public class Session implements SessionInterface {
                 rollbackAction(startIndex, startSCN);
             }
 
-            // the returned values of sequences must not be returned again
             if (sessionContext.depth == 0
                     && sessionContext.isAutoCommit
-                    && !isClosed
-                    && r.mode != ResultConstants.ERROR
-                    && sessionData.updatedSequences != null
-                    && !sessionData.updatedSequences.isEmpty()) {
+                    && !isClosed) {
+
+                // the returned values of sequences must not be returned again
+                boolean isSequence = sessionData.updatedSequences != null
+                                     && !sessionData.updatedSequences.isEmpty();
+
                 try {
-                    commit(false);
+                    if (r.isError()) {
+                        if (isRoutineTransaction) {
+                            rollbackNoCheck(false);
+                        }
+                    } else if (isRoutineTransaction || isSequence) {
+                        commit(false);
+                    }
                 } catch (Exception e) {
                     return autoCommitErrorResult(e);
                 }

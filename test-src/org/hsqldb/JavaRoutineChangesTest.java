@@ -29,12 +29,16 @@
  */
 package org.hsqldb;
 
+import java.io.File;
+import java.nio.file.Files;
 import java.sql.BatchUpdateException;
 import java.sql.Connection;
+import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.Savepoint;
 import java.sql.Statement;
 
+import org.hsqldb.lib.FileUtil;
 import org.hsqldb.testbase.ForSubject;
 
 /**
@@ -289,6 +293,148 @@ public class JavaRoutineChangesTest extends WaitTestCase {
                     get(s, "SELECT id FROM o ORDER BY id"));
                 s.execute("SHUTDOWN");
             }
+        }
+    }
+
+    public static int count(Connection c) throws SQLException {
+
+        try (Statement s = c.createStatement()) {
+            return Integer.parseInt(get(s, "SELECT COUNT(*) FROM t"));
+        }
+    }
+
+    /** Creates routines that use no table themselves. */
+    private void createCallers() throws SQLException {
+
+        s.execute("CREATE FUNCTION cnt() RETURNS INT READS SQL DATA LANGUAGE"
+                  + " JAVA PARAMETER STYLE JAVA EXTERNAL NAME 'CLASSPATH:"
+                  + getClass().getName() + ".count'");
+        s.execute("CREATE FUNCTION cnt2() RETURNS INT READS SQL DATA"
+                  + " RETURN cnt()");
+        s.execute(procedure("p1", call(ONE) + ";"));
+        s.execute(procedure("p2", call(ONE, TWO) + "; CALL p1();"));
+        s.execute(procedure("p3", "DECLARE i INT; CALL p1(); SET i = cnt();"
+                            + " IF i = 2 THEN CALL p2(); END IF;"));
+        s.execute(procedure("p4", "DECLARE EXIT HANDLER FOR SQLEXCEPTION CALL"
+                            + " p1(); CALL p2(); SIGNAL SQLSTATE '45003';"));
+        s.execute(procedure("f1", "CALL p1(); SIGNAL SQLSTATE '45004';"));
+    }
+
+    /**
+     * In autocommit, a statement whose changes were all made by Java routines
+     * is committed as any other.
+     */
+    public void testAutoCommit() throws Exception {
+
+        String[][] calls = {
+            { "CALL p1()", "11" }, { "CALL p2()", "11 11 12" },
+            { "CALL p3()", "11 11 11 12" }, { "CALL p4()", "11 11 11 12" },
+            { call("CALL p1()"), "11" }, { "CALL f1()", "" },
+            { "CALL cnt()", "" }, { "CALL cnt2()", "" },
+            { "VALUES cnt()", "" }, { "VALUES (cnt2(), 1)", "" },
+            { "SELECT cnt() FROM (VALUES 1)", "" }, { "SET vr = cnt()", "" }
+        };
+
+        for (String mode : MODES) {
+            open(mode);
+            createRoutines();
+            createCallers();
+
+            for (String[] pair : calls) {
+                String     message = mode + ": " + pair[0];
+                String     state   = pair[0].equals("CALL f1()")
+                                     ? "45004"
+                                     : "ok";
+                Connection b       = connect();
+                Statement  sb      = b.createStatement();
+                Connection c       = connect();
+                Statement  sc      = c.createStatement();
+
+                sb.execute("DECLARE vr INT;");
+                assertEquals(message, state, execute(sb, pair[0]));
+
+                // the other sessions see the changes and can use the tables
+                String[] rows = new String[1];
+
+                check(
+                    message,
+                    "ok",
+                    start(() -> rows[0] = get(
+                        sc, "SELECT id FROM o ORDER BY id")));
+                assertEquals(message, pair[1], rows[0]);
+                check(
+                    message,
+                    "ok",
+                    start(
+                        sc,
+                        "UPDATE t SET v = v + 1; INSERT INTO o VALUES (99);"
+                        + " DELETE FROM o WHERE id = 99"));
+
+                // nothing is undone when the connection ends or is rolled back
+                b.setAutoCommit(false);
+                b.rollback();
+                b.close();
+                assertEquals(
+                    message,
+                    pair[1],
+                    get(s, "SELECT id FROM o ORDER BY id"));
+                s.execute("DELETE FROM o");
+
+                // without autocommit
+                b  = connect();
+                sb = b.createStatement();
+
+                b.setAutoCommit(false);
+                sb.execute("DECLARE vr INT;");
+                assertEquals(message, state, execute(sb, pair[0]));
+                b.rollback();
+                assertEquals(message, "", get(s, "SELECT id FROM o"));
+                assertEquals(message, state, execute(sb, pair[0]));
+                b.commit();
+                assertEquals(
+                    message,
+                    pair[1],
+                    get(s, "SELECT id FROM o ORDER BY id"));
+                s.execute("DELETE FROM o");
+                b.close();
+                c.close();
+            }
+
+            s.execute("SHUTDOWN");
+        }
+    }
+
+    /**
+     * The changes are in the log when the statement has ended.
+     */
+    public void testAutoCommitLogged() throws Exception {
+
+        File   dir = Files.createTempDirectory("routine").toFile();
+        String url = "jdbc:hsqldb:file:" + dir.getPath().replace('\\', '/')
+                     + "/db;hsqldb.write_delay=false";
+
+        try {
+            Connection c = DriverManager.getConnection(url, "SA", "");
+
+            s = c.createStatement();
+
+            s.execute("CREATE TABLE t(id INT PRIMARY KEY, v INT)");
+            s.execute("CREATE TABLE o(id INT)");
+            createRoutines();
+            createCallers();
+            s.execute("CALL p2()");
+            s.execute("SHUTDOWN IMMEDIATELY");
+
+            c = DriverManager.getConnection(url, "SA", "");
+            s = c.createStatement();
+
+            assertEquals(
+                "11 11 12",
+                get(s, "SELECT id FROM o ORDER BY id"));
+            s.execute("SHUTDOWN");
+        } finally {
+            FileUtil.deleteOrRenameDatabaseFiles(dir.getPath() + "/db");
+            dir.delete();
         }
     }
 
