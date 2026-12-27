@@ -451,21 +451,6 @@ public class QuerySpecification extends QueryExpression {
         isReferencesResolved = true;
     }
 
-    public boolean hasReference(RangeVariable range) {
-
-        if (unresolvedExpressions == null) {
-            return false;
-        }
-
-        for (int i = 0; i < unresolvedExpressions.size(); i++) {
-            if (unresolvedExpressions.get(i).hasReference(range)) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
     public boolean areColumnsResolved() {
         return super.areColumnsResolved();
     }
@@ -1166,8 +1151,11 @@ public class QuerySpecification extends QueryExpression {
             RangeVariable[] rangeVars,
             OrderedHashSet<RangeVariable> set) {
 
-        for (int i = 0; i < indexStartAggregates; i++) {
-            set = exprColumns[i].collectRangeVariables(rangeVars, set);
+        // includes the aggregates, which are at the end
+        for (int i = 0; i < exprColumns.length; i++) {
+            if (exprColumns[i] != null) {
+                set = exprColumns[i].collectRangeVariables(rangeVars, set);
+            }
         }
 
         if (queryCondition != null) {
@@ -1190,8 +1178,10 @@ public class QuerySpecification extends QueryExpression {
     OrderedHashSet<RangeVariable> collectRangeVariables(
             OrderedHashSet<RangeVariable> set) {
 
-        for (int i = 0; i < indexStartAggregates; i++) {
-            set = exprColumns[i].collectRangeVariables(set);
+        for (int i = 0; i < exprColumns.length; i++) {
+            if (exprColumns[i] != null) {
+                set = exprColumns[i].collectRangeVariables(set);
+            }
         }
 
         if (queryCondition != null) {

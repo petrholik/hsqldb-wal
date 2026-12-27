@@ -1295,14 +1295,13 @@ public class QueryExpression implements RangeGroup {
         return null;
     }
 
+    /**
+     * Returns true if a column of the outer query is used anywhere in this one.
+     */
     public boolean hasReference(RangeVariable range) {
-
-        if (leftQueryExpression.hasReference(range)) {
-            return true;
-        }
-
-        return rightQueryExpression != null
-               && rightQueryExpression.hasReference(range);
+        return collectRangeVariables(
+            new RangeVariable[]{ range },
+            null) != null;
     }
 
     void getBaseTableNames(OrderedHashSet<HsqlName> set) {
