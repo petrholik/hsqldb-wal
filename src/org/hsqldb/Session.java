@@ -1657,6 +1657,7 @@ public class Session implements SessionInterface {
 
         String                   sql = cmd.getMainString();
         HsqlArrayList<Statement> list;
+        HsqlArrayList<String>    parts   = new HsqlArrayList<>();
         int                      maxRows = cmd.getUpdateCount();
 
         if (maxRows == -1) {
@@ -1669,14 +1670,13 @@ public class Session implements SessionInterface {
         }
 
         try {
-            list = parser.compileStatements(sql, cmd);
+            list = parser.compileStatements(sql, cmd, parts);
         } catch (Throwable e) {
             return Result.newErrorResult(e);
         }
 
-        Result   result         = null;
-        boolean  recompile      = false;
-        HsqlName originalSchema = getCurrentSchemaHsqlName();
+        Result  result    = null;
+        boolean recompile = false;
 
         for (int i = 0; i < list.size(); i++) {
             Statement cs = list.get(i);
@@ -1686,22 +1686,12 @@ public class Session implements SessionInterface {
                 break;
             }
 
-            if (i > 0) {
-                if (cs.getCompileTimestamp()
-                        > database.txManager.getSystemChangeNumber()) {
-                    recompile = true;
-                }
-
-                if (cs.getSchemaName() != null
-                        && cs.getSchemaName() != originalSchema) {
-                    recompile = true;
-                }
-            }
-
             try {
-                if (recompile) {
+                if (recompile
+                        || cs.getCompileTimestamp()
+                           < getSchemaChangeTimestamp()) {
                     cs = compileStatement(
-                        cs.getSQL(),
+                        parts.get(i),
                         cmd.getExecuteProperties());
                 }
 
@@ -1722,9 +1712,28 @@ public class Session implements SessionInterface {
             if (result.mode == ResultConstants.ERROR) {
                 break;
             }
+
+            // the current schema, the role, the time zone and other settings
+            // that may have changed are used to compile the next statements
+            recompile |= !isDataStatement(cs);
         }
 
         return result;
+    }
+
+    private static boolean isDataStatement(Statement cs) {
+
+        switch (cs.getGroup()) {
+
+            case StatementTypes.X_SQL_DATA :
+            case StatementTypes.X_SQL_DATA_CHANGE :
+            case StatementTypes.X_SQL_TRANSACTION :
+            case StatementTypes.X_HSQLDB_TRANSACTION :
+                return true;
+
+            default :
+                return false;
+        }
     }
 
     public Result executeDirectStatement(String sql) {

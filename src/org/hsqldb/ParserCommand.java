@@ -60,6 +60,9 @@ import org.hsqldb.types.Types;
  */
 public class ParserCommand extends ParserDDL {
 
+    // the text of the last statement, which can differ from that for the log
+    private String partSQL;
+
     ParserCommand(Session session, Scanner t) {
         super(session, t);
     }
@@ -79,7 +82,15 @@ public class ParserCommand extends ParserDDL {
         throw unexpectedToken();
     }
 
-    HsqlArrayList<Statement> compileStatements(String sql, Result cmd) {
+    /**
+     * Compiles all statements of a string.
+     *
+     * @param parts the text of each statement is added to this list
+     */
+    HsqlArrayList<Statement> compileStatements(
+            String sql,
+            Result cmd,
+            HsqlArrayList<String> parts) {
 
         HsqlArrayList<Statement> list = new HsqlArrayList<>();
         Statement                cs   = null;
@@ -113,6 +124,7 @@ public class ParserCommand extends ParserDDL {
 
             cs.setCompileTimestamp(timestamp);
             list.add(cs);
+            parts.add(partSQL);
         }
 
         if (list.size() > 1) {
@@ -363,6 +375,8 @@ public class ParserCommand extends ParserDDL {
             default :
                 cs.setSQL(getLastPart());
         }
+
+        partSQL = getLastPart();
 
         if (token.tokenType == Tokens.SEMICOLON) {
             read();
