@@ -1171,6 +1171,9 @@ public final class Constraint implements SchemaObject {
         rangeVariable = checkSelect.rangeVariables[0];
 
         rangeVariable.setForCheckConstraint();
+
+        // the column has another index when one before it is added or dropped
+        setNotNullColumn();
     }
 
     private Expression getNewCheckExpression(Session session) {
@@ -1206,6 +1209,10 @@ public final class Constraint implements SchemaObject {
 
         // removes reference to the Index object in range variable
         rangeVariable.setForCheckConstraint();
+        setNotNullColumn();
+    }
+
+    private void setNotNullColumn() {
 
         if (check.getType() == OpTypes.NOT
                 && check.getLeftNode().getType() == OpTypes.IS_NULL
