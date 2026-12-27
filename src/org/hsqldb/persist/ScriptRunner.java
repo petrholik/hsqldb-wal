@@ -37,11 +37,13 @@ import org.hsqldb.Database;
 import org.hsqldb.HsqlNameManager.HsqlName;
 import org.hsqldb.LoggedNames;
 import org.hsqldb.Row;
+import org.hsqldb.Scanner;
 import org.hsqldb.Session;
 import org.hsqldb.Statement;
 import org.hsqldb.StatementDML;
 import org.hsqldb.StatementTypes;
 import org.hsqldb.Table;
+import org.hsqldb.Tokens;
 import org.hsqldb.error.Error;
 import org.hsqldb.error.ErrorCode;
 import org.hsqldb.error.HsqlException;
@@ -118,6 +120,51 @@ public class ScriptRunner {
         }
 
         runScript(database, scr, fullReplay);
+    }
+
+    /**
+     * ALTER USER ... SET and DECLARE do not wait for the statements of other
+     * sessions, so they can be written to the log after the statement that
+     * drops the user, the schema or the type they use. They have no effect
+     * then.
+     */
+    private static boolean isAfterDrop(String sql, Result result) {
+
+        if (result.getException() == null) {
+            return false;
+        }
+
+        int     code    = -result.getException().getErrorCode();
+        Scanner scanner = new Scanner();
+
+        scanner.reset(sql);
+        scanner.scanNext();
+
+        switch (scanner.getTokenType()) {
+
+            case Tokens.DECLARE :
+
+                // changes only the session
+                return true;
+
+            case Tokens.ALTER :
+                scanner.scanNext();
+
+                if (scanner.getTokenType() != Tokens.USER) {
+                    return false;
+                }
+
+                // the name
+                scanner.scanNext();
+                scanner.scanNext();
+
+                return scanner.getTokenType() == Tokens.SET
+                       && (code == ErrorCode.X_28501
+                           || code == ErrorCode.X_3F000);
+
+            default :
+                return false;
+        }
     }
 
     private static void runScript(
@@ -211,6 +258,16 @@ public class ScriptRunner {
                                 ErrorCode.ERROR_IN_LOG_FILE,
                                 "rows not used by the statement at record "
                                 + scr.getLineNumber());
+                        }
+
+                        if (result.isError()
+                                && isAfterDrop(sqlStatement, result)) {
+                            database.logger.logWarningEvent(
+                                "statement for a dropped user, schema or type"
+                                + " ignored at record " + scr.getLineNumber(),
+                                null);
+
+                            break;
                         }
 
                         if (result.isError()) {

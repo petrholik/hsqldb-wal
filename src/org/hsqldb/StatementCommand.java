@@ -1599,6 +1599,18 @@ public class StatementCommand extends Statement {
 
                     //
                     user.setInitialSchema(schema);
+
+                    // another session may have dropped it meanwhile
+                    if (schema != null
+                            && schema
+                               != session.database.schemaManager
+                                                  .findSchemaHsqlName(
+                                                      schema.name)) {
+                        user.setInitialSchema(null);
+
+                        throw Error.error(ErrorCode.X_3F000, schema.name);
+                    }
+
                     session.database.schemaManager.setSchemaChangeTimestamp();
 
                     //
