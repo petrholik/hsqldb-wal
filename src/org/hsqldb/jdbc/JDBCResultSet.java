@@ -7506,7 +7506,15 @@ public class JDBCResultSet implements ResultSet {
                 ErrorCode.M_RS_ON_INSERT_ROW);
         }
 
-        Object[] data = navigator.getCurrent();
+        Object[] data;
+
+        try {
+
+            // the next rows can be read from the server
+            data = navigator.getCurrent();
+        } catch (HsqlException e) {
+            throw JDBCUtil.sqlException(e);
+        }
 
         if (data == null) {
             throw JDBCUtil.sqlException(ErrorCode.X_24501);

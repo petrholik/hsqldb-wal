@@ -293,7 +293,13 @@ public class ClientConnection implements SessionInterface, Cloneable {
 
             Result result = execute(resultOut);
 
+            if (result.isError()) {
+                throw Error.error(result);
+            }
+
             return (RowSetNavigatorClient) result.getNavigator();
+        } catch (HsqlException e) {
+            throw e;
         } catch (Throwable e) {
             throw Error.error(e, ErrorCode.X_08006, e.toString());
         }

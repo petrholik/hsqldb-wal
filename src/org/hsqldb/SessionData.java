@@ -247,7 +247,15 @@ public class SessionData {
 
     Result getDataResultSlice(long id, int offset, int count) {
 
-        Result          result = resultMap.get(id);
+        Result result = resultMap == null
+                        ? null
+                        : resultMap.get(id);
+
+        // closed at the end of the transaction or by a reset of the session
+        if (result == null) {
+            return Result.newErrorResult(Error.error(ErrorCode.X_24501));
+        }
+
         RowSetNavigator source = result.getNavigator();
 
         if (offset + count > source.getSize()) {
