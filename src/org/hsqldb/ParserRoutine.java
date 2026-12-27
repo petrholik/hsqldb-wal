@@ -1386,7 +1386,7 @@ public class ParserRoutine extends ParserTable {
                                    : context;
         RangeGroup[] rangeGroups = new RangeGroup[]{ rangeGroup };
 
-        if (!routine.isTrigger() && isSimpleName() && !isReservedKey()) {
+        if (isSimpleName() && !isReservedKey()) {
             label = readLabel();
         }
 
@@ -1570,10 +1570,6 @@ public class ParserRoutine extends ParserTable {
                 }
 
                 case Tokens.WHILE : {
-                    if (routine.isTrigger()) {
-                        throw unexpectedToken();
-                    }
-
                     cs = compileWhile(routine, context, label);
                     break;
                 }

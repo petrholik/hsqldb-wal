@@ -29,14 +29,21 @@
  */
 package org.hsqldb;
 
+import java.io.File;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 
+import org.hsqldb.lib.FileUtil;
 import org.hsqldb.testbase.ForSubject;
 
 /**
  * LEAVE and ITERATE in all the kinds of loops and in blocks. LEAVE of a FOR
  * statement and ITERATE in the last row of it ended the enclosing blocks too,
- * and ITERATE of a REPEAT statement did not check the condition.
+ * and ITERATE of a REPEAT statement did not check the condition. WHILE
+ * statements and labels were refused in triggers.
  */
 @ForSubject(StatementCompound.class)
 public class LeaveIterateTest extends RoutineTestCase {
@@ -83,6 +90,12 @@ public class LeaveIterateTest extends RoutineTestCase {
                        + " (1), (2), (3)) v(x) ORDER BY x DO " + start + body
                        + " END FOR " + label + ";";
         }
+    }
+
+    /** executes the body in a procedure and in a trigger */
+    void check(String expected, String body) throws SQLException {
+        super.check(expected, body);
+        checkTrigger(expected, body);
     }
 
     public void testLoop() throws SQLException {
@@ -253,6 +266,57 @@ public class LeaveIterateTest extends RoutineTestCase {
             assertEquals(type, "1", get("SELECT x FROM TABLE(g(5))"));
             s.execute("DROP FUNCTION g");
         }
+    }
+
+    /** triggers with loops and labels in a database that is reopened */
+    public void testReopen() throws Exception {
+
+        String dir = new File(System.getProperty("java.io.tmpdir"),
+                              "leaveiterate" + System.nanoTime()).getPath();
+        String url = "jdbc:hsqldb:file:" + dir + "/db";
+
+        try (Connection c = DriverManager.getConnection(url, "SA", "")) {
+            Statement s = c.createStatement();
+
+            s.execute("CREATE TABLE a(x INT)");
+            s.execute("CREATE TABLE b(x INT)");
+            s.execute("CREATE TRIGGER g AFTER INSERT ON a REFERENCING NEW AS n"
+                      + " FOR EACH ROW m: BEGIN ATOMIC DECLARE i INT DEFAULT 0;"
+                      + " \"Loop\": WHILE TRUE DO SET i = i + 1; IF i > n.x"
+                      + " THEN LEAVE m; END IF; IF i = 2 THEN ITERATE \"Loop\"; END"
+                      + " IF; INSERT INTO b VALUES (i); END WHILE \"Loop\"; END"
+                      + " m");
+            s.execute("CREATE TRIGGER h AFTER DELETE ON a FOR EACH STATEMENT k:"
+                      + " LOOP DELETE FROM b; LEAVE k; END LOOP k");
+        }
+
+        for (int i = 0; i < 2; i++) {
+            try (Connection c = DriverManager.getConnection(url, "SA", "")) {
+                Statement s = c.createStatement();
+
+                s.execute("INSERT INTO a VALUES (4)");
+
+                try (ResultSet rs = s.executeQuery(
+                        "SELECT LISTAGG(x, ',') WITHIN GROUP (ORDER BY x) FROM"
+                        + " b")) {
+                    rs.next();
+                    assertEquals("1,3,4", rs.getString(1));
+                }
+
+                s.execute("DELETE FROM a");
+
+                try (ResultSet rs = s.executeQuery("SELECT * FROM b")) {
+                    assertFalse(rs.next());
+                }
+
+                s.execute(i == 0
+                          ? "SHUTDOWN SCRIPT"
+                          : "SHUTDOWN");
+            }
+        }
+
+        FileUtil.deleteOrRenameDatabaseFiles(dir + "/db");
+        new File(dir).delete();
     }
 
     public void testInvalidLabels() throws SQLException {

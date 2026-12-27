@@ -269,13 +269,8 @@ public class LoopErrorTest extends TestCase {
         s.execute("CREATE TABLE a(x INT)");
 
         for (String loop : loops(DUPLICATE + "; " + log("after") + ";")) {
-            if (loop.contains("WHILE")) {
-                continue;
-            }
-
             s.execute("CREATE TRIGGER g AFTER INSERT ON a FOR EACH ROW "
-                      + loop.replace("m: ", "").replace("LOOP m", "LOOP")
-                            .replace("LEAVE m;", "RESIGNAL SQLSTATE '45000';"));
+                      + loop);
 
             try {
                 s.execute("INSERT INTO a VALUES (1)");
