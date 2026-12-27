@@ -39,6 +39,7 @@ import javax.sql.XAConnection;
 import javax.transaction.xa.XAResource;
 
 import org.hsqldb.jdbc.JDBCConnection;
+import org.hsqldb.jdbc.JDBCUtil;
 
 /**
  * Subclass of JDBCPooledConnection implements the XAConnection interface.
@@ -76,27 +77,44 @@ public class JDBCXAConnection extends JDBCPooledConnection
     /**
      * Returns a connection that can be used by the user application.
      *
-     * @throws SQLException if a lease has already been given on this connection
+     * @throws SQLException if a lease has already been given on this
+     *         connection, or if a global transaction in which it was used
+     *         waits for its commit
      * @return Connection
      */
     synchronized public Connection getConnection() throws SQLException {
+
+        if (connection == null) {
+            throw JDBCUtil.connectionClosedException();
+        }
 
         if (isInUse) {
             throw new SQLException("Connection in use");
         }
 
-        isInUse = true;
+        xaResource.useConnection();
 
-        if (connection == null) {
-            throw new SQLException("Connection in closed");
-        }
+        userConnection = new JDBCXAConnectionWrapper(
+            xaResource,
+            this,
+            connection);
+        isInUse        = true;
 
-        return new JDBCXAConnectionWrapper(xaResource, this, connection);
+        return userConnection;
     }
 
-    public void close() throws SQLException {
-        super.close();
+    void resetSession(JDBCConnection physical) throws SQLException {
 
-        // deal with xaResource
+        // the transaction may be committed after the user closes the connection
+        if (!xaResource.resetLater()) {
+            super.resetSession(physical);
+        }
+    }
+
+    void closeSession(JDBCConnection physical) {
+
+        if (!xaResource.closeLater()) {
+            super.closeSession(physical);
+        }
     }
 }

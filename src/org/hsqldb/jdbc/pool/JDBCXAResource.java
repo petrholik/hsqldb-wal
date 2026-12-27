@@ -92,6 +92,10 @@ public class JDBCXAResource implements XAResource {
      */
     private JDBCConnection   connection;
     private boolean          originalAutoCommitMode;
+
+    // the user has closed the connection during the global transaction
+    private boolean          isResetPending;
+    private boolean          isClosePending;
     static int               XA_STATE_INITIAL  = 0;
     static int               XA_STATE_STARTED  = 1;
     static int               XA_STATE_ENDED    = 2;
@@ -101,8 +105,52 @@ public class JDBCXAResource implements XAResource {
     private JDBCXADataSource xaDataSource;
     Xid                      xid = null;
 
-    public boolean withinGlobalTransaction() {
-        return state == XA_STATE_STARTED;
+    /**
+     * Returns true from the start of a global transaction until it is
+     * committed or rolled back. The user of the connection must not end it.
+     *
+     * @return whether the connection is used by a global transaction
+     */
+    public synchronized boolean withinGlobalTransaction() {
+        return xid != null;
+    }
+
+    /**
+     * Called before the connection is given to a user.
+     *
+     * @throws SQLException if the changes of the user would become part of a
+     *         transaction that has already ended
+     */
+    synchronized void useConnection() throws SQLException {
+
+        if (xid != null && state != XA_STATE_STARTED) {
+            throw new SQLException(
+                "Connection is used by a global transaction");
+        }
+
+        isResetPending = false;
+    }
+
+    /**
+     * Returns true if the session is reset at the end of the global
+     * transaction, false if there is none.
+     */
+    synchronized boolean resetLater() {
+
+        isResetPending = xid != null;
+
+        return isResetPending;
+    }
+
+    /**
+     * Returns true if the session is closed at the end of the global
+     * transaction, false if it can be closed at once.
+     */
+    synchronized boolean closeLater() {
+
+        isClosePending = xid != null && state != XA_STATE_STARTED;
+
+        return isClosePending;
     }
 
     /**
@@ -181,7 +229,7 @@ public class JDBCXAResource implements XAResource {
      *   require a JTA API to compile.
      * @param onePhase boolean
      */
-    public void commitThis(boolean onePhase) throws XAException {
+    public synchronized void commitThis(boolean onePhase) throws XAException {
 
         if (onePhase && state == XA_STATE_PREPARED) {
             throw new XAException(
@@ -223,13 +271,22 @@ public class JDBCXAResource implements XAResource {
         xid = null;
 
         try {
-            connection.setAutoCommit(originalAutoCommitMode);    // real/phys.
+            if (isClosePending) {
+                connection.closeFully();
+            } else if (isResetPending) {
+                isResetPending = false;
+
+                connection.reset();
+            } else {
+                connection.setAutoCommit(
+                    originalAutoCommitMode);                     // real/phys.
+            }
         } catch (SQLException se) {
             throw new XAException(se.toString());
         }
     }
 
-    public void end(Xid xid, int flags) throws XAException {
+    public synchronized void end(Xid xid, int flags) throws XAException {
 
         validateXid(xid);
 
@@ -253,7 +310,7 @@ public class JDBCXAResource implements XAResource {
      * @param xid Xid
      * @throws XAException on error
      */
-    public void forget(Xid xid) throws XAException {
+    public synchronized void forget(Xid xid) throws XAException {
 
         /*
          * Should this method not attempt to clean up the aborted
@@ -320,7 +377,7 @@ public class JDBCXAResource implements XAResource {
         return resource.prepareThis();
     }
 
-    public int prepareThis() throws XAException {
+    public synchronized int prepareThis() throws XAException {
 
         /*
          * @todo:  This is where the real 2-phase work should be done to
@@ -397,7 +454,7 @@ public class JDBCXAResource implements XAResource {
      * @throws javax.transaction.HeuristicMixedException
      *         if some work was committed and some work was rolled back
      */
-    public void rollbackThis() throws XAException {
+    public synchronized void rollbackThis() throws XAException {
 
         if (state != XA_STATE_PREPARED && state != XA_STATE_ENDED) {
             throw new XAException("Invalid XAResource state");
@@ -427,7 +484,7 @@ public class JDBCXAResource implements XAResource {
         return false;
     }
 
-    public void start(Xid xid, int flags) throws XAException {
+    public synchronized void start(Xid xid, int flags) throws XAException {
 
         // Comment out following debug statement before public release:
 
@@ -453,10 +510,13 @@ public class JDBCXAResource implements XAResource {
         }
 
         try {
-            if (connection.getAutoCommit()) {
-                originalAutoCommitMode = true;      // real/phys.
+            // real/phys.
+            if (this.xid == null) {
+                originalAutoCommitMode = connection.getAutoCommit();
+            }
 
-                connection.setAutoCommit(false);    // real/phys.
+            if (connection.getAutoCommit()) {
+                connection.setAutoCommit(false);
             }
         } catch (SQLException se) {
             throw new XAException(se.toString());
@@ -477,9 +537,5 @@ public class JDBCXAResource implements XAResource {
 
     JDBCConnection getConnection() {
         return this.connection;
-    }
-
-    void setConnection(JDBCConnection userConnection) {
-        connection = userConnection;
     }
 }

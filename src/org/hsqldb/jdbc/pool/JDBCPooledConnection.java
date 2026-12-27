@@ -127,7 +127,7 @@ public class JDBCPooledConnection
         }
 
         try {
-            physical.reset();
+            resetSession(physical);
         } catch (SQLException e) {
 
             // it is lost and cannot be used again
@@ -157,6 +157,25 @@ public class JDBCPooledConnection
         for (ConnectionEventListener listener : getListeners()) {
             listener.connectionErrorOccurred(event);
         }
+    }
+
+    /**
+     * Called after the user has closed the connection.
+     *
+     * @param physical the connection to the database
+     * @throws SQLException if the connection cannot be used again
+     */
+    void resetSession(JDBCConnection physical) throws SQLException {
+        physical.reset();
+    }
+
+    /**
+     * Called when this object is closed.
+     *
+     * @param physical the connection to the database
+     */
+    void closeSession(JDBCConnection physical) {
+        physical.closeFully();
     }
 
     private ConnectionEventListener[] getListeners() {
@@ -232,7 +251,7 @@ public class JDBCPooledConnection
         JDBCConnection physical = closeUserConnection(true);
 
         if (physical != null) {
-            physical.closeFully();
+            closeSession(physical);
         }
 
         synchronized (this) {

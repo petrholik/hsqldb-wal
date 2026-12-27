@@ -117,6 +117,8 @@ public class JDBCXAConnectionWrapperTest extends BaseJdbcTestCase {
 
         assertEquals(false, autoCommit);
 
+        xaRes.rollback(xid);
+
         connection.setAutoCommit(false);
 
         connection.close();
@@ -147,6 +149,9 @@ public class JDBCXAConnectionWrapperTest extends BaseJdbcTestCase {
 
         xaRes.end(xid, XAResource.TMSUCCESS);
 
+        // allowed again after the global transaction is completed
+        xaRes.rollback(xid);
+
         connection.commit();
 
         connection.close();
@@ -176,6 +181,9 @@ public class JDBCXAConnectionWrapperTest extends BaseJdbcTestCase {
         }
 
         xaRes.end(xid, XAResource.TMSUCCESS);
+
+        // allowed again after the global transaction is completed
+        xaRes.rollback(xid);
 
         connection.rollback();
 
@@ -211,6 +219,9 @@ public class JDBCXAConnectionWrapperTest extends BaseJdbcTestCase {
 
         xaRes.end(xid, XAResource.TMSUCCESS);
 
+        // allowed again after the global transaction is completed
+        xaRes.rollback(xid);
+
         connection.setSavepoint("s1");
 
         connection.close();
@@ -242,6 +253,9 @@ public class JDBCXAConnectionWrapperTest extends BaseJdbcTestCase {
         }
 
         xaRes.end(xid, XAResource.TMSUCCESS);
+
+        // allowed again after the global transaction is completed
+        xaRes.rollback(xid);
 
         Savepoint sp = connection.setSavepoint();
 
@@ -275,6 +289,9 @@ public class JDBCXAConnectionWrapperTest extends BaseJdbcTestCase {
 
         xaRes.end(xid, XAResource.TMSUCCESS);
 
+        // allowed again after the global transaction is completed
+        xaRes.rollback(xid);
+
         Savepoint sp = connection.setSavepoint("SP1");
 
         connection.close();
@@ -306,6 +323,9 @@ public class JDBCXAConnectionWrapperTest extends BaseJdbcTestCase {
         }
 
         xaRes.end(xid, XAResource.TMSUCCESS);
+
+        // allowed again after the global transaction is completed
+        xaRes.rollback(xid);
 
         connection.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
 
