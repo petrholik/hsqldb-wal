@@ -751,9 +751,7 @@ public class StatementCompound extends Statement implements RangeGroup {
             handlers[i].resolve(session);
         }
 
-        OrderedHashSet<HsqlName> writeTableNamesSet = new OrderedHashSet<>();
-        OrderedHashSet<HsqlName> readTableNamesSet  = new OrderedHashSet<>();
-        OrderedHashSet<HsqlName> set                = new OrderedHashSet<>();
+        OrderedHashSet<HsqlName> set = new OrderedHashSet<>();
 
         for (int i = 0; i < variables.length; i++) {
             OrderedHashSet<HsqlName> refs = variables[i].getReferences();
@@ -765,37 +763,63 @@ public class StatementCompound extends Statement implements RangeGroup {
 
         if (loopCursor != null) {
             set.addAll(loopCursor.getReferences());
-            readTableNamesSet.addAll(loopCursor.getTableNamesForRead());
         }
 
         if (condition != null) {
             set.addAll(condition.getReferences());
-            readTableNamesSet.addAll(condition.getTableNamesForRead());
         }
 
         for (int i = 0; i < statements.length; i++) {
             set.addAll(statements[i].getReferences());
-            readTableNamesSet.addAll(statements[i].getTableNamesForRead());
-            writeTableNamesSet.addAll(statements[i].getTableNamesForWrite());
         }
 
         for (int i = 0; i < handlers.length; i++) {
             set.addAll(handlers[i].getReferences());
-            readTableNamesSet.addAll(handlers[i].getTableNamesForRead());
-            writeTableNamesSet.addAll(handlers[i].getTableNamesForWrite());
         }
 
-        readTableNamesSet.removeAll(writeTableNamesSet);
-
-        readTableNames = new HsqlName[readTableNamesSet.size()];
-
-        readTableNamesSet.toArray(readTableNames);
-
-        writeTableNames = new HsqlName[writeTableNamesSet.size()];
-
-        writeTableNamesSet.toArray(writeTableNames);
-
         references = set;
+
+        TableNameSet names = new TableNameSet();
+
+        collectTableNamesForWrite(names);
+
+        writeTableNames = names.getNames();
+
+        names.clear();
+        collectTableNamesForRead(names);
+        names.removeAll(writeTableNames);
+
+        readTableNames = names.getNames();
+    }
+
+    void collectTableNamesForRead(TableNameSet set) {
+
+        if (loopCursor != null) {
+            loopCursor.collectTableNamesForRead(set);
+        }
+
+        if (condition != null) {
+            condition.collectTableNamesForRead(set);
+        }
+
+        for (int i = 0; i < statements.length; i++) {
+            statements[i].collectTableNamesForRead(set);
+        }
+
+        for (int i = 0; i < handlers.length; i++) {
+            handlers[i].collectTableNamesForRead(set);
+        }
+    }
+
+    void collectTableNamesForWrite(TableNameSet set) {
+
+        for (int i = 0; i < statements.length; i++) {
+            statements[i].collectTableNamesForWrite(set);
+        }
+
+        for (int i = 0; i < handlers.length; i++) {
+            handlers[i].collectTableNamesForWrite(set);
+        }
     }
 
     public void setRoot(Routine routine) {

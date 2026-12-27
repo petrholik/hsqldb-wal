@@ -35,7 +35,6 @@ import org.hsqldb.HsqlNameManager.HsqlName;
 import org.hsqldb.ParserDQL.CompileContext;
 import org.hsqldb.error.Error;
 import org.hsqldb.error.ErrorCode;
-import org.hsqldb.lib.OrderedHashSet;
 import org.hsqldb.result.Result;
 import org.hsqldb.result.ResultMetaData;
 import org.hsqldb.result.ResultProperties;
@@ -94,7 +93,7 @@ public class StatementQuery extends StatementDMQL {
         }
     }
 
-    void collectTableNamesForRead(OrderedHashSet<HsqlName> set) {
+    void collectTableNamesForRead(TableNameSet set) {
 
         queryExpression.getBaseTableNames(set);
 
@@ -104,12 +103,10 @@ public class StatementQuery extends StatementDMQL {
             }
         }
 
-        for (int i = 0; i < routines.length; i++) {
-            set.addAll(routines[i].getTableNamesForRead());
-        }
+        collectRoutines(set);
     }
 
-    void collectTableNamesForWrite(OrderedHashSet<HsqlName> set) {
+    void collectTableNamesForWrite(TableNameSet set) {
         if (queryExpression.isUpdatable) {
             queryExpression.getBaseTableNames(set);
         }

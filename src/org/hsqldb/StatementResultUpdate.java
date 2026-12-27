@@ -31,13 +31,11 @@
 
 package org.hsqldb;
 
-import org.hsqldb.HsqlNameManager.HsqlName;
 import org.hsqldb.error.Error;
 import org.hsqldb.error.ErrorCode;
 import org.hsqldb.error.HsqlException;
 import org.hsqldb.lib.ArrayUtil;
 import org.hsqldb.lib.HsqlArrayList;
-import org.hsqldb.lib.OrderedHashSet;
 import org.hsqldb.navigator.RangeIterator;
 import org.hsqldb.navigator.RowSetNavigatorData;
 import org.hsqldb.navigator.RowSetNavigatorDataChange;
@@ -332,7 +330,8 @@ public class StatementResultUpdate extends StatementDML {
 
         subqueries = TableDerived.emptyArray;
 
-        setTableNames();
+        // the tables of the foreign keys and triggers are locked as well
+        setTableNames(session);
 
         try {
 
@@ -359,28 +358,6 @@ public class StatementResultUpdate extends StatementDML {
         }
 
         updateColumnMap = ArrayUtil.booleanArrayToIntIndexes(columnCheck);
-    }
-
-    /**
-     * The tables of the foreign keys and triggers are locked as well, as for
-     * the other statements that change a table.
-     */
-    private void setTableNames() {
-
-        OrderedHashSet<HsqlName> set = new OrderedHashSet<>();
-
-        collectTableNamesForWrite(set);
-
-        writeTableNames = new HsqlName[set.size()];
-
-        set.toArray(writeTableNames);
-        set.clear();
-        collectTableNamesForRead(set);
-        set.removeAll(writeTableNames);
-
-        readTableNames = new HsqlName[set.size()];
-
-        set.toArray(readTableNames);
     }
 
     int getChangeType() {

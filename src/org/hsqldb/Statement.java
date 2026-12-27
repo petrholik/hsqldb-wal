@@ -204,6 +204,20 @@ public abstract class Statement {
         return writeTableNames;
     }
 
+    /**
+     * Adds the tables and the routines that are used for reading.
+     */
+    void collectTableNamesForRead(TableNameSet set) {
+        set.addAll(readTableNames);
+    }
+
+    /**
+     * Adds the tables that are changed and the routines that are executed.
+     */
+    void collectTableNamesForWrite(TableNameSet set) {
+        set.addAll(writeTableNames);
+    }
+
     public boolean isCatalogLock(int model) {
 
         switch (group) {

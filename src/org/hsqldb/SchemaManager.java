@@ -31,6 +31,7 @@
 
 package org.hsqldb;
 
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
@@ -78,6 +79,10 @@ public class SchemaManager {
         new MultiValueHashMap<>();
     UserSchemaFilter               userSchemaFilter = new UserSchemaFilter();
 
+    // the tables of the routines that were used since the last schema change
+    private volatile ConcurrentHashMap<Routine, HsqlName[]> readTables;
+    private volatile ConcurrentHashMap<Routine, HsqlName[]> writeTables;
+
     //
     ReadWriteLock lock      = new ReentrantReadWriteLock();
     Lock          readLock  = lock.readLock();
@@ -86,7 +91,10 @@ public class SchemaManager {
     //
     public SchemaManager(Database database) {
 
-        this.database         = database;
+        this.database = database;
+
+        resetTableNames();
+
         defaultSchemaHsqlName = SqlInvariants.INFORMATION_SCHEMA_HSQLNAME;
         catalogNameArray      = new HsqlName[]{ database.getCatalogName() };
 
@@ -120,7 +128,36 @@ public class SchemaManager {
      * runs, other sessions compile statements at the current number.
      */
     public void setSchemaChangeTimestamp() {
+
+        // first, for a statement that is compiled after this point
+        resetTableNames();
+
         schemaChangeTimestamp = database.txManager.getNextSystemChangeNumber();
+    }
+
+    private void resetTableNames() {
+        readTables  = new ConcurrentHashMap<>();
+        writeTables = new ConcurrentHashMap<>();
+    }
+
+    /**
+     * Returns the names of the tables that are read or changed by a routine
+     * or trigger and by those that it executes.
+     */
+    HsqlName[] getTableNames(Routine routine, boolean write) {
+
+        ConcurrentHashMap<Routine, HsqlName[]> map = write
+            ? writeTables
+            : readTables;
+        HsqlName[] names = map.get(routine);
+
+        if (names == null) {
+            names = TableNameSet.getTableNames(routine, write);
+
+            map.put(routine, names);
+        }
+
+        return names;
     }
 
     public long getSchemaChangeTimestamp() {
@@ -1094,6 +1131,7 @@ public class SchemaManager {
 
         recompileForTriggers(views);
         recompileInvalidObjects();
+        resetTableNames();
     }
 
     /**

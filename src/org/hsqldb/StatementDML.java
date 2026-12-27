@@ -450,7 +450,7 @@ public class StatementDML extends StatementDMQL {
         }
     }
 
-    void collectTableNamesForRead(OrderedHashSet<HsqlName> set) {
+    void collectTableNamesForRead(TableNameSet set) {
 
         int type = getChangeType();
 
@@ -537,12 +537,10 @@ public class StatementDML extends StatementDMQL {
             }
         }
 
-        for (int i = 0; i < routines.length; i++) {
-            set.addAll(routines[i].getTableNamesForRead());
-        }
+        collectRoutines(set);
     }
 
-    void collectTableNamesForWrite(OrderedHashSet<HsqlName> set) {
+    void collectTableNamesForWrite(TableNameSet set) {
 
         int type = getChangeType();
 
@@ -700,7 +698,7 @@ public class StatementDML extends StatementDMQL {
         return generatedResultMetaData;
     }
 
-    void getTriggerTableNames(OrderedHashSet<HsqlName> set, boolean write) {
+    void getTriggerTableNames(TableNameSet set, boolean write) {
         getTriggerTableNames(
             baseTable,
             getChangeType(),
@@ -723,7 +721,7 @@ public class StatementDML extends StatementDMQL {
             Table table,
             int type,
             boolean isMergeDelete,
-            OrderedHashSet<HsqlName> set,
+            TableNameSet set,
             boolean write) {
 
         for (int i = 0; i < table.triggerList.length; i++) {
@@ -765,15 +763,11 @@ public class StatementDML extends StatementDMQL {
             }
 
             if (td.condition != null && !write) {
-                set.addAll(td.condition.getTableNamesForRead());
+                td.condition.collectTableNamesForRead(set);
             }
 
             if (td.routine != null) {
-                if (write) {
-                    set.addAll(td.routine.getTableNamesForWrite());
-                } else {
-                    set.addAll(td.routine.getTableNamesForRead());
-                }
+                set.addRoutine(td.routine);
             }
         }
     }

@@ -152,6 +152,18 @@ public class StatementHandler extends Statement {
         }
     }
 
+    void collectTableNamesForRead(TableNameSet set) {
+        if (statement != null) {
+            statement.collectTableNamesForRead(set);
+        }
+    }
+
+    void collectTableNamesForWrite(TableNameSet set) {
+        if (statement != null) {
+            statement.collectTableNamesForWrite(set);
+        }
+    }
+
     public Result execute(Session session) {
 
         if (statement != null) {

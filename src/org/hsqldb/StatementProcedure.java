@@ -418,26 +418,25 @@ public class StatementProcedure extends StatementDMQL {
         return meta;
     }
 
-    void collectTableNamesForRead(OrderedHashSet<HsqlName> set) {
+    void collectTableNamesForRead(TableNameSet set) {
 
-        if (expression == null) {
-            set.addAll(procedure.getTableNamesForRead());
-        } else {
-            for (int i = 0; i < subqueries.length; i++) {
-                if (subqueries[i].queryExpression != null) {
-                    subqueries[i].queryExpression.getBaseTableNames(set);
-                }
-            }
+        if (procedure != null) {
+            set.addRoutine(procedure);
+        }
 
-            for (int i = 0; i < routines.length; i++) {
-                set.addAll(routines[i].getTableNamesForRead());
+        // those of the expression or of the arguments
+        for (int i = 0; i < subqueries.length; i++) {
+            if (subqueries[i].queryExpression != null) {
+                subqueries[i].queryExpression.getBaseTableNames(set);
             }
         }
+
+        collectRoutines(set);
     }
 
-    void collectTableNamesForWrite(OrderedHashSet<HsqlName> set) {
-        if (expression == null) {
-            set.addAll(procedure.getTableNamesForWrite());
+    void collectTableNamesForWrite(TableNameSet set) {
+        if (procedure != null) {
+            set.addRoutine(procedure);
         }
     }
 }

@@ -140,6 +140,12 @@ public abstract class StatementDMQL extends Statement {
     Routine[]        routines;
     RangeVariable[]  rangeVariables;
 
+    // the functions in the FILTER of the rights
+    private Routine[] filterRoutines = Routine.emptyArray;
+
+    // true for a statement of a routine or trigger, which is not locked itself
+    private boolean isStored;
+
     StatementDMQL(int type, int group, HsqlName schemaName) {
 
         super(type, group);
@@ -226,9 +232,14 @@ public abstract class StatementDMQL extends Statement {
 
     abstract Result getResult(Session session);
 
-    abstract void collectTableNamesForRead(OrderedHashSet<HsqlName> set);
+    abstract void collectTableNamesForRead(TableNameSet set);
 
-    abstract void collectTableNamesForWrite(OrderedHashSet<HsqlName> set);
+    abstract void collectTableNamesForWrite(TableNameSet set);
+
+    final void collectRoutines(TableNameSet set) {
+        set.addRoutines(routines);
+        set.addRoutines(filterRoutines);
+    }
 
     boolean[] getInsertOrUpdateColumnCheckList() {
 
@@ -349,25 +360,9 @@ public abstract class StatementDMQL extends Statement {
         sequences          = compileContext.getSequences();
         routines           = compileContext.getRoutines();
 
-        OrderedHashSet<HsqlName> set = new OrderedHashSet<>();
+        isStored           = compileContext.isStoredStatement();
 
-        collectTableNamesForWrite(set);
-
-        if (set.size() > 0) {
-            writeTableNames = new HsqlName[set.size()];
-
-            set.toArray(writeTableNames);
-            set.clear();
-        }
-
-        collectTableNamesForRead(set);
-        set.removeAll(writeTableNames);
-
-        if (set.size() > 0) {
-            readTableNames = new HsqlName[set.size()];
-
-            set.toArray(readTableNames);
-        }
+        setTableNames(session);
 
         if (readTableNames.length == 0 && writeTableNames.length == 0) {
             if (type == StatementTypes.SELECT_CURSOR
@@ -525,7 +520,7 @@ public abstract class StatementDMQL extends Statement {
                 range.mergedColumns);
 
             // a column of the view may be a subquery
-            addSubqueries(filter, Routine.emptyArray);
+            addSubqueries(session, filter, Routine.emptyArray);
         }
 
         return filter;
@@ -549,7 +544,10 @@ public abstract class StatementDMQL extends Statement {
 
         rangeIteratorCount = parser.compileContext.getRangeVarCount();
 
-        addSubqueries(filter, parser.compileContext.getRoutines());
+        addSubqueries(
+            session,
+            filter,
+            parser.compileContext.getRoutines());
 
         return filter;
     }
@@ -559,14 +557,12 @@ public abstract class StatementDMQL extends Statement {
      * statement, which may read the table with the FILTER. The tables they
      * read are locked too.
      */
-    private void addSubqueries(Expression filter, Routine[] filterRoutines) {
+    private void addSubqueries(
+            Session session,
+            Expression filter,
+            Routine[] newRoutines) {
 
-        OrderedHashSet<HsqlName>     names = new OrderedHashSet<>();
-        OrderedHashSet<TableDerived> set   = filter.collectAllSubqueries(null);
-
-        for (int i = 0; i < readTableNames.length; i++) {
-            names.add(readTableNames[i]);
-        }
+        OrderedHashSet<TableDerived> set = filter.collectAllSubqueries(null);
 
         if (set != null) {
             for (int i = 0; i < set.size(); i++) {
@@ -577,24 +573,41 @@ public abstract class StatementDMQL extends Statement {
                     td,
                     i,
                     1);
-
-                if (td.queryExpression != null) {
-                    td.queryExpression.getBaseTableNames(names);
-                }
             }
         }
 
-        for (int i = 0; i < filterRoutines.length; i++) {
-            names.addAll(filterRoutines[i].getTableNamesForRead());
+        for (int i = 0; i < newRoutines.length; i++) {
+            filterRoutines = (Routine[]) ArrayUtil.toAdjustedArray(
+                filterRoutines,
+                newRoutines[i],
+                filterRoutines.length,
+                1);
         }
 
-        names.removeAll(writeTableNames);
+        setTableNames(session);
+    }
 
-        if (names.size() > readTableNames.length) {
-            readTableNames = new HsqlName[names.size()];
+    /**
+     * Sets the names of the tables that are locked by the statement, with
+     * those of the routines and triggers that it executes.
+     */
+    final void setTableNames(Session session) {
 
-            names.toArray(readTableNames);
+        TableNameSet writeSet = new TableNameSet();
+        TableNameSet readSet  = new TableNameSet();
+
+        collectTableNamesForWrite(writeSet);
+        collectTableNamesForRead(readSet);
+
+        if (!isStored) {
+            writeSet.addTablesOfRoutines(session.database.schemaManager, true);
+            readSet.addTablesOfRoutines(session.database.schemaManager, false);
         }
+
+        readSet.removeAll(writeSet);
+
+        writeTableNames = writeSet.getNames();
+        readTableNames  = readSet.getNames();
     }
 
     /**

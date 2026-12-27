@@ -1175,7 +1175,7 @@ public class Table extends TableBase implements SchemaObject {
      * that has not ended may have added such a row. columnMap is null for
      * deletes.
      */
-    void collectFKReadLocks(int[] columnMap, OrderedHashSet<HsqlName> set) {
+    void collectFKReadLocks(int[] columnMap, TableNameSet set) {
         collectFKLocks(columnMap, set, false, new HashSet<>(), new HashSet<>());
     }
 
@@ -1183,7 +1183,7 @@ public class Table extends TableBase implements SchemaObject {
      * Collects the tables that are changed by the referential actions.
      * columnMap is null for deletes
      */
-    void collectFKWriteLocks(int[] columnMap, OrderedHashSet<HsqlName> set) {
+    void collectFKWriteLocks(int[] columnMap, TableNameSet set) {
         collectFKLocks(columnMap, set, true, new HashSet<>(), new HashSet<>());
     }
 
@@ -1192,7 +1192,7 @@ public class Table extends TableBase implements SchemaObject {
      */
     private void collectFKLocks(
             int[] columnMap,
-            OrderedHashSet<HsqlName> set,
+            TableNameSet set,
             boolean write,
             HashSet<Constraint> deletes,
             HashSet<Constraint> updates) {

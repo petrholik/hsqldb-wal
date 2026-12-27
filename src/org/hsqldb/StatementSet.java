@@ -322,7 +322,7 @@ public class StatementSet extends StatementDMQL {
     }
 
     // this fk references -> other  :  other read lock
-    void collectTableNamesForRead(OrderedHashSet<HsqlName> set) {
+    void collectTableNamesForRead(TableNameSet set) {
 
         if (queryExpression != null) {
             queryExpression.getBaseTableNames(set);
@@ -353,12 +353,10 @@ public class StatementSet extends StatementDMQL {
             }
         }
 
-        for (int i = 0; i < routines.length; i++) {
-            set.addAll(routines[i].getTableNamesForRead());
-        }
+        collectRoutines(set);
     }
 
-    void collectTableNamesForWrite(OrderedHashSet<HsqlName> set) {}
+    void collectTableNamesForWrite(TableNameSet set) {}
 
     public void checkIsNotColumnTarget() {
 

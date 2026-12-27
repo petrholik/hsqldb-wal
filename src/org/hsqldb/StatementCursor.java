@@ -33,7 +33,6 @@ package org.hsqldb;
 
 import org.hsqldb.HsqlNameManager.HsqlName;
 import org.hsqldb.ParserDQL.CompileContext;
-import org.hsqldb.lib.OrderedHashSet;
 import org.hsqldb.result.Result;
 
 /**
@@ -100,5 +99,5 @@ public class StatementCursor extends StatementQuery {
     /**
      * always readonly
      */
-    void collectTableNamesForWrite(OrderedHashSet<HsqlName> set) {}
+    void collectTableNamesForWrite(TableNameSet set) {}
 }

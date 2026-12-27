@@ -866,24 +866,6 @@ public class Routine implements SchemaObject, RangeGroup, Cloneable {
         return isLibraryRoutine;
     }
 
-    public HsqlName[] getTableNamesForRead() {
-
-        if (statement == null) {
-            return HsqlName.emptyArray;
-        }
-
-        return statement.getTableNamesForRead();
-    }
-
-    public HsqlName[] getTableNamesForWrite() {
-
-        if (statement == null) {
-            return HsqlName.emptyArray;
-        }
-
-        return statement.getTableNamesForWrite();
-    }
-
     public void resetAlteredRoutineSettings() {
 
         if (isPSM()) {

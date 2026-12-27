@@ -220,7 +220,7 @@ public class StatementExpression extends StatementDMQL {
         return getSQL();
     }
 
-    void collectTableNamesForRead(OrderedHashSet<HsqlName> set) {
+    void collectTableNamesForRead(TableNameSet set) {
 
         for (int i = 0; i < subqueries.length; i++) {
             if (subqueries[i].queryExpression != null) {
@@ -228,10 +228,8 @@ public class StatementExpression extends StatementDMQL {
             }
         }
 
-        for (int i = 0; i < routines.length; i++) {
-            set.addAll(routines[i].getTableNamesForRead());
-        }
+        collectRoutines(set);
     }
 
-    void collectTableNamesForWrite(OrderedHashSet<HsqlName> set) {}
+    void collectTableNamesForWrite(TableNameSet set) {}
 }
