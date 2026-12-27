@@ -380,6 +380,32 @@ public class ArrayType extends Type {
                && dataType.canBeAssignedFrom(otherComponent);
     }
 
+    public boolean isSameComparisonGroup(Type otherType) {
+
+        if (!otherType.isArrayType()) {
+            return false;
+        }
+
+        Type otherComponent = otherType.collectionBaseType();
+
+        return dataType.typeCode == Types.SQL_ALL_TYPES
+               || otherComponent.typeCode == Types.SQL_ALL_TYPES
+               || dataType.isSameComparisonGroup(otherComponent);
+    }
+
+    /**
+     * Returns the type of an array with the same nested arrays and with
+     * another type of the innermost elements.
+     */
+    public ArrayType getTypeWithElement(Type elementType) {
+
+        return new ArrayType(
+            dataType.isArrayType()
+            ? ((ArrayType) dataType).getTypeWithElement(elementType)
+            : elementType,
+            maxCardinality);
+    }
+
     public Type collectionBaseType() {
         return dataType;
     }

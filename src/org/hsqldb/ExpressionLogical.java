@@ -800,7 +800,7 @@ public class ExpressionLogical extends Expression {
             case OpTypes.NOT_DISTINCT :
                 changeToRowExpression(LEFT);
                 changeToRowExpression(RIGHT);
-                resolveRowTypes();
+                resolveRowTypes(session);
                 checkRowComparison();
                 break;
 
@@ -1054,7 +1054,7 @@ public class ExpressionLogical extends Expression {
                 throw Error.error(ErrorCode.X_42564);
             }
 
-            resolveRowTypes();
+            resolveRowTypes(session);
             checkRowComparison();
 
             return;
@@ -1085,6 +1085,8 @@ public class ExpressionLogical extends Expression {
                     nodes[LEFT].dataType)) {
                 nodes[RIGHT] = new ExpressionOp(nodes[RIGHT]);
             }
+
+            convertArray(session);
 
             if (!nodes[LEFT].dataType.canCompareDirect(nodes[RIGHT].dataType)) {
                 if (convertDateTime(session)) {
@@ -1214,7 +1216,7 @@ public class ExpressionLogical extends Expression {
         }
     }
 
-    private void resolveRowTypes() {
+    private void resolveRowTypes(Session session) {
 
         if (nodes[LEFT].getDegree() != nodes[RIGHT].getDegree()) {
             throw Error.error(ErrorCode.X_42564);
@@ -1238,10 +1240,24 @@ public class ExpressionLogical extends Expression {
                 throw Error.error(ErrorCode.X_42567);
             }
 
-            if (leftType.typeComparisonGroup != rightType.typeComparisonGroup) {
+            if (!canCompare(session, leftType, rightType)) {
                 throw Error.error(ErrorCode.X_42562);
             }
         }
+    }
+
+    /**
+     * The elements of arrays are not checked while a database is opened,
+     * because older versions accepted all arrays. The definition is then
+     * refused when it is used.
+     */
+    private static boolean canCompare(Session session, Type type,
+                                      Type otherType) {
+
+        return type.isSameComparisonGroup(otherType)
+               || (isOpening(session)
+                   && type.isArrayType()
+                   && otherType.isArrayType());
     }
 
     /**
@@ -1272,6 +1288,68 @@ public class ExpressionLogical extends Expression {
                 throw Error.error(ErrorCode.X_42534);
             }
         }
+    }
+
+    /**
+     * Converts the elements of an array that cannot be compared with those of
+     * the other array, the same as single values are converted.
+     */
+    private void convertArray(Session session) {
+
+        Type left  = nodes[LEFT].dataType;
+        Type right = nodes[RIGHT].dataType;
+
+        if (!left.isArrayType()
+                || !right.isArrayType()
+                || left.isSameComparisonGroup(right)) {
+            return;
+        }
+
+        while (left.isArrayType() && right.isArrayType()) {
+            left  = left.collectionBaseType();
+            right = right.collectionBaseType();
+        }
+
+        if (session.database.sqlEnforceTypes
+                || left.isArrayType()
+                || right.isArrayType()) {
+            if (isOpening(session)) {
+                return;
+            }
+
+            throw Error.error(ErrorCode.X_42562);
+        }
+
+        boolean convertLeft = !left.isBitType()
+                              && !left.isBooleanType()
+                              && (right.isBitType()
+                                  || right.isBooleanType()
+                                  || (!left.isNumberType()
+                                      && (right.isNumberType()
+                                          || (!left.isDateTimeType()
+                                              && right.isDateTimeType()))));
+        int  index = convertLeft
+                     ? LEFT
+                     : RIGHT;
+        Type from  = convertLeft
+                     ? left
+                     : right;
+        Type to    = convertLeft
+                     ? right
+                     : left;
+
+        if (from.isDateTimeType() || !to.canConvertFrom(from)) {
+            if (isOpening(session)) {
+                return;
+            }
+
+            throw Error.error(ErrorCode.X_42562);
+        }
+
+        nodes[index] = ExpressionOp.getCastExpression(
+            session,
+            nodes[index],
+            ((ArrayType) nodes[index].dataType).getTypeWithElement(to));
     }
 
     /**
@@ -1416,8 +1494,7 @@ public class ExpressionLogical extends Expression {
                 throw Error.error(ErrorCode.X_42567);
             }
 
-            if (type.typeComparisonGroup
-                    != nodes[RIGHT].nodeDataTypes[i].typeComparisonGroup) {
+            if (!canCompare(session, type, nodes[RIGHT].nodeDataTypes[i])) {
                 throw Error.error(ErrorCode.X_42563);
             }
 

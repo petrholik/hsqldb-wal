@@ -1484,7 +1484,10 @@ public class Table extends TableBase implements SchemaObject {
             // a foreign key of an older version is still accepted
             if (!session.isProcessingScript()
                     && !session.isProcessingLog()
-                    && !ExpressionLogical.isSameComparison(type, otherType)) {
+                    && (!type.isSameComparisonGroup(otherType)
+                        || !ExpressionLogical.isSameComparison(
+                            type,
+                            otherType))) {
                 throw Error.error(ErrorCode.X_42562);
             }
         }

@@ -393,6 +393,14 @@ public abstract class Type implements SchemaObject, Cloneable {
         return typeComparisonGroup == otherType.typeComparisonGroup;
     }
 
+    /**
+     * Returns true if the values can be compared without a conversion. The
+     * elements of arrays are checked too.
+     */
+    public boolean isSameComparisonGroup(Type otherType) {
+        return typeComparisonGroup == otherType.typeComparisonGroup;
+    }
+
     public int arrayLimitCardinality() {
         return 0;
     }
