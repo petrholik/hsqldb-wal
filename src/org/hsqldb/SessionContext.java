@@ -105,6 +105,9 @@ public class SessionContext {
     OrderedHashMap<String, Table> sessionTables;
     OrderedHashMap<String, Table> popSessionTables;
 
+    // statements compiled before this point may use other session tables
+    long sessionTablesTimestamp;
+
     //
     public volatile Statement currentStatement;
     public volatile boolean   invalidStatement;

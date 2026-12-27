@@ -1038,6 +1038,24 @@ public class Session implements SessionInterface {
         return rowActionList.size();
     }
 
+    /**
+     * Returns the time of the last change of the schemas or of the tables of
+     * this session. The statements compiled before must be compiled again.
+     */
+    long getSchemaChangeTimestamp() {
+        return Math.max(
+            database.schemaManager.getSchemaChangeTimestamp(),
+            sessionContext.sessionTablesTimestamp);
+    }
+
+    /**
+     * Sets the timestamp after a table of this session is declared or dropped.
+     */
+    void setSessionTablesTimestamp() {
+        sessionContext.sessionTablesTimestamp =
+            database.txManager.getNextSystemChangeNumber();
+    }
+
     public long getTransactionSCN() {
         return transactionSCN;
     }
@@ -1342,7 +1360,7 @@ public class Session implements SessionInterface {
 
                 if (cs == null
                         || cs.compileTimestamp
-                           < database.schemaManager.schemaChangeTimestamp) {
+                           < getSchemaChangeTimestamp()) {
                     long csid = cmd.getStatementID();
 
                     cs = statementManager.getStatement(csid);
@@ -2034,7 +2052,7 @@ public class Session implements SessionInterface {
 
         if (cs == null
                 || cs.compileTimestamp
-                   < database.schemaManager.schemaChangeTimestamp) {
+                   < getSchemaChangeTimestamp()) {
             csid = cmd.getStatementID();
             cs   = statementManager.getStatement(csid);
 

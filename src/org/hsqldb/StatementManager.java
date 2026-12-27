@@ -154,7 +154,7 @@ public final class StatementManager {
         Statement statement = sw.statement;
 
         if (statement.getCompileTimestamp()
-                < database.schemaManager.getSchemaChangeTimestamp()) {
+                < session.getSchemaChangeTimestamp()) {
             Statement newStatement = recompileStatement(statement);
 
             if (newStatement == null) {
@@ -332,7 +332,7 @@ public final class StatementManager {
 
         if (wrapper != null) {
             if (wrapper.statement.getCompileTimestamp()
-                    < database.schemaManager.getSchemaChangeTimestamp()) {
+                    < session.getSchemaChangeTimestamp()) {
                 long statementID = wrapper.statement.getID();
 
                 try {

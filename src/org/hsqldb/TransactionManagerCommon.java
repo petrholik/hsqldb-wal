@@ -255,7 +255,7 @@ class TransactionManagerCommon {
     final Statement updateCurrentStatement(Session session, Statement cs) {
 
         if (cs.getCompileTimestamp()
-                < database.schemaManager.getSchemaChangeTimestamp()) {
+                < session.getSchemaChangeTimestamp()) {
             cs = session.statementManager.getStatement(cs);
 
             if (cs == null) {

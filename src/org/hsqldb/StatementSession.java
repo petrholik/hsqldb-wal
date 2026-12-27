@@ -871,6 +871,7 @@ public class StatementSession extends Statement {
 
                     try {
                         session.sessionContext.addSessionTable(table);
+                        session.setSessionTablesTimestamp();
                     } catch (HsqlException e) {
                         if (ifNotExists != null && ifNotExists.booleanValue()) {
                             return Result.updateZeroResult;
@@ -912,6 +913,7 @@ public class StatementSession extends Statement {
                 session.sessionData.persistentStoreCollection.removeStore(
                     table);
                 session.sessionContext.dropSessionTable(name.name);
+                session.setSessionTablesTimestamp();
 
                 return Result.updateZeroResult;
             }
