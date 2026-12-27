@@ -295,6 +295,7 @@ public class SchemaManager {
 
             schema.release();
             schemaMap.remove(name);
+            removeReferencesOfSchema(schema.getName());
 
             if (defaultSchemaHsqlName.name.equals(name)) {
                 schema = new Schema(
@@ -1977,6 +1978,35 @@ public class SchemaManager {
 
     private void removeReferencesTo(HsqlName referenced) {
         referenceMap.remove(referenced);
+    }
+
+    /**
+     * Removes the references to and from all objects of a dropped schema.
+     */
+    private void removeReferencesOfSchema(HsqlName schema) {
+
+        OrderedHashSet<HsqlName> keys = new OrderedHashSet<>();
+
+        keys.addAll(referenceMap.keySet());
+
+        for (int i = 0; i < keys.size(); i++) {
+            HsqlName referenced = keys.get(i);
+
+            if (referenced.schema == schema) {
+                removeReferencesTo(referenced);
+                continue;
+            }
+
+            OrderedHashSet<HsqlName> set = getReferencesTo(referenced);
+
+            for (int j = 0; j < set.size(); j++) {
+                HsqlName name = set.get(j);
+
+                if (name.schema == schema) {
+                    referenceMap.remove(referenced, name);
+                }
+            }
+        }
     }
 
     private void removeReferencesFrom(SchemaObject object) {
