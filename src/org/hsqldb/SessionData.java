@@ -570,8 +570,15 @@ public class SessionData {
      * Called by the session that performs a CHECKPOINT.
      */
     void collectHeldLobs(OrderedLongHashSet set) {
+
         for (Long id : heldLobs) {
             set.add(id);
+        }
+
+        for (Object value : session.sessionContext.getSessionVariableValues()) {
+            if (value instanceof LobData) {
+                set.add(((LobData) value).getId());
+            }
         }
     }
 

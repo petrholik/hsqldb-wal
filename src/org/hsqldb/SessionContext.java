@@ -68,6 +68,10 @@ public class SessionContext {
     //
     OrderedHashMap<String, ColumnSchema> sessionVariables;
     RangeVariable[]                      sessionVariablesRange;
+
+    // the values of the session variables, also read by other sessions
+    private volatile Object[] sessionVariableValues =
+        ValuePool.emptyObjectArray;
     RangeGroup[]                         sessionVariableRangeGroups;
 
     //
@@ -379,6 +383,11 @@ public class SessionContext {
 
         routineVariables        = vars;
         routineVariables[index] = variable.getDefaultValue(session);
+        sessionVariableValues   = vars;
+    }
+
+    Object[] getSessionVariableValues() {
+        return sessionVariableValues;
     }
 
     /** Returns true if the session has variables or tables of its own. */
