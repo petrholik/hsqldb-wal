@@ -1369,6 +1369,7 @@ public class StatementDML extends StatementDMQL {
 
             // for identity using global sequence
             session.sessionData.startRowProcessing();
+            baseTable.checkLobs(session, data, null);
             baseTable.insertSingleRow(session, store, data, null);
 
             if (updatableTableCheck != null) {
@@ -1438,6 +1439,7 @@ public class StatementDML extends StatementDMQL {
                 null);
         }
 
+        baseTable.checkLobs(session, data, null);
         baseTable.insertSingleRow(session, store, data, null);
         checkRowFilter(session, data, true);
         performIntegrityChecks(session, baseTable, null, data, null, false);
@@ -1739,6 +1741,8 @@ public class StatementDML extends StatementDMQL {
             if (data == null) {
                 continue;
             }
+
+            currentTable.checkLobs(session, data, row.getData());
 
             Row newRow = currentTable.insertSingleRow(
                 session,
@@ -2095,6 +2099,8 @@ public class StatementDML extends StatementDMQL {
                 if (data == null) {
                     continue;
                 }
+
+                currentTable.checkLobs(session, data, row.getData());
 
                 Row newRow = currentTable.insertSingleRow(
                     session,

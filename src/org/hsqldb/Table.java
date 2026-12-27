@@ -3155,6 +3155,38 @@ public class Table extends TableBase implements SchemaObject {
     }
 
     /**
+     * A row cannot be stored with a reference to a LOB that does not exist.
+     * A program can use the LOB of a row that was deleted. The LOB is removed
+     * by the next CHECKPOINT.
+     *
+     * @param oldData the values of the row before an UPDATE, or null
+     */
+    void checkLobs(Session session, Object[] data, Object[] oldData) {
+
+        if (!hasLobColumn) {
+            return;
+        }
+
+        for (int i = 0; i < columnCount; i++) {
+            if (!colTypes[i].isLobType() || data[i] == null) {
+                continue;
+            }
+
+            long id = ((LobData) data[i]).getId();
+
+            if (oldData != null
+                    && oldData[i] != null
+                    && ((LobData) oldData[i]).getId() == id) {
+                continue;
+            }
+
+            if (!session.database.lobManager.isLob(id)) {
+                throw Error.error(ErrorCode.X_0F502);
+            }
+        }
+    }
+
+    /**
      *  Mid level method for inserting single rows. Performs constraint checks and
      *  fires row level triggers.
      */

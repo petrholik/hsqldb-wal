@@ -447,6 +447,20 @@ public class LobManager {
         return data;
     }
 
+    /**
+     * Returns true if the LOB exists.
+     */
+    public boolean isLob(long lobID) {
+
+        writeLock.lock();
+
+        try {
+            return getLobHeader(lobID) != null;
+        } finally {
+            writeLock.unlock();
+        }
+    }
+
     public BlobData getBlob(long lobID) {
 
         writeLock.lock();
