@@ -96,6 +96,63 @@ public class RangeConditionTest extends TestCase {
     }
 
     /**
+     * A condition whose left side is a column of another table can not start
+     * a search in the index either, although that column has the same position
+     * as the indexed one.
+     */
+    public void testColumnOfAnotherTable() throws Exception {
+
+        String[] operators  = { "<", "<=", ">", ">=" };
+        String[] values     = {
+            "t.a + 0", "0 + t.a", "t.id + 1", "t.id - t.a", "t.a", "t.id"
+        };
+        String[] conditions = {
+            "t.id < 10", "10 > t.id", "t.id > 0", "t.id BETWEEN 1 AND 8",
+            "t.id IS NOT NULL", "t.id < u.n + 3"
+        };
+        String[] joins      = {
+            "u JOIN t ON ", "u LEFT JOIN t ON ", "t JOIN u ON ",
+            "t LEFT JOIN u ON ", "t RIGHT JOIN u ON ", "u, t WHERE "
+        };
+
+        st.execute("CREATE TABLE t(id INT PRIMARY KEY, a INT)");
+        st.execute("CREATE TABLE u(n INT PRIMARY KEY)");
+        st.execute("CREATE TABLE tplain(id INT, a INT)");
+        st.execute("CREATE TABLE uplain(n INT)");
+
+        for (String table : new String[]{ "", "plain" }) {
+            st.execute("INSERT INTO u" + table + " VALUES (0), (2), (5), (9)");
+            st.execute("INSERT INTO t" + table + " VALUES (1, 5), (2, 5),"
+                       + " (3, 5), (4, 0), (7, 9), (12, 3)");
+        }
+
+        assertEquals("[2 1, 2 2, 2 3]",
+                     rows("SELECT u.n, t.id FROM u JOIN t ON u.n < t.a + 0"
+                          + " AND t.id < 4 WHERE u.n = 2"));
+
+        for (String join : joins) {
+            String plain = join.replace("u ", "uplain u ")
+                               .replace("t ", "tplain t ")
+                               .replace("u,", "uplain u,");
+
+            for (String operator : operators) {
+                for (String value : values) {
+                    for (String condition : conditions) {
+                        String on = "u.n " + operator + " " + value + " AND "
+                                    + condition;
+
+                        assertEquals(join + on,
+                                     rows("SELECT u.n, t.id FROM " + plain
+                                          + on),
+                                     rows("SELECT u.n, t.id FROM " + join
+                                          + on));
+                    }
+                }
+            }
+        }
+    }
+
+    /**
      * Each statement must do the same on a table with an index and on one
      * without any.
      */
