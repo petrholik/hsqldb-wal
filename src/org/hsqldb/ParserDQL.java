@@ -5346,6 +5346,9 @@ public class ParserDQL extends ParserBase {
         }
 
         read();
+
+        boolean isQuery = getTokenTypeAfterQuery() != -1;
+
         readThis(Tokens.OPENBRACKET);
 
         int position = getPosition();
@@ -5360,21 +5363,17 @@ public class ParserDQL extends ParserBase {
                 readCloseBrackets(brackets);
                 break;
 
-            case Tokens.WITH :
-            case Tokens.TABLE :
-            case Tokens.VALUES :
-            case Tokens.SELECT :
-                rewind(position);
-
-                TableDerived td = XreadSubqueryTableBody(OpTypes.IN);
-
-                e = new Expression(OpTypes.TABLE_SUBQUERY, td);
-
-                readThis(Tokens.CLOSEBRACKET);
-                break;
-
             default :
                 rewind(position);
+
+                if (isQuery) {
+                    TableDerived td = XreadSubqueryTableBody(OpTypes.IN);
+
+                    e = new Expression(OpTypes.TABLE_SUBQUERY, td);
+
+                    readThis(Tokens.CLOSEBRACKET);
+                    break;
+                }
 
                 e = readAggregateExpression(tokenType);
 
@@ -5395,6 +5394,9 @@ public class ParserDQL extends ParserBase {
         Expression e      = null;
 
         read();
+
+        boolean isQuery = getTokenTypeAfterQuery() != -1;
+
         readThis(Tokens.OPENBRACKET);
 
         int position = getPosition();
@@ -5409,22 +5411,17 @@ public class ParserDQL extends ParserBase {
                 readCloseBrackets(brackets);
                 break;
 
-            case Tokens.WITH :
-            case Tokens.TABLE :
-            case Tokens.VALUES :
-            case Tokens.SELECT : {
-                rewind(position);
-
-                TableDerived td = XreadSubqueryTableBody(OpTypes.IN);
-
-                e = new Expression(OpTypes.TABLE_SUBQUERY, td);
-
-                readThis(Tokens.CLOSEBRACKET);
-                break;
-            }
-
             default : {
                 rewind(position);
+
+                if (isQuery) {
+                    TableDerived td = XreadSubqueryTableBody(OpTypes.IN);
+
+                    e = new Expression(OpTypes.TABLE_SUBQUERY, td);
+
+                    readThis(Tokens.CLOSEBRACKET);
+                    break;
+                }
 
                 e = XreadInValueListConstructor(degree);
 
@@ -6342,10 +6339,12 @@ public class ParserDQL extends ParserBase {
         Expression r = null;
 
         while (true) {
-            int        brackets = readOpenBrackets();
-            Expression e        = readRow();
+            boolean    inBrackets = readIfThis(Tokens.OPENBRACKET);
+            Expression e          = readRow();
 
-            readCloseBrackets(brackets);
+            if (inBrackets) {
+                readThis(Tokens.CLOSEBRACKET);
+            }
 
             if (r == null) {
                 r = new Expression(OpTypes.ROW, new Expression[]{ e });
@@ -8210,6 +8209,84 @@ public class ParserDQL extends ParserBase {
         StatementDMQL cs = new StatementQuery(session, select, compileContext);
 
         return cs;
+    }
+
+    /**
+     * Looks at the brackets that begin at the current token. When all of them
+     * is a query, returns the type of the token after the brackets. Returns -1
+     * for a value or a row that can begin with a subquery, such as
+     * ((SELECT ...) + 1, 2).
+     */
+    int getTokenTypeAfterQuery() {
+
+        int position = getPosition();
+        int first    = readOpenBrackets();
+        int depth    = first;
+        int result   = -1;
+
+        switch (token.tokenType) {
+
+            case Tokens.WITH :
+            case Tokens.TABLE :
+            case Tokens.VALUES :
+            case Tokens.SELECT :
+                break;
+
+            default :
+                first = 0;
+        }
+
+        // first is the number of the brackets before the query still open
+        while (first > 0) {
+            if (token.tokenType == Tokens.X_ENDPARSE) {
+
+                // reported when the query is read
+                result = token.tokenType;
+                break;
+            }
+
+            if (token.tokenType == Tokens.OPENBRACKET) {
+                depth++;
+            } else if (token.tokenType == Tokens.CLOSEBRACKET) {
+                depth--;
+            }
+
+            read();
+
+            if (depth >= first) {
+                continue;
+            }
+
+            first = depth;
+
+            if (first == 0) {
+                result = token.tokenType;
+                break;
+            }
+
+            switch (token.tokenType) {
+
+                case Tokens.CLOSEBRACKET :
+                case Tokens.UNION :
+                case Tokens.EXCEPT :
+                case Tokens.INTERSECT :
+                case Tokens.MINUS_EXCEPT :
+                case Tokens.ORDER :
+                case Tokens.LIMIT :
+                case Tokens.OFFSET :
+                case Tokens.FETCH :
+                    continue;
+
+                default :
+
+                    // an operator or a comma
+                    first = 0;
+            }
+        }
+
+        rewind(position);
+
+        return result;
     }
 
     int readCloseBrackets(int limit) {

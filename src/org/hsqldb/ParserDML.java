@@ -1156,39 +1156,14 @@ public class ParserDML extends ParserDQL {
 
             readThis(Tokens.EQUALS_OP);
 
-            int position = getPosition();
-            int brackets = readOpenBrackets();
+            compileContext.setOuterRanges(rangeGroups);
 
-            if (token.tokenType == Tokens.SELECT) {
-                rewind(position);
-                compileContext.setOuterRanges(rangeGroups);
+            Expression query = readSetClauseQueryOrNull(degree);
 
-                TableDerived td = XreadSubqueryTableBody(OpTypes.ROW_SUBQUERY);
-                QueryExpression qe = td.getQueryExpression();
-
-                qe.setReturningResult();
-
-                if (degree != qe.getColumnCount()) {
-                    throw Error.error(ErrorCode.X_42546);
-                }
-
-                Expression e = new Expression(OpTypes.ROW_SUBQUERY, td);
-
-                expressions.add(e);
-
-                if (token.tokenType == Tokens.COMMA) {
-                    read();
-                    continue;
-                }
-
-                break;
-            }
-
-            if (brackets > 0) {
-                rewind(position);
-            }
-
-            if (degree > 1) {
+            if (query != null) {
+                expressions.add(query);
+            } else if (degree > 1) {
+                readIfThis(Tokens.ROW);
                 readThis(Tokens.OPENBRACKET);
 
                 Expression e = readRow();
@@ -1217,6 +1192,80 @@ public class ParserDML extends ParserDQL {
 
             break;
         }
+    }
+
+    /**
+     * Reads the query of a set clause. Returns null for a value or a row,
+     * which can begin with a subquery.
+     */
+    private Expression readSetClauseQueryOrNull(int degree) {
+
+        int     position   = getPosition();
+        boolean inBrackets = false;
+
+        if (token.tokenType == Tokens.OPENBRACKET) {
+            switch (getTokenTypeAfterQuery()) {
+
+                case -1 :
+                    return null;
+
+                case Tokens.UNION :
+                case Tokens.EXCEPT :
+                case Tokens.INTERSECT :
+                case Tokens.MINUS_EXCEPT :
+                case Tokens.ORDER :
+                case Tokens.OFFSET :
+                case Tokens.FETCH :
+
+                    // the brackets are the first part of a query
+                    break;
+
+                case Tokens.X_ENDPARSE :
+                case Tokens.COMMA :
+                case Tokens.SEMICOLON :
+                case Tokens.LIMIT :
+                case Tokens.WHEN :
+                case Tokens.WHERE :
+                    inBrackets = true;
+                    break;
+
+                default :
+                    if (degree == 1) {
+                        Expression e = XreadValueExpression();
+
+                        rewind(position);
+
+                        if (e.opType != OpTypes.SCALAR_SUBQUERY
+                                && e.opType != OpTypes.ROW_SUBQUERY) {
+                            return null;
+                        }
+                    }
+
+                    inBrackets = true;
+            }
+        } else if (token.tokenType != Tokens.SELECT) {
+            return null;
+        }
+
+        // a LIMIT after the brackets belongs to the UPDATE
+        if (inBrackets) {
+            readThis(Tokens.OPENBRACKET);
+        }
+
+        TableDerived    td = XreadSubqueryTableBody(OpTypes.ROW_SUBQUERY);
+        QueryExpression qe = td.getQueryExpression();
+
+        if (inBrackets) {
+            readThis(Tokens.CLOSEBRACKET);
+        }
+
+        qe.setReturningResult();
+
+        if (degree != qe.getColumnCount()) {
+            throw Error.error(ErrorCode.X_42546);
+        }
+
+        return new Expression(OpTypes.ROW_SUBQUERY, td);
     }
 
     void readOnDuplicateClauseList(
