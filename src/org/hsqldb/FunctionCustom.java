@@ -3354,12 +3354,10 @@ public class FunctionCustom extends FunctionSQL {
                             }
                         }
 
-                        if (nodes[0].dataType == null) {
-                            nodes[0].dataType = Type.SQL_DECIMAL;
-                        }
-
-                        if (nodes[0].dataType.isNumberType()) {
-                            nodes[0].dataType = Type.SQL_DECIMAL;
+                        // the value of the parameter can have a fraction
+                        if (nodes[0].dataType == null
+                                || nodes[0].dataType.isNumberType()) {
+                            nodes[0].dataType = Type.SQL_DECIMAL_DEFAULT;
                         }
                     } else {
                         if (nodes[1].dataType == null) {
@@ -3367,7 +3365,7 @@ public class FunctionCustom extends FunctionSQL {
                         }
 
                         if (nodes[1].dataType.isNumberType()) {
-                            nodes[0].dataType = Type.SQL_DECIMAL;
+                            nodes[0].dataType = Type.SQL_DECIMAL_DEFAULT;
                         } else {
                             nodes[0].dataType = Type.SQL_TIMESTAMP;
                         }
@@ -3411,7 +3409,7 @@ public class FunctionCustom extends FunctionSQL {
                 Number offset = null;
 
                 if (nodes[0].dataType == null) {
-                    throw Error.error(ErrorCode.X_42567);
+                    nodes[0].dataType = Type.SQL_DECIMAL_DEFAULT;
                 }
 
                 if (!nodes[0].dataType.isNumberType()) {

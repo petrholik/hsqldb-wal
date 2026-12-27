@@ -453,6 +453,13 @@ public class ExpressionArithmetic extends Expression {
 
                         break;
 
+                    case OpTypes.MULTIPLY :
+                        if (nodes[RIGHT].dataType.isIntervalType()) {
+                            nodes[LEFT].dataType = Type.SQL_DECIMAL_DEFAULT;
+                        }
+
+                        break;
+
                     default :
                 }
             }
@@ -470,7 +477,7 @@ public class ExpressionArithmetic extends Expression {
                 case OpTypes.MULTIPLY :
                 case OpTypes.DIVIDE :
                     if (nodes[LEFT].dataType.isIntervalType()) {
-                        nodes[RIGHT].dataType = Type.SQL_DECIMAL;
+                        nodes[RIGHT].dataType = Type.SQL_DECIMAL_DEFAULT;
                     } else {
                         nodes[RIGHT].dataType = nodes[LEFT].dataType;
                     }

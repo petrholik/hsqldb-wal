@@ -106,7 +106,7 @@ public class ParameterPositionTest extends TestCase {
         "SELECT OVERLAY(s PLACING {'x'} FROM {2} FOR {3}) FROM t",
         "SELECT POSITION({'c'} IN s) FROM t",
         "SELECT ROUND(a, {-1}), TRUNC(a, {-1}) FROM t",
-        "SELECT ROUND({12.5}, {-1}) FROM t",
+        "SELECT CAST(ROUND({12.5}, {-1}) AS DECIMAL(5,1)) FROM t",
         "SELECT REGEXP_REPLACE(s, {'c'}), REGEXP_REPLACE(s, {'c'}, 'x') FROM t",
         "SELECT TO_CHAR(d, {'YYYY'}) FROM t",
         "SELECT ADD_MONTHS(d, {1}) FROM t",

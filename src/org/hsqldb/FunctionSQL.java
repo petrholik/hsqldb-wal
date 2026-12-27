@@ -1499,16 +1499,14 @@ public class FunctionSQL extends Expression {
             }
 
             case FUNC_POWER : {
+
+                // a parameter can have a fraction in POWER(?, 2) too
                 if (nodes[0].dataType == null) {
-                    nodes[0].dataType = nodes[1].dataType;
+                    nodes[0].dataType = Type.SQL_DOUBLE;
                 }
 
                 if (nodes[1].dataType == null) {
-                    nodes[1].dataType = nodes[0].dataType;
-                }
-
-                if (nodes[0].dataType == null) {
-                    throw Error.error(ErrorCode.X_42567);
+                    nodes[1].dataType = Type.SQL_DOUBLE;
                 }
 
                 if (!nodes[0].dataType.isNumberType()
