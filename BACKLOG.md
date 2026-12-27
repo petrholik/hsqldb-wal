@@ -172,6 +172,14 @@ Candidates to report to HSQLDB, each with its test:
   r6866 for two columns of the same table, but a column of another table with the
   same position is still taken for one of the same row, so a join loses rows
   (`RangeConditionTest.testColumnOfAnotherTable`).
+- A session that is closed sets its user to null while other sessions look at it:
+  `DROP SCHEMA`, `DROP USER` and a query on SYSTEM_SESSIONS fail with a
+  NullPointerException. `DROP SCHEMA` has dropped the schema then, but it is not
+  in the log, so the replay after a crash can stop. Same in r6863
+  (`SessionListTest`).
+- `ALTER USER ... SET` and `DECLARE` do not wait for other sessions and can be
+  logged after the statement that drops the user, the schema or the type. The
+  replay stops there. Same in r6863 (`StatementAfterDropTest`).
 
 ## Known upstream behaviour
 

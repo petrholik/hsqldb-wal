@@ -103,8 +103,9 @@ with `hsqldb.nio_data_file=false`.
 ## Bugs fixed
 
 The [changelog](CHANGELOG.md) has the same list by version, with the commit and the test
-of each bug. Version wal.12 fixes 337 more bugs. They are only in the changelog, the most
-serious ones first, together with the changes to check in your SQL before you use it.
+of each bug. Version wal.12 fixes 337 more bugs and wal.13 three more. They are only in
+the changelog, the most serious ones first, together with the changes to check in your
+SQL before you use them.
 
 ### Lost or damaged data
 

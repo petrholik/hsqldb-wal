@@ -3,6 +3,34 @@
 The changes of HSQLDB-WAL against the original HSQLDB. Each item has its commit and
 its test. Unless it says otherwise, a fixed bug is in the original HSQLDB too.
 
+## 2.7.5-wal.13 (2026-12-27)
+
+### Lost or damaged data
+
+- **The replay of the log stopped when a schema had been dropped while another session
+  used it.** This bug is not in the original HSQLDB, only in this fork from wal.1 to
+  wal.12. After a crash, all that was written later was lost in two cases: `SET SCHEMA`
+  of one session and `DROP SCHEMA` or `ALTER SCHEMA ... RENAME` of another one ran at
+  the same time, or a schema was dropped and created again and a session that had used
+  it set it again with `SET SCHEMA 'N'`. This version replays the log of an older
+  one correctly.
+  ([d806d57](https://github.com/petrholik/hsqldb-wal/commit/d806d57), `SessionSchemaReplayTest`)
+- **`DROP SCHEMA` failed when another connection was closed at that moment.** The schema
+  was dropped, but the statement was not written to the log. After a crash, the replay
+  stopped when the schema was created again, and all that was written later was lost.
+  A query on `INFORMATION_SCHEMA.SYSTEM_SESSIONS` and `DROP USER` could fail in the
+  same way, without a loss of data.
+  ([96b9e54](https://github.com/petrholik/hsqldb-wal/commit/96b9e54), `SessionListTest`)
+- **`ALTER USER ... SET` or `DECLARE` at the same time as a `DROP` in another session.**
+  The statement was written to the log after the one that dropped the user, the schema
+  or the type. Its replay after a crash failed, and all that was written later was lost.
+  ([369cbcf](https://github.com/petrholik/hsqldb-wal/commit/369cbcf), `StatementAfterDropTest`)
+
+### Tests
+
+- Some tests expected that a statement of another thread starts within 150 ms, so they
+  failed on a computer with few processor cores.
+
 ## 2.7.5-wal.12 (2026-12-27)
 
 Most of the bugs below are in the original HSQLDB too, and wal.11 has them as well. A few
