@@ -67,6 +67,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.SortedMap;
@@ -1693,12 +1694,13 @@ public class SqlFile {
                             // dsvColSplitter.  Going with former, since the
                             // latter should not need to be set for eXporting
                             // (only importing).
-                                skipCols.add(s.trim().toLowerCase());
+                                skipCols.add(
+                                    s.trim().toLowerCase(Locale.ENGLISH));
                             }
                             ResultSetMetaData rsmd = rs.getMetaData();
                             for (int i = 1; i <= rsmd.getColumnCount(); i++) {
                                 if (!skipCols.remove(rsmd.getColumnName(i)
-                                        .toLowerCase()))
+                                        .toLowerCase(Locale.ENGLISH)))
                                     colList.add(i);
                             }
                             if (colList.size() < 1)
@@ -3338,7 +3340,9 @@ public class SqlFile {
         /*
          * Doing case-sensitive filters now, for greater portability.
         String                    filter = ((inFilter == null)
-                                          ? null : inFilter.toUpperCase());
+                                          ? null
+                                          : inFilter.toUpperCase(
+                                              Locale.ENGLISH));
          */
         String filter = inFilter;
 
@@ -4562,7 +4566,9 @@ public class SqlFile {
             "Somehow got to 'describe' even though we have no Conn";
         /*
          * Doing case-sensitive filters now, for greater portability.
-        String filter = ((inFilter == null) ? null : inFilter.toUpperCase());
+        String filter = ((inFilter == null) ? null
+                                            : inFilter.toUpperCase(
+                                                Locale.ENGLISH));
          */
         Pattern   filter = null;
         boolean   filterMatchesAll = false;  // match filter against all cols.
@@ -5449,7 +5455,7 @@ public class SqlFile {
                 if (!matcher.matches())
                     throw new SqlToolError(
                             SqltoolRB.dsv_constcols_nullcol.getString());
-                constColMap.put(matcher.group(1).toLowerCase(),
+                constColMap.put(matcher.group(1).toLowerCase(Locale.ENGLISH),
                         ((matcher.groupCount() < 2 || matcher.group(2) == null)
                         ? "" : matcher.group(2)));
             }
@@ -5460,7 +5466,7 @@ public class SqlFile {
             // Must be specified in DSV style.
             skipCols = new HashSet<>();
             for (String skipCol : dsvSkipCols.split(dsvColSplitter, -1))
-                skipCols.add(skipCol.trim().toLowerCase());
+                skipCols.add(skipCol.trim().toLowerCase(Locale.ENGLISH));
         }
 
         FileRecordReader dsvReader;
@@ -5554,7 +5560,7 @@ public class SqlFile {
                 throw new SqlToolError(SqltoolRB.dsv_nocolheader.getString(
                         headerList.size() + 1, lineCount));
 
-            colName = col.trim().toLowerCase();
+            colName = col.trim().toLowerCase(Locale.ENGLISH);
             if (colName.equals("-")
                         || (skipCols != null
                                 && skipCols.remove(colName))
@@ -5563,10 +5569,10 @@ public class SqlFile {
                 colName = null;
             headerList.add(colName);
             if (colName == null) continue;
-            if (usedCols.contains(colName.toLowerCase()))
+            if (usedCols.contains(colName.toLowerCase(Locale.ENGLISH)))
                 throw new SqlToolError(
                         SqltoolRB.import_col_dup.getString(colName));
-            usedCols.add(colName.toLowerCase());
+            usedCols.add(colName.toLowerCase(Locale.ENGLISH));
         }
         if (skipCols != null && skipCols.size() > 0)
             throw new SqlToolError(SqltoolRB.dsv_skipcols_missing.getString(

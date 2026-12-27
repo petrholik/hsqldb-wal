@@ -356,7 +356,7 @@ public class DatabaseManagerSwing extends JFrame
 
         for (int i = 0; i < arg.length; i++) {
             currentArg = arg[i];
-            lowerArg   = arg[i].toLowerCase();
+            lowerArg   = arg[i].toLowerCase(Locale.ENGLISH);
 
             if (lowerArg.startsWith("--")) {
                 lowerArg = lowerArg.substring(1);
@@ -2157,7 +2157,8 @@ public class DatabaseManagerSwing extends JFrame
     private String quoteObjectName(String name) {
 
 /*
-        if (name.toUpperCase().equals(name) && name.indexOf(' ') < 0) {
+        if (name.toUpperCase(Locale.ENGLISH).equals(name)
+                && name.indexOf(' ') < 0) {
             return name;
         }
 */

@@ -42,6 +42,7 @@ import java.net.UnknownHostException;
 import java.sql.DriverManager;
 
 import java.util.Enumeration;
+import java.util.Locale;
 import java.util.Properties;
 import java.util.StringTokenizer;
 import java.util.concurrent.CountDownLatch;
@@ -1931,7 +1932,8 @@ public class Server implements HsqlSocketRequestHandler, Notified {
                 continue;
             }
 
-            String alias = serverProperties.getProperty(key).toLowerCase();
+            String alias = serverProperties.getProperty(key)
+                                           .toLowerCase(Locale.ENGLISH);
 
             if (!aliasSet.add(alias)) {
                 printWithThread("duplicate alias: " + alias);

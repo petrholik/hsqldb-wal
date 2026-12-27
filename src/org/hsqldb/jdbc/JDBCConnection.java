@@ -61,6 +61,7 @@ import java.sql.Struct;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.TimeZone;
@@ -2929,7 +2930,7 @@ public class JDBCConnection implements Connection {
             Object[] elements)
             throws SQLException {
 
-        String name       = typeName.trim().toUpperCase();
+        String name       = typeName.trim().toUpperCase(Locale.ENGLISH);
         int    typeNumber = Type.getTypeNr(name);
 
         if (typeNumber == Integer.MIN_VALUE) {

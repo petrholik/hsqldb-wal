@@ -36,6 +36,8 @@ import java.io.StringWriter;
 
 import java.text.SimpleDateFormat;
 
+import java.util.Locale;
+
 import java.util.Date;
 import java.util.logging.Formatter;
 import java.util.logging.LogRecord;
@@ -57,7 +59,8 @@ public class BasicTextJdkLogFormatter extends Formatter {
     public static final String LS       = System.getProperty("line.separator");
     protected boolean          withTime = true;
     protected SimpleDateFormat sdf = new SimpleDateFormat(
-        "yyyy-MM-dd'T'HH:mm:ss.SSSZ");
+        "yyyy-MM-dd'T'HH:mm:ss.SSSZ",
+        Locale.ENGLISH);
 
     public BasicTextJdkLogFormatter(boolean withTime) {
         this.withTime = withTime;

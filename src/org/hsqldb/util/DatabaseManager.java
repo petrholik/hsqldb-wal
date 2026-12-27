@@ -44,6 +44,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 
 import java.util.ArrayList;
+import java.util.Locale;
 
 import java.awt.BorderLayout;
 import java.awt.Button;
@@ -264,7 +265,7 @@ public class DatabaseManager extends Panel
 
         for (int i = 0; i < arg.length; i++) {
             currentArg = arg[i];
-            lowerArg   = arg[i].toLowerCase();
+            lowerArg   = arg[i].toLowerCase(Locale.ENGLISH);
 
             if (lowerArg.startsWith("--")) {
                 lowerArg = lowerArg.substring(1);

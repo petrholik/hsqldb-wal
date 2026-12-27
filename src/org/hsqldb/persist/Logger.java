@@ -1969,7 +1969,8 @@ public class Logger implements EventLogInterface {
             String.valueOf(propNioMaxSize / (1024 * 1024)));
         map.put(
             HsqlDatabaseProperties.hsqldb_script_format,
-            ScriptWriterBase.LIST_SCRIPT_FORMATS[propScriptFormat].toLowerCase());
+            ScriptWriterBase.LIST_SCRIPT_FORMATS[propScriptFormat].toLowerCase(
+                Locale.ENGLISH));
         map.put(
             HsqlDatabaseProperties.hsqldb_temp_directory,
             tempDirectoryPath);
@@ -2552,7 +2553,8 @@ public class Logger implements EventLogInterface {
     }
 
     public SimpleDateFormat fileDateFormat = new SimpleDateFormat(
-        "yyyyMMdd'T'HHmmss");
+        "yyyyMMdd'T'HHmmss",
+        Locale.ENGLISH);
     private static final char runtimeFileDelim = System.getProperty(
         "file.separator")
             .charAt(0);

@@ -79,6 +79,7 @@ import java.io.IOException;
 import java.net.Socket;
 import java.net.SocketException;
 
+import java.util.Locale;
 import java.util.concurrent.atomic.AtomicLong;
 
 import org.hsqldb.ClientConnection;
@@ -635,7 +636,7 @@ class ServerConnection implements Runnable {
                     }
 
                     /* ******************************************* */
-                    String normalized = sql.trim().toLowerCase();
+                    String normalized = sql.trim().toLowerCase(Locale.ENGLISH);
 
                     if (server.isTrace()) {
                         server.printWithThread("Received query (" + sql + ')');
@@ -1958,7 +1959,7 @@ class ServerConnection implements Runnable {
     throws RecoverableOdbcFailure, IOException {
 
         String statement = inStatement;
-        String norm      = statement.trim().toLowerCase();
+        String norm      = statement.trim().toLowerCase(Locale.ENGLISH);
 
         if (norm.startsWith("release ")
                 && !norm.startsWith("release savepoint")) {

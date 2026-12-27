@@ -39,6 +39,7 @@ import java.io.IOException;
 import java.io.PipedInputStream;
 import java.io.PipedOutputStream;
 import java.text.SimpleDateFormat;
+import java.util.Locale;
 import java.util.regex.Pattern;
 
 /**
@@ -482,7 +483,7 @@ public class TarReader {
         }
 
         protected SimpleDateFormat sdf =
-            new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss");
+            new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.ENGLISH);
 
         /**
          * @param rawHeader  May be longer than 512 bytes, but the first 512

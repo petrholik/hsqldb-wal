@@ -42,6 +42,7 @@ import java.net.URL;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 
 import org.hsqldb.cmdline.sqltool.Token;
@@ -238,7 +239,7 @@ public class SqlTool {
             }
 
             if (lowerCaseKeys) {
-                var = var.toLowerCase();
+                var = var.toLowerCase(Locale.ENGLISH);
             }
 
             varMap.put(var, val);
@@ -330,7 +331,7 @@ public class SqlTool {
                     break;             // "--"
                 }
 
-                parameter = arg[i].substring(2).toLowerCase();
+                parameter = arg[i].substring(2).toLowerCase(Locale.ENGLISH);
 
                 if (parameter.equals("help")) {
                     System.out.println(SqltoolRB.SqlTool_syntax.getString(

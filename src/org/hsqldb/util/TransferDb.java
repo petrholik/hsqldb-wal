@@ -40,6 +40,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Types;
 
+import java.util.Locale;
 import java.util.Vector;
 
 // fredt@users 20020215 - patch 516309 by Nicolas Bazin - enhancements
@@ -75,7 +76,8 @@ class TransferDb extends DataAccessPoint {
                 if (productLowerName == null) {
                     productLowerName = "";
                 } else {
-                    productLowerName = productLowerName.toLowerCase();
+                    productLowerName = productLowerName.toLowerCase(
+                        Locale.ENGLISH);
                 }
 
                 helper = HelperFactory.getHelper(productLowerName);

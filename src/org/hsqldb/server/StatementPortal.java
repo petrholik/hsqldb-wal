@@ -31,6 +31,7 @@
 
 package org.hsqldb.server;
 
+import java.util.Locale;
 import java.util.Map;
 
 import org.hsqldb.Session;
@@ -79,7 +80,7 @@ class StatementPortal {
             throws RecoverableOdbcFailure {
 
         this.handle        = handle;
-        lcQuery            = odbcPs.query.toLowerCase();
+        lcQuery            = odbcPs.query.toLowerCase(Locale.ENGLISH);
         ackResult          = odbcPs.ackResult;
         session            = odbcPs.session;
         this.containingMap = containingMap;

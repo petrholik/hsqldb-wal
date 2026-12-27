@@ -46,6 +46,8 @@ import java.nio.ByteBuffer;
 import java.nio.charset.Charset;
 import java.nio.charset.CharsetDecoder;
 
+import java.util.Locale;
+
 import org.hsqldb.DatabaseManager;
 import org.hsqldb.Session;
 import org.hsqldb.error.Error;
@@ -158,7 +160,7 @@ class WebServerConnection implements Runnable {
 
         // first search user-specified mapping
         if (pos >= 0) {
-            key      = name.substring(pos).toLowerCase();
+            key      = name.substring(pos).toLowerCase(Locale.ENGLISH);
             mimeType = server.serverProperties.getProperty(key);
         }
 

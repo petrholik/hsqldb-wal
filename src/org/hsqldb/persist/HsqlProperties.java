@@ -38,6 +38,7 @@ import java.io.OutputStream;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.List;
+import java.util.Locale;
 import java.util.Properties;
 
 import org.hsqldb.error.Error;
@@ -521,7 +522,7 @@ public class HsqlProperties {
             PropertyMeta meta) {
 
         if (meta.propClass.equals("Boolean")) {
-            value = value.toLowerCase();
+            value = value.toLowerCase(Locale.ENGLISH);
 
             if (value.equals("true") || value.equals("false")) {
                 return null;

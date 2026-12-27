@@ -31,6 +31,8 @@
 
 package org.hsqldb;
 
+import java.util.Locale;
+
 import org.hsqldb.HsqlNameManager.HsqlName;
 import org.hsqldb.ParserDQL.CompileContext;
 import org.hsqldb.RangeGroup.RangeGroupSimple;
@@ -642,7 +644,8 @@ public class StatementDML extends StatementDMQL {
 
                 for (int i = 0; i < generatedIndexes.length; i++) {
                     if (generatedIndexes[i] < 0) {
-                        String upperName = columnNames[i].toUpperCase();
+                        String upperName = columnNames[i].toUpperCase(
+                            Locale.ENGLISH);
 
                         generatedIndexes[i] = baseTable.findColumn(upperName);
 

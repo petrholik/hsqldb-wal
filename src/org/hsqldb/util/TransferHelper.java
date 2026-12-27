@@ -38,6 +38,7 @@ import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
 
 import java.util.Hashtable;
+import java.util.Locale;
 
 /**
  * Base class for conversion from a different databases
@@ -85,7 +86,7 @@ class TransferHelper {
             return id;
         }
 
-        if (!id.toUpperCase().equals(id)) {
+        if (!id.toUpperCase(Locale.ENGLISH).equals(id)) {
             return (quote + id + quote);
         }
 

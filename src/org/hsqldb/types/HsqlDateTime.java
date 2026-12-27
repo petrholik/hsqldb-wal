@@ -463,7 +463,8 @@ public class HsqlDateTime {
 
         private Date date = new Date();
         private SimpleDateFormat dateFormat = new SimpleDateFormat(
-            sdftsSysPattern);
+            sdftsSysPattern,
+            defaultLocale);
 
         public SystemTimeString() {
 

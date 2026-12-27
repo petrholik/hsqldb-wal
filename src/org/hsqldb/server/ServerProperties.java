@@ -36,6 +36,7 @@ import java.io.FileInputStream;
 import java.io.IOException;
 
 import java.util.Enumeration;
+import java.util.Locale;
 
 import org.hsqldb.lib.HashMap;
 import org.hsqldb.lib.IntKeyHashMap;
@@ -253,7 +254,8 @@ public class ServerProperties extends HsqlProperties {
         }
 
         if (meta.propName.equals(sc_key_dbname)) {
-            String alias    = stringProps.getProperty(key).toLowerCase();
+            String alias    = stringProps.getProperty(key)
+                                         .toLowerCase(Locale.ENGLISH);
             Object existing = idToAliasMap.put(dbNumber, alias);
 
             if (existing != null) {

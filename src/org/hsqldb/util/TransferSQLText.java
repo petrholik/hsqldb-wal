@@ -41,6 +41,7 @@ import java.sql.SQLException;
 
 import java.util.Enumeration;
 import java.util.Hashtable;
+import java.util.Locale;
 import java.util.NoSuchElementException;
 import java.util.StringTokenizer;
 import java.util.Vector;
@@ -274,7 +275,7 @@ class TransferSQLText extends DataAccessPoint {
                 }
 
                 columnDef.columnType = stbuff.substring(0, nextPos)
-                                             .toUpperCase();
+                                             .toUpperCase(Locale.ENGLISH);
                 stbuff        = stbuff.substring(nextPos);
                 columnDef.len += nextPos;
                 nextPos       = 0;
@@ -328,7 +329,7 @@ class TransferSQLText extends DataAccessPoint {
             columnName = cDef.columnName;
             columnType = cDef.columnType;
 
-            if (columnName.toUpperCase().contains("CONSTRAINT")) {
+            if (columnName.toUpperCase(Locale.ENGLISH).contains("CONSTRAINT")) {
                 translatedLine += CreateLine.substring(
                     currentPos,
                     currentPos + cDef.len) + ",";
@@ -407,7 +408,7 @@ class TransferSQLText extends DataAccessPoint {
                     continue;
                 }
 
-                Token = Tokenizer.nextToken().toUpperCase();
+                Token = Tokenizer.nextToken().toUpperCase(Locale.ENGLISH);
 
                 if (Token.equals("TABLE") || Token.equals("VIEW")) {
                     try {
@@ -506,14 +507,16 @@ class TransferSQLText extends DataAccessPoint {
                         }
 
                         name  = Tokenizer.nextToken();
-                        Token = Tokenizer.nextToken().toUpperCase();
+                        Token = Tokenizer.nextToken().toUpperCase(
+                            Locale.ENGLISH);
 
                         if (!Token.equals("ADD")) {
                             continue;
                         }
 
                         do {
-                            Token = Tokenizer.nextToken().toUpperCase();
+                            Token = Tokenizer.nextToken().toUpperCase(
+                                Locale.ENGLISH);
                         } while (!Token.equals("CONSTRAINT"));
 
                         if ((relatedTable = (TransferTable) DbStmts.get(name))
@@ -547,7 +550,7 @@ class TransferSQLText extends DataAccessPoint {
                     continue;
                 }
 
-                Token = Tokenizer.nextToken().toUpperCase();
+                Token = Tokenizer.nextToken().toUpperCase(Locale.ENGLISH);
 
                 if (Token.equals("TABLE") || Token.equals("VIEW")) {
                     try {
@@ -825,7 +828,8 @@ class TransferSQLText extends DataAccessPoint {
                             Token = Tokenizer.nextToken(" =");
 
                             try {
-                                iType = JDBCT.toInt(Token.toUpperCase());
+                                iType = JDBCT.toInt(
+                                    Token.toUpperCase(Locale.ENGLISH));
                             } catch (Exception e) {
                                 throw new DataAccessPointException(
                                     "Unknown type: " + Token);
