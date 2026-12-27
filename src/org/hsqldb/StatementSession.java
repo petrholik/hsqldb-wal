@@ -472,13 +472,7 @@ public class StatementSession extends Statement {
                            == null) {
                     session.resetTimeZone();
 
-                    Result result = Result.newUpdateZeroResult();
-                    Result attribute = session.getSetAttributeResult(
-                        Attributes.INFO_TIMEZONE);
-
-                    result.addChainedResult(attribute);
-
-                    return result;
+                    return Result.updateZeroResult;
                 }
 
                 try {
@@ -529,13 +523,7 @@ public class StatementSession extends Statement {
 
                         session.setTimeZone(zone);
 
-                        Result result = Result.newUpdateZeroResult();
-                        Result attribute = session.getSetAttributeResult(
-                            Attributes.INFO_TIMEZONE);
-
-                        result.addChainedResult(attribute);
-
-                        return result;
+                        return Result.updateZeroResult;
                     } else {
                         value =
                             Type.SQL_INTERVAL_HOUR_TO_MINUTE.convertToDefaultType(
@@ -561,13 +549,7 @@ public class StatementSession extends Statement {
 
                         session.setTimeZone(zone);
 
-                        Result result = Result.newUpdateZeroResult();
-                        Result attribute = session.getSetAttributeResult(
-                            Attributes.INFO_TIMEZONE);
-
-                        result.addChainedResult(attribute);
-
-                        return result;
+                        return Result.updateZeroResult;
                     }
                 }
 

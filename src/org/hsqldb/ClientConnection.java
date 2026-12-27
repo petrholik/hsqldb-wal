@@ -107,6 +107,7 @@ public class ClientConnection implements SessionInterface, Cloneable {
     protected long               randomID;
 
     //
+    private final TimeZone    initialTimeZone;
     private TimeZone          timeZone;
     private Scanner           scanner;
     private Calendar          calendar;
@@ -147,6 +148,7 @@ public class ClientConnection implements SessionInterface, Cloneable {
         this.isTLS        = isTLS;
         this.isTLSWrapper = isTLSWrapper;
         this.timeZone     = timeZone;
+        initialTimeZone   = timeZone;
 
         initStructures();
         initConnection(host, port, isTLS);
@@ -188,6 +190,7 @@ public class ClientConnection implements SessionInterface, Cloneable {
         this.isTLS        = other.isTLS;
         this.isTLSWrapper = other.isTLSWrapper;
         this.timeZone     = other.timeZone;
+        initialTimeZone   = other.initialTimeZone;
 
         //
         this.sessionID              = other.sessionID;
@@ -372,8 +375,17 @@ public class ClientConnection implements SessionInterface, Cloneable {
             case Attributes.INFO_TIMEZONE :
                 String zoneID = (String) data[AttributePos.INFO_VARCHAR];
 
-                timeZone = TimeZone.getTimeZone(zoneID);
+                setTimeZone(TimeZone.getTimeZone(zoneID));
                 break;
+        }
+    }
+
+    private void setTimeZone(TimeZone zone) {
+
+        timeZone = zone;
+
+        if (calendar != null) {
+            calendar.setTimeZone(zone);
         }
     }
 
@@ -619,6 +631,8 @@ public class ClientConnection implements SessionInterface, Cloneable {
             if (resultIn.isError()) {
                 throw Error.error(resultIn);
             }
+
+            setTimeZone(initialTimeZone);
         } catch (HsqlException e) {
             isClosed = true;
 

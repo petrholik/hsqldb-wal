@@ -984,12 +984,13 @@
     <simpara>From version 2.7.0, zone strings indicating geographical regions
     can be used. These zone often support daylight saving time.</simpara>
 
-    <simpara>This command works fine with in-process databases. When the
-    sessions is for a connection to a server, this command should not
-    generally be used as it only affects the server part of the session. With
-    client / server connections, the only way to specify a session time zone
-    that is different from the local time zone is by setting the client JVM
-    time zone prior to connecting to the database.</simpara>
+    <simpara>The command has the same effect for connections to in-process
+    databases and to servers: the JDBC driver uses the time zone of the
+    session, not the one of the JVM, to convert between
+    <literal>java.sql.Timestamp</literal>, <literal>java.sql.Date</literal>
+    or <literal>java.sql.Time</literal> and values without a time zone. ALTER
+    SESSION RESET ALL and the return of a connection to a pool restore the
+    time zone that the session had when it started.</simpara>
 
     <example>
       <title>Setting Session Time Zone</title>

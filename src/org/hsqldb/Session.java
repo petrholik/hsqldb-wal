@@ -148,6 +148,9 @@ public class Session implements SessionInterface {
     // current settings
     final TimeZone              timeZone;
     TimeZone                    currentTimeZone;
+
+    /** the time zone that a client over the network knows */
+    private TimeZone            clientTimeZone;
     final String                zoneString;
     boolean                     isNetwork;
     private int                 sessionMaxRows;
@@ -206,6 +209,7 @@ public class Session implements SessionInterface {
         this.sessionUser = user;
         this.sessionId   = id;
         this.timeZone    = zone;
+        clientTimeZone   = zone;
         this.zoneString  = zone.getID();
         randomId         = database.secureRandomGen.nextLong();
         rowActionList    = new HsqlArrayList<>(new RowAction[128], 0, true);
@@ -810,6 +814,9 @@ public class Session implements SessionInterface {
 
         // the limit of the request in which the session is reset
         sessionContext.currentMaxRows = currentMaxRows;
+
+        // unknown, because only new clients reset it too
+        clientTimeZone = null;
     }
 
     /**
@@ -1602,19 +1609,30 @@ public class Session implements SessionInterface {
             }
         }
 */
-        if (sqlWarnings != null && sqlWarnings.size() > 0) {
+        boolean isZoneChanged = isNetwork
+                                && !currentTimeZone.equals(clientTimeZone);
+        boolean hasWarnings   = sqlWarnings != null && sqlWarnings.size() > 0;
 
-            // the results without generated keys can be shared constants
-            if (result.mode == ResultConstants.UPDATECOUNT
-                    && result.getChainedResult() == null) {
-                result = new Result(
-                    ResultConstants.UPDATECOUNT,
-                    result.getUpdateCount());
-            }
+        // the results without generated keys can be shared constants
+        if ((isZoneChanged || hasWarnings)
+                && result.mode == ResultConstants.UPDATECOUNT
+                && result.getChainedResult() == null) {
+            result = new Result(
+                ResultConstants.UPDATECOUNT,
+                result.getUpdateCount());
+        }
 
+        if (hasWarnings) {
             HsqlException[] warnings = getAndClearWarnings();
 
             result.addWarnings(warnings);
+        }
+
+        if (isZoneChanged) {
+            result.addChainedResult(
+                getSetAttributeResult(Attributes.INFO_TIMEZONE));
+
+            clientTimeZone = currentTimeZone;
         }
 
         return result;
