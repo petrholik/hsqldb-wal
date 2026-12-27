@@ -48,6 +48,9 @@ import java.io.UTFDataFormatException;
 public class DataOutputStream extends java.io.BufferedOutputStream
         implements DataOutput {
 
+    static final int CHAR_BUFFER_SIZE = 8 * 1024;
+
+    //
     byte[] tempBuffer = new byte[8];
 
     public DataOutputStream(OutputStream stream) {
@@ -86,34 +89,33 @@ public class DataOutputStream extends java.io.BufferedOutputStream
     }
 
     public void writeChars(String s) throws IOException {
-
-        int len = s.length();
-
-        for (int i = 0; i < len; i++) {
-            int v     = s.charAt(i);
-            int count = 0;
-
-            tempBuffer[count++] = (byte) (v >>> 8);
-            tempBuffer[count++] = (byte) v;
-
-            write(tempBuffer, 0, count);
-        }
+        writeChars(s.toCharArray());
     }
 
     public void writeChars(char[] c) throws IOException {
         writeChars(c, c.length);
     }
 
+    /**
+     * The characters are written in large parts: this stream has a very small
+     * buffer, and over a network each write would be sent separately.
+     */
     public void writeChars(char[] c, int length) throws IOException {
 
-        for (int i = 0; i < length; i++) {
-            int v     = c[i];
+        byte[] buffer = new byte[Math.min(length, CHAR_BUFFER_SIZE) * 2];
+
+        for (int i = 0; i < length; ) {
+            int limit = Math.min(length, i + CHAR_BUFFER_SIZE);
             int count = 0;
 
-            tempBuffer[count++] = (byte) (v >>> 8);
-            tempBuffer[count++] = (byte) v;
+            for (; i < limit; i++) {
+                int v = c[i];
 
-            write(tempBuffer, 0, count);
+                buffer[count++] = (byte) (v >>> 8);
+                buffer[count++] = (byte) v;
+            }
+
+            write(buffer, 0, count);
         }
     }
 
