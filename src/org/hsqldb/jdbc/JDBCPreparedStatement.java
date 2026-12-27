@@ -4493,7 +4493,9 @@ public class JDBCPreparedStatement extends JDBCStatementBase
 
             return;
         } else if (o instanceof byte[]) {
-            JDBCBlob blob = new JDBCBlob((byte[]) o);
+
+            // the caller can use the array for the next row of a batch
+            JDBCBlob blob = new JDBCBlob(((byte[]) o).clone());
 
             parameterValues[i - 1] = blob;
             parameterSet[i - 1]    = true;

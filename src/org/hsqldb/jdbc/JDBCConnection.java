@@ -3915,7 +3915,9 @@ public class JDBCConnection implements Connection {
             case Types.SQL_VARBINARY :
             case Types.SQL_GUID :
                 if (o instanceof byte[]) {
-                    o = new BinaryData((byte[]) o, !isNetConn);
+
+                    // the caller can use the array for the next row of a batch
+                    o = new BinaryData((byte[]) o, true);
 
                     if (outType.typeCode != Types.SQL_GUID) {
                         break;
