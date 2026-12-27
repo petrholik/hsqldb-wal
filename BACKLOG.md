@@ -160,13 +160,116 @@ Candidates to report to HSQLDB, each with its test:
   three sort as before. `TestCollation` failed for these names, and for
   three more that are correct but not in every Java version
   (`CollationNamesTest`).
+- The bugs fixed in the next version are in the [changelog](CHANGELOG.md), each
+  with its commit and test. Most of them are in 2.7.3 and r6863 too. The most
+  serious ones come first and are the first candidates.
 - `RangeVariableResolver.setNonEqualityConditions` starts the search in an
   index with a comparison of the indexed column with another column of the
   same row, when there is another condition on the indexed column: `id
   BETWEEN a AND 100` or `id > a AND id > 3` find no rows. The value of the
   other column is not known before the row is found. This is the ticket 1771
-  of HSQLDB, same in 2.7.3 and r6863 (`RangeConditionTest`).
+  of HSQLDB, same in 2.7.3 and r6863 (`RangeConditionTest`). HSQLDB fixed it in
+  r6866 for two columns of the same table, but a column of another table with the
+  same position is still taken for one of the same row, so a join loses rows
+  (`RangeConditionTest.testColumnOfAnotherTable`).
 
 ## Known upstream behaviour
 
-No known bugs at the moment.
+Found while the bugs of the next version were fixed, and left as it is. "Refused" means
+that the statement ends with an error. Close a database with `SHUTDOWN` before you open
+it with another version, then nothing here loses data.
+
+### To decide
+
+- A parameter that is compared or combined with a column has the type of the column, so a
+  fraction is lost: `i = ?` with 1.5 finds 1, `i * ?`, `MOD(?, 2)` and `COALESCE(?, id)`
+  calculate with 1, and `i > ?` with 3000000000 is refused (22003).
+- `GREATEST` and `LEAST` with `NULL` depend on the order: `GREATEST(NULL, 1)` is 1,
+  `GREATEST(1, NULL)` is `NULL`. SQL:2023 returns `NULL` for both.
+- A `CASE` statement of a routine without `ELSE` and without a match does nothing. The guide
+  and the SQL standard require the error 20000, but `TestSelfStoredProcedure.txt` of HSQLDB
+  expects no error, and existing procedures can rely on it.
+- `ValuePool.getInt`, `getLong` and others use one lock for the whole JVM. A query with
+  arithmetic that takes 0.5 s alone took more than 10 s when 8 of them ran at once.
+- A text compared with a `UUID`, a binary value or an array on its right side is compared as
+  a text, on its left side it is converted, and an invalid text is an error.
+
+### LOBs
+
+- `DELETE_UNUSED_LOBS` keeps the ids in an `INT` column, so a checkpoint cannot delete LOBs
+  after 2^31 of them were created in a database.
+- A calculated LOB, as in `SELECT c || 'x'`, that is read after two checkpoints of other
+  sessions, or after one when rows with LOBs were deleted, does not exist any more. So does
+  a LOB changed through `getBlob()` that is not stored before the second one.
+- A `BLOB` or `CLOB` with trailing zero bytes or spaces is refused by a shorter column, a
+  `VARBINARY` or `VARCHAR` constant is cut.
+- `CLOB(1K)` in a routine was stored as `CLOB()` by older versions. The length is lost.
+- LOB parameters in queries on a read only database are refused.
+
+### Statements
+
+- `INSERT`, `UPDATE`, `DELETE`, `MERGE` and `SELECT ... INTO` cannot use session variables,
+  only `VALUES`, `SET` and `CALL` can.
+- A string with several statements cannot use a table created by an earlier one of them.
+- Correlated values are refused in `VALUES` inside a subquery, in `LATERAL (VALUES ...)` and
+  in `LATERAL UNNEST(...)`. `WITH` in a correlated subquery cannot use outer columns.
+- `FETCH ... WITH TIES`, `TRY_CAST`, `CONVERT` with a format, application periods, the row
+  assignment in `ON DUPLICATE KEY UPDATE` and `REVERSE` of a `CLOB` are not supported.
+- `NEXT VALUE` is refused in `CASE`, `ORDER BY`, `DISTINCT`, `UNION` and subqueries.
+- `GROUP BY` with a subquery is refused, and so are functions at the beginning of a boolean
+  value in a select list, `GREATEST`, `BETWEEN` and `MAX` with arrays, `? = ?` and other
+  parameters whose type is not known (42567).
+- `INSERT IGNORE` and `ON DUPLICATE KEY` fail (23505) when the inserted rows have duplicates
+  among themselves, `REPLACE` when a row has two different duplicates.
+- `MERGE` does not return deleted rows, `REPLACE` and `ON DUPLICATE KEY UPDATE` do not return
+  updated rows as generated keys.
+- Values given for generated columns are ignored in `UPDATE ... SET (a, b) = ...`, `INSERT
+  ... SELECT`, `MERGE` and `ResultSet.updateXXX`.
+- `WITH RECURSIVE` calculates with the types of its first query.
+- `a RIGHT JOIN LATERAL (... a.x ...)` is accepted, but its result is arbitrary.
+- `VALUES 1, 2` is one row with two columns.
+- `REGEXP` functions with an alternation fail on a very long text (StackOverflowError).
+
+### Schema
+
+- A column of a table with a row trigger cannot be dropped or renamed, also when the trigger
+  does not use it, and no column of a table can be renamed while a view uses the table.
+- An old view or generated column that was valid only by mistake can prevent the opening of
+  a database of an older version: `CASE WHEN '' <> <timestamp column> ...`, `CAST(<large
+  number> AS INTERVAL DAY)` and an `INTEGER` constant as a `VARCHAR` generated column.
+- The log of an older version cannot be replayed after a crash when it has an `ALTER` that
+  is refused now. Use `SHUTDOWN` before the update.
+- `CREATE COLLATION x FROM "English 2 UCC"` and `SET DATABASE COLLATION "... UCC"` lose the
+  comparison in upper case, and `CREATE INDEX ... (v COLLATE x)` is refused.
+- An expression that joins a number or a date with a text is stored with the length of the
+  type, and it refuses longer values after the column is made larger.
+- `CHECK` constraints of a domain are not checked for variables and parameters of routines.
+- `CASCADE` and `RESTRICT` of `REVOKE` are ignored, and `GRANT ALL` by a user who can grant
+  some of the rights grants nothing. The `TRIGGER` right does not allow to create triggers.
+- `SET FILES SPACE TRUE` with rows in `CACHED` tables is forgotten after a `SHUTDOWN`
+  without `CHECKPOINT DEFRAG`. `SET FILES TEMP PATH` does nothing.
+- `COMMENT ON` for indexes, domains, schemas and constraints is not supported.
+
+### Transactions, network and JDBC
+
+- In MVCC an `INSERT` with a key that another open transaction has deleted fails at once
+  (23505) instead of waiting.
+- A prepared global transaction does not survive a restart, and SQL `COMMIT` inside a global
+  transaction is not refused. After a 40001 inside it, `commit` reports success.
+- Parallel queries on one `MEMORY` table are limited by its lock, which is taken for each row.
+- `{? = call f(?)}` returns the value as a `ResultSet`, `registerOutParameter` is refused.
+- The sessions of HTTP clients that disappear stay until the server stops.
+- The maximum size of an array type is not sent to clients.
+- A normal `SHUTDOWN` waits for a procedure that never ends, `SHUTDOWN IMMEDIATELY` does not.
+- Two `BACKUP DATABASE` to a directory in the same second fail with "file exists".
+
+### Dates and strings
+
+- `UNIX_TIMESTAMP(timestamp)` takes its argument as UTC, `TIMESTAMP(n)` returns local time.
+- `SEQUENCE_ARRAY` of dates with an interval below one day returns only the first date.
+- `TO_DATE` ignores the text after the format, and `YY` is always 20xx.
+- `DATEDIFF` in weeks counts the started weeks, `HH12` goes from 0 to 11, as documented.
+- `LPAD` cuts a longer text on the left, and `LPAD` and `RPAD` remove spaces first.
+- `_` in `LIKE` matches one UTF-16 unit, not a whole character above U+FFFF.
+- `CAST(TIME '01:02:03' AS VARCHAR)` returns `1:02:03`.
+- `MONTHS_BETWEEN` returns fewer digits than it declares.
