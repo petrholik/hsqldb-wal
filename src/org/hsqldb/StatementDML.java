@@ -643,6 +643,10 @@ public class StatementDML extends StatementDMQL {
                 generatedIndexes = baseTable.findColumnIndexes(columnNames);
 
                 for (int i = 0; i < generatedIndexes.length; i++) {
+                    if (columnNames[i] == null) {
+                        throw Error.error(ErrorCode.X_42501, "NULL");
+                    }
+
                     if (generatedIndexes[i] < 0) {
                         String upperName = columnNames[i].toUpperCase(
                             Locale.ENGLISH);
@@ -652,7 +656,7 @@ public class StatementDML extends StatementDMQL {
                         if (generatedIndexes[i] < 0) {
                             throw Error.error(
                                 ErrorCode.X_42501,
-                                columnNames[0]);
+                                columnNames[i]);
                         }
                     }
                 }
