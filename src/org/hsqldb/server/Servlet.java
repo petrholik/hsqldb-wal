@@ -311,9 +311,13 @@ public class Servlet extends HttpServlet {
                         resultOut = session.cancel(resultIn);
                     } else {
                         if (randomID == session.getRandomId()) {
-                            resultIn.readLobResults(session, dataIn);
+                            resultOut = resultIn.readLobResults(
+                                session,
+                                dataIn);
 
-                            resultOut = session.execute(resultIn);
+                            if (!resultOut.isError()) {
+                                resultOut = session.execute(resultIn);
+                            }
                         } else {
                             resultOut = Result.newErrorResult(
                                 Error.error(

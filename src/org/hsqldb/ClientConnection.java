@@ -274,7 +274,13 @@ public class ClientConnection implements SessionInterface, Cloneable {
             r.setDatabaseId(databaseID);
             write(r);
 
-            return read();
+            Result result = read();
+
+            if (r.getContentsError() != null) {
+                return Result.newErrorResult(r.getContentsError());
+            }
+
+            return result;
         } catch (Throwable e) {
             throw Error.error(e, ErrorCode.X_08006, e.toString());
         }

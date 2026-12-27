@@ -32,6 +32,7 @@
 package org.hsqldb.result;
 
 import java.io.DataInputStream;
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.Reader;
@@ -39,6 +40,7 @@ import java.io.Reader;
 import org.hsqldb.SessionInterface;
 import org.hsqldb.error.Error;
 import org.hsqldb.error.ErrorCode;
+import org.hsqldb.lib.CountdownInputStream;
 import org.hsqldb.lib.DataOutputStream;
 import org.hsqldb.lib.HsqlByteArrayOutputStream;
 import org.hsqldb.rowio.RowOutputInterface;
@@ -394,7 +396,16 @@ public final class ResultLob extends Result {
             case LobResultTypes.REQUEST_CREATE_CHARS :
                 result.blockOffset = dataInput.readLong();
                 result.blockLength = dataInput.readLong();
-                result.stream      = dataInput;
+
+                CountdownInputStream contents = new CountdownInputStream(
+                    dataInput);
+
+                contents.setCount(
+                    result.subType == LobResultTypes.REQUEST_CREATE_CHARS
+                    ? result.blockLength * 2
+                    : result.blockLength);
+
+                result.stream = contents;
                 break;
 
             case LobResultTypes.REQUEST_GET_LOB :
@@ -493,27 +504,10 @@ public final class ResultLob extends Result {
         switch (subType) {
 
             case LobResultTypes.REQUEST_CREATE_BYTES :
-                if (blockLength >= 0) {
-                    writeCreate(session, dataOut);
-
-                    return;
-                }
-
-                writeCreateByteSegments(session, dataOut);
+            case LobResultTypes.REQUEST_CREATE_CHARS :
+                writeCreate(session, dataOut);
 
                 return;
-
-            case LobResultTypes.REQUEST_CREATE_CHARS : {
-                if (blockLength >= 0) {
-                    writeCreate(session, dataOut);
-
-                    return;
-                }
-
-                writeCreateCharSegments(session, dataOut);
-
-                return;
-            }
         }
 
         dataOut.writeByte(mode);
@@ -582,67 +576,35 @@ public final class ResultLob extends Result {
         }
     }
 
+    /**
+     * Writes the contents of a new LOB in parts. Each part is read before it is
+     * written: the contents supplied by the program can be shorter than their
+     * declared length, and the other side would wait for the rest.
+     */
     private void writeCreate(
             SessionInterface session,
             DataOutputStream dataOut)
             throws IOException {
 
-        dataOut.writeByte(mode);
-        dataOut.writeInt(databaseID);
-        dataOut.writeLong(sessionID);
-        dataOut.writeLong(lobID);
-        dataOut.writeInt(subType);
-        dataOut.writeLong(blockOffset);
-        dataOut.writeLong(blockLength);
-
-        switch (subType) {
-
-            case LobResultTypes.REQUEST_CREATE_BYTES :
-                dataOut.write(stream, blockLength);
-                break;
-
-            case LobResultTypes.REQUEST_CREATE_CHARS :
-                dataOut.write(reader, blockLength);
-                break;
-        }
-    }
-
-    private void writeCreateByteSegments(
-            SessionInterface session,
-            DataOutputStream dataOut)
-            throws IOException {
-
-        int  bufferLength  = session.getStreamBlockSize();
-        long currentOffset = blockOffset;
-
-        dataOut.writeByte(mode);
-        dataOut.writeInt(databaseID);
-        dataOut.writeLong(sessionID);
-        dataOut.writeLong(lobID);
-        dataOut.writeInt(subType);
-
+        boolean isChars       = subType == LobResultTypes.REQUEST_CREATE_CHARS;
+        int     charSize      = isChars
+                                ? 2
+                                : 1;
+        int     partType      = subType;
+        int     partLimit     = session.getStreamBlockSize() / charSize;
+        long    currentOffset = blockOffset;
+        long    remaining     = blockLength < 0
+                                ? Long.MAX_VALUE
+                                : blockLength;
         HsqlByteArrayOutputStream byteArrayOS = new HsqlByteArrayOutputStream(
-            bufferLength);
-
-        byteArrayOS.reset();
-        byteArrayOS.write(stream, bufferLength);
-
-        //
-        dataOut.writeLong(currentOffset);
-        dataOut.writeLong(byteArrayOS.size());
-        dataOut.write(byteArrayOS.getBuffer(), 0, byteArrayOS.size());
-
-        currentOffset += byteArrayOS.size();
-
-        if (byteArrayOS.size() < bufferLength) {
-            return;
-        }
+            (int) Math.min(partLimit, remaining) * charSize);
 
         while (true) {
-            byteArrayOS.reset();
-            byteArrayOS.write(stream, bufferLength);
+            int partLength = readContents(
+                byteArrayOS,
+                (int) Math.min(partLimit, remaining));
 
-            if (byteArrayOS.size() == 0) {
+            if (partLength == 0 && partType != subType) {
                 break;
             }
 
@@ -650,72 +612,70 @@ public final class ResultLob extends Result {
             dataOut.writeInt(databaseID);
             dataOut.writeLong(sessionID);
             dataOut.writeLong(lobID);
-            dataOut.writeInt(LobResultTypes.REQUEST_SET_BYTES);
+            dataOut.writeInt(partType);
             dataOut.writeLong(currentOffset);
-            dataOut.writeLong(byteArrayOS.size());
-            dataOut.write(byteArrayOS.getBuffer(), 0, byteArrayOS.size());
+            dataOut.writeLong(partLength);
+            dataOut.write(
+                byteArrayOS.getBuffer(),
+                0,
+                partLength * charSize);
 
-            currentOffset += byteArrayOS.size();
+            currentOffset += partLength;
+            remaining     -= partLength;
 
-            if (byteArrayOS.size() < bufferLength) {
+            if (partLength < partLimit || remaining == 0) {
                 break;
+            }
+
+            partType = isChars
+                       ? LobResultTypes.REQUEST_SET_CHARS
+                       : LobResultTypes.REQUEST_SET_BYTES;
+        }
+    }
+
+    private int readContents(
+            HsqlByteArrayOutputStream byteArrayOS,
+            int limit)
+            throws ContentsException {
+
+        byteArrayOS.reset();
+
+        try {
+            return subType == LobResultTypes.REQUEST_CREATE_CHARS
+                   ? byteArrayOS.write(reader, limit)
+                   : byteArrayOS.write(stream, limit);
+        } catch (Throwable t) {
+            throw new ContentsException(t);
+        }
+    }
+
+    /**
+     * Skips the contents that have not been read from the network, so that the
+     * next part of the request can be read.
+     */
+    void skipContents() throws IOException {
+
+        if (!(stream instanceof CountdownInputStream)) {
+            return;
+        }
+
+        byte[] buffer = null;
+
+        while (((CountdownInputStream) stream).getCount() > 0) {
+            if (buffer == null) {
+                buffer = new byte[1024];
+            }
+
+            if (stream.read(buffer) < 0) {
+                throw new EOFException();
             }
         }
     }
 
-    private void writeCreateCharSegments(
-            SessionInterface session,
-            DataOutputStream dataOut)
-            throws IOException {
-
-        int  bufferLength  = session.getStreamBlockSize();
-        long currentOffset = blockOffset;
-
-        dataOut.writeByte(mode);
-        dataOut.writeInt(databaseID);
-        dataOut.writeLong(sessionID);
-        dataOut.writeLong(lobID);
-        dataOut.writeInt(subType);
-
-        HsqlByteArrayOutputStream byteArrayOS = new HsqlByteArrayOutputStream(
-            bufferLength);
-
-        byteArrayOS.reset();
-        byteArrayOS.write(reader, bufferLength / 2);
-
-        //
-        dataOut.writeLong(currentOffset);
-        dataOut.writeLong(byteArrayOS.size() / 2);
-        dataOut.write(byteArrayOS.getBuffer(), 0, byteArrayOS.size());
-
-        currentOffset += byteArrayOS.size() / 2;
-
-        if (byteArrayOS.size() < bufferLength) {
-            return;
-        }
-
-        while (true) {
-            byteArrayOS.reset();
-            byteArrayOS.write(reader, bufferLength / 2);
-
-            if (byteArrayOS.size() == 0) {
-                break;
-            }
-
-            dataOut.writeByte(mode);
-            dataOut.writeInt(databaseID);
-            dataOut.writeLong(sessionID);
-            dataOut.writeLong(lobID);
-            dataOut.writeInt(LobResultTypes.REQUEST_SET_CHARS);
-            dataOut.writeLong(currentOffset);
-            dataOut.writeLong(byteArrayOS.size() / 2);
-            dataOut.write(byteArrayOS.getBuffer(), 0, byteArrayOS.size());
-
-            currentOffset += byteArrayOS.size() / 2;
-
-            if (byteArrayOS.size() < bufferLength) {
-                break;
-            }
+    /** The contents of a new LOB, supplied by the program, cannot be read. */
+    static class ContentsException extends IOException {
+        ContentsException(Throwable cause) {
+            super(cause);
         }
     }
 

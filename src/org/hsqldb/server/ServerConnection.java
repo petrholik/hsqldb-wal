@@ -361,7 +361,8 @@ class ServerConnection implements Runnable {
             dataInput,
             rowIn);
 
-        resultIn.readLobResults(session, dataInput);
+        Result lobResult = resultIn.readLobResults(session, dataInput);
+
         server.printRequest(mThread, resultIn);
 
         Result resultOut = null;
@@ -392,7 +393,9 @@ class ServerConnection implements Runnable {
             }
 
             default : {
-                resultOut = session.execute(resultIn);
+                resultOut = lobResult.isError()
+                            ? lobResult
+                            : session.execute(resultIn);
                 break;
             }
         }

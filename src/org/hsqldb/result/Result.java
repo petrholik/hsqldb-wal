@@ -167,6 +167,9 @@ public class Result {
     private int lobCount;
     ResultLob   lobResults;
 
+    // the program did not supply the contents of a LOB (out)
+    private HsqlException contentsError;
+
     /** A Result object's metadata */
     public ResultMetaData metaData;
 
@@ -311,7 +314,8 @@ public class Result {
             DataInputStream inputStream)
             throws IOException {
 
-        boolean hasLob = false;
+        boolean hasLob      = false;
+        Result  errorResult = null;
 
         setSession(session);
 
@@ -319,14 +323,25 @@ public class Result {
             int addedResultMode = inputStream.readByte();
 
             if (addedResultMode == ResultConstants.LARGE_OBJECT_OP) {
-                ResultLob resultLob    = ResultLob.newLob(inputStream, false);
-                Result    actionResult = session.allocateResultLob(resultLob);
+                ResultLob resultLob = ResultLob.newLob(inputStream, false);
 
-                if (actionResult.isError()) {
-                    return actionResult;
+                // the whole request must be read, also after an error
+                if (errorResult == null) {
+                    Result actionResult = session.allocateResultLob(resultLob);
+
+                    if (actionResult.isError()) {
+                        errorResult = actionResult;
+                    }
                 }
 
+                resultLob.skipContents();
+
                 hasLob = true;
+            } else if (addedResultMode == ResultConstants.ERROR) {
+
+                // the client cannot read the contents
+                return Result.newErrorResult(
+                    Error.error(ErrorCode.X_0F502));
             } else if (addedResultMode == ResultConstants.NONE) {
                 break;
             } else {
@@ -334,11 +349,23 @@ public class Result {
             }
         }
 
+        if (errorResult != null) {
+            return errorResult;
+        }
+
         if (hasLob) {
             session.registerResultLobs(this);
         }
 
         return Result.updateZeroResult;
+    }
+
+    /**
+     * Returns the error when the contents of a LOB of this request could not be
+     * read. The other side has not executed the request.
+     */
+    public HsqlException getContentsError() {
+        return contentsError;
     }
 
     private static Result newResult(
@@ -1382,10 +1409,25 @@ public class Result {
         int    count   = getLobCount();
         Result current = this;
 
+        contentsError = null;
+
         for (int i = 0; i < count; i++) {
             ResultLob lob = current.lobResults;
 
-            lob.writeBody(session, dataOut);
+            try {
+                lob.writeBody(session, dataOut);
+            } catch (ResultLob.ContentsException e) {
+
+                // the other side returns an error instead of executing it
+                contentsError = Error.error(
+                    ErrorCode.GENERAL_ERROR,
+                    e.getCause());
+
+                dataOut.writeByte(ResultConstants.ERROR);
+                dataOut.flush();
+
+                return;
+            }
 
             current = current.lobResults;
         }

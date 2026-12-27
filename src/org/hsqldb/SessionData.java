@@ -490,10 +490,16 @@ public class SessionData {
                     break;
                 }
             }
+        } catch (HsqlException e) {
+            actionResult = Result.newErrorResult(e);
         } catch (Throwable e) {
             resultLobs.clear();
 
             throw Error.error(ErrorCode.GENERAL_ERROR, e);
+        }
+
+        if (actionResult.isError()) {
+            resultLobs.clear();
         }
 
         return actionResult;

@@ -71,6 +71,7 @@ import java.util.UUID;
 import org.hsqldb.SchemaObject;
 import org.hsqldb.SessionInterface;
 import org.hsqldb.StatementTypes;
+import org.hsqldb.error.Error;
 import org.hsqldb.error.ErrorCode;
 import org.hsqldb.error.HsqlException;
 import org.hsqldb.lib.CharArrayWriter;
@@ -4579,7 +4580,7 @@ public class JDBCPreparedStatement extends JDBCStatementBase
                     values[i] = ((JDBCBlobClient) value).blob;
                 } else if (!(value instanceof LobData)) {
                     if (sentLobs[i] == null) {
-                        sentLobs[i] = sendBlob(value, streamLengths[i]);
+                        sentLobs[i] = sendBlob(i);
                     }
 
                     values[i] = sentLobs[i];
@@ -4591,7 +4592,7 @@ public class JDBCPreparedStatement extends JDBCStatementBase
                     values[i] = ((JDBCClobClient) value).clob;
                 } else if (!(value instanceof LobData)) {
                     if (sentLobs[i] == null) {
-                        sentLobs[i] = sendClob(value, streamLengths[i]);
+                        sentLobs[i] = sendClob(i);
                     }
 
                     values[i] = sentLobs[i];
@@ -4621,11 +4622,10 @@ public class JDBCPreparedStatement extends JDBCStatementBase
                          .equals(session.getDatabaseUniqueName());
     }
 
-    private LobData sendBlob(
-            Object value,
-            long length)
-            throws SQLException, HsqlException {
+    private LobData sendBlob(int i) throws SQLException, HsqlException {
 
+        Object      value  = parameterValues[i];
+        long        length = streamLengths[i];
         InputStream stream;
 
         if (value instanceof Blob) {
@@ -4642,17 +4642,15 @@ public class JDBCPreparedStatement extends JDBCStatementBase
             stream,
             length);
 
-        session.allocateResultLob(resultLob);
-        resultOut.addLobResult(resultLob);
+        storeLob(i, resultLob);
 
         return blob;
     }
 
-    private LobData sendClob(
-            Object value,
-            long length)
-            throws SQLException, HsqlException {
+    private LobData sendClob(int i) throws SQLException, HsqlException {
 
+        Object value  = parameterValues[i];
+        long   length = streamLengths[i];
         Reader reader;
 
         if (value instanceof Clob) {
@@ -4669,10 +4667,46 @@ public class JDBCPreparedStatement extends JDBCStatementBase
             reader,
             length);
 
-        session.allocateResultLob(resultLob);
-        resultOut.addLobResult(resultLob);
+        storeLob(i, resultLob);
 
         return clob;
+    }
+
+    /**
+     * Without a network the contents are stored here, over a network they are
+     * sent with the request.
+     */
+    private void storeLob(int i, ResultLob resultLob) throws HsqlException {
+
+        boolean isStored = false;
+
+        try {
+            Result result = session.allocateResultLob(resultLob);
+
+            if (result.isError()) {
+                throw Error.error(result);
+            }
+
+            isStored = true;
+        } finally {
+            if (!isStored) {
+                clearStream(i);
+            }
+        }
+
+        resultOut.addLobResult(resultLob);
+    }
+
+    /**
+     * A stream can be read only once, so the parameter must be set again.
+     */
+    private void clearStream(int i) {
+
+        if (parameterValues[i] instanceof InputStream
+                || parameterValues[i] instanceof Reader) {
+            parameterValues[i] = null;
+            parameterSet[i]    = false;
+        }
     }
 
     /**
@@ -4701,8 +4735,7 @@ public class JDBCPreparedStatement extends JDBCStatementBase
                 }
 
                 if (isSent) {
-                    parameterValues[i] = null;
-                    parameterSet[i]    = false;
+                    clearStream(i);
                 }
             }
 
