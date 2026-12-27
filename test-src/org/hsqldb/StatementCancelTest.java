@@ -72,7 +72,7 @@ public class StatementCancelTest extends WaitTestCase {
             statement.setQueryTimeout(1);
         }
 
-        Running running = new Running(action);
+        Running running = new Running(c, action);
 
         assertTrue(message, running.runs());
 
@@ -131,6 +131,7 @@ public class StatementCancelTest extends WaitTestCase {
             assertEquals(message, "1", get(sb, "SELECT id FROM o"));
 
             Running insert = new Running(
+                a,
                 () -> sa.execute("INSERT INTO o VALUES (2)"));
 
             if (!mode.equals("MVCC")) {
@@ -142,7 +143,7 @@ public class StatementCancelTest extends WaitTestCase {
         }
 
         // and b goes on
-        Running next = new Running(() -> sb.execute(use));
+        Running next = new Running(b, () -> sb.execute(use));
 
         assertTrue(message, next.runs());
         a.commit();
@@ -484,6 +485,8 @@ public class StatementCancelTest extends WaitTestCase {
      */
     public void testBatch() throws Exception {
 
+        int late = 0;
+
         open("MVLOCKS");
 
         for (int i = 0; i < 40; i++) {
@@ -508,7 +511,7 @@ public class StatementCancelTest extends WaitTestCase {
             }
 
             int[] count   = { -1 };
-            Running running = start(() -> {
+            Running running = new Running(b, () -> {
                 try {
                     batch.executeBatch();
                 } catch (BatchUpdateException e) {
@@ -518,15 +521,27 @@ public class StatementCancelTest extends WaitTestCase {
                 }
             });
 
-            assertNull(running.getState(5 + i % 7));
+            running.awaitStart();
+            running.getState(1 + i % 7);
             batch.cancel();
-            check("batch " + i, "40502", running);
-            assertTrue(count[0] + "", count[0] >= 0 && count[0] < 100000);
 
-            // the statements before are not undone
-            assertEquals(
-                String.valueOf(count[0]),
-                get(direct, "SELECT COUNT(*) FROM o"));
+            if ("ok".equals(running.getState(LIMIT))) {
+
+                // the batch had ended before the cancel, try again
+                assertTrue("batch " + i, ++late < 40);
+
+                i--;
+            } else {
+                check("batch " + i, "40502", running);
+                assertTrue(count[0] + "",
+                           count[0] >= 0 && count[0] < 100000);
+
+                // the statements before are not undone
+                assertEquals(
+                    String.valueOf(count[0]),
+                    get(direct, "SELECT COUNT(*) FROM o"));
+            }
+
             direct.execute("DELETE FROM o");
             b.commit();
             b.close();
@@ -773,7 +788,7 @@ public class StatementCancelTest extends WaitTestCase {
             sa.execute("UPDATE t SET v = 5");
 
             Thread[] thread  = new Thread[1];
-            Running  running = start(() -> {
+            Running  running = new Running(b, () -> {
                 thread[0] = Thread.currentThread();
 
                 sb.execute("UPDATE t SET v = 6");

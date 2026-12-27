@@ -46,6 +46,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
+import org.hsqldb.jdbc.JDBCConnection;
 import org.hsqldb.lib.HashSet;
 import org.hsqldb.persist.HsqlDatabaseProperties;
 import org.hsqldb.server.Server;
@@ -83,14 +84,21 @@ public abstract class WaitTestCase extends TestCase {
 
     protected static class Running {
 
-        final Thread    thread;
+        final Thread            thread;
+        private final Session   session;
         private final long      start = System.currentTimeMillis();
         private volatile String state;
         private volatile long   time;
 
         Running(final Action action) {
+            this(null, action);
+        }
 
-            thread = new Thread(() -> {
+        /** The action executes a statement of the connection. */
+        Running(Connection connection, final Action action) {
+
+            session = findSession(connection);
+            thread  = new Thread(() -> {
                 String result = "ok";
 
                 try {
@@ -117,7 +125,25 @@ public abstract class WaitTestCase extends TestCase {
             return state;
         }
 
+        /**
+         * Waits until the session executes the statement. On a slow computer,
+         * the thread may start much later than this method.
+         */
+        void awaitStart() throws InterruptedException {
+
+            long limit = System.currentTimeMillis() + LIMIT;
+
+            while (session != null && state == null && !isExecuting(session)
+                    && System.currentTimeMillis() < limit) {
+                Thread.sleep(1);
+            }
+        }
+
+        /** Returns true if the action has not ended soon after its start. */
         boolean runs() throws InterruptedException {
+
+            awaitStart();
+
             return getState(STARTED) == null;
         }
 
@@ -131,11 +157,55 @@ public abstract class WaitTestCase extends TestCase {
     }
 
     protected Running start(final Statement statement, final String sql) {
-        return new Running(() -> statement.execute(sql));
+        return new Running(getConnection(statement),
+                           () -> statement.execute(sql));
     }
 
     protected Running start(final PreparedStatement statement) {
-        return new Running(() -> statement.execute());
+        return new Running(getConnection(statement),
+                           () -> statement.execute());
+    }
+
+    /** Returns null if the statement is closed. */
+    private static Connection getConnection(Statement statement) {
+
+        try {
+            return statement.getConnection();
+        } catch (SQLException e) {
+            return null;
+        }
+    }
+
+    /** Returns the session of a connection, also of one to a server. */
+    static Session findSession(Connection c) {
+
+        try {
+            SessionInterface proxy = c == null
+                                     ? null
+                                     : c.unwrap(JDBCConnection.class)
+                                        .getSession();
+
+            return proxy instanceof ClientConnection
+                   ? DatabaseManager.getSession(
+                       ((ClientConnection) proxy).databaseID,
+                       proxy.getId())
+                   : (Session) proxy;
+        } catch (SQLException e) {
+            return null;
+        }
+    }
+
+    private static boolean isExecuting(Session session) {
+
+        try {
+            Field field = Session.class.getDeclaredField("isExecuting");
+
+            field.setAccessible(true);
+
+            return field.getBoolean(session);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     protected static void check(
@@ -302,8 +372,7 @@ public abstract class WaitTestCase extends TestCase {
     }
 
     protected static Session getSession(Connection c) throws SQLException {
-        return (Session) c.unwrap(org.hsqldb.jdbc.JDBCConnection.class)
-                          .getSession();
+        return (Session) c.unwrap(JDBCConnection.class).getSession();
     }
 
     /** Returns the values of all rows, the columns separated by a space. */

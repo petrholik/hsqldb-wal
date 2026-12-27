@@ -107,8 +107,11 @@ public class ShutdownWaitTest extends WaitTestCase {
         }
     }
 
-    private static Running run(final Statement st, final String sql) {
-        return new Running(() -> st.execute(sql));
+    private static Running run(
+            final Statement st,
+            final String sql)
+            throws SQLException {
+        return new Running(st.getConnection(), () -> st.execute(sql));
     }
 
     private interface Part {

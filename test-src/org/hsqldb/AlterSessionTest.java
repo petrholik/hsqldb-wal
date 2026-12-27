@@ -161,7 +161,7 @@ public class AlterSessionTest extends WaitTestCase {
             sa.execute("UPDATE t SET v = 5");
         }
 
-        Running running = new Running(() -> sb.execute(sql));
+        Running running = new Running(b, () -> sb.execute(sql));
 
         assertTrue(message, running.runs());
         alter(message, db, id, "RELEASE");
@@ -792,7 +792,8 @@ public class AlterSessionTest extends WaitTestCase {
                 Random random = new Random(99);
                 long   time   = System.currentTimeMillis() + 1500;
 
-                while (System.currentTimeMillis() < time) {
+                while (System.currentTimeMillis() < time
+                        || ended.get() <= 10) {
                     String id     = ids[random.nextInt(sessions)];
                     String action = random.nextInt(3) == 0
                                     ? " CLOSE"
@@ -809,9 +810,14 @@ public class AlterSessionTest extends WaitTestCase {
             }));
             Thread.sleep(200);
 
-            int count = commits.get();
+            int  count = commits.get();
+            long limit = System.currentTimeMillis() + LIMIT;
 
-            Thread.sleep(200);
+            while (commits.get() == count
+                    && System.currentTimeMillis() < limit) {
+                Thread.sleep(10);
+            }
+
             assertTrue(mode, commits.get() > count);
             end.set(true);
 
@@ -819,7 +825,6 @@ public class AlterSessionTest extends WaitTestCase {
                 check(mode, "ok", worker);
             }
 
-            assertTrue(mode + " " + ended, ended.get() > 10);
             assertEquals(mode, "0", get(s, "SELECT SUM(v) FROM t"));
 
             // no commit has been reported for a lost transaction

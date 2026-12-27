@@ -149,6 +149,7 @@ public class ConnectionAbortTest extends WaitTestCase {
 
             case "waiting" :
                 running = new Running(
+                    c,
                     () -> s.execute("UPDATE t SET v = v + 1"));
                 break;
 
@@ -158,7 +159,7 @@ public class ConnectionAbortTest extends WaitTestCase {
 
                 p.setInt(1, 5);
 
-                running = new Running(() -> p.execute());
+                running = new Running(c, () -> p.execute());
                 break;
 
             case "batch" :
@@ -166,15 +167,15 @@ public class ConnectionAbortTest extends WaitTestCase {
                 s.addBatch("UPDATE t SET v = v + 1");
                 s.addBatch("INSERT INTO o VALUES (10)");
 
-                running = new Running(() -> s.executeBatch());
+                running = new Running(c, () -> s.executeBatch());
                 break;
 
             case "loop" :
-                running = new Running(() -> s.execute("CALL endless()"));
+                running = new Running(c, () -> s.execute("CALL endless()"));
                 break;
 
             case "long" :
-                running = new Running(() -> s.executeQuery(LONG));
+                running = new Running(c, () -> s.executeQuery(LONG));
                 break;
 
             default :
@@ -516,7 +517,8 @@ public class ConnectionAbortTest extends WaitTestCase {
                 
                 network.isSilent = true;
 
-                Running running = start(s, "VALUES 2");
+                // the server never gets the statement
+                Running running = start(() -> s.execute("VALUES 2"));
 
                 assertTrue(message, running.runs());
                 check(message, "ok", start(() -> c.abort(THREAD)));

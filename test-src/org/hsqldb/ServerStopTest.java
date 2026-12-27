@@ -102,9 +102,11 @@ public class ServerStopTest extends WaitTestCase {
         }
 
         if (what > 0) {
-            running = new Running(() -> so.execute(what == 3
-                                                   ? "CALL endless()"
-                                                   : "UPDATE t SET v = 7"));
+            running = new Running(
+                other,
+                () -> so.execute(what == 3
+                                 ? "CALL endless()"
+                                 : "UPDATE t SET v = 7"));
 
             assertTrue(message, running.runs());
         }
