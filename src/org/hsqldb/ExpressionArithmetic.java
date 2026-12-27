@@ -361,6 +361,9 @@ public class ExpressionArithmetic extends Expression {
 
     void resolveTypesForArithmetic(Session session, Expression parent) {
 
+        boolean isLeftParam  = nodes[LEFT].isUnresolvedParam();
+        boolean isRightParam = nodes[RIGHT].isUnresolvedParam();
+
         if (nodes[LEFT].isUnresolvedParam()
                 && nodes[RIGHT].isUnresolvedParam()) {
             if (parent instanceof ExpressionLogical) {
@@ -599,6 +602,15 @@ public class ExpressionArithmetic extends Expression {
                     }
                 }
             }
+        }
+
+        // the type of the result does not depend on it
+        if (isLeftParam) {
+            nodes[LEFT].dataType = getIntegerType(nodes[LEFT].dataType);
+        }
+
+        if (isRightParam) {
+            nodes[RIGHT].dataType = getIntegerType(nodes[RIGHT].dataType);
         }
 
         if (nodes[LEFT].opType == OpTypes.VALUE

@@ -4720,8 +4720,6 @@ public class JDBCPreparedStatement extends JDBCStatementBase
 
         switch (outType) {
 
-            case Types.TINYINT :
-            case Types.SQL_SMALLINT :
             case Types.SQL_INTEGER : {
                 Object o = Integer.valueOf(value);
 

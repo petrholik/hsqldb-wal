@@ -1061,9 +1061,9 @@ public class ExpressionLogical extends Expression {
             return;
         } else {
             if (nodes[LEFT].isUnresolvedParam()) {
-                nodes[LEFT].dataType = nodes[RIGHT].dataType;
+                nodes[LEFT].dataType = getIntegerType(nodes[RIGHT].dataType);
             } else if (nodes[RIGHT].isUnresolvedParam()) {
-                nodes[RIGHT].dataType = nodes[LEFT].dataType;
+                nodes[RIGHT].dataType = getIntegerType(nodes[LEFT].dataType);
             }
 
             if (nodes[LEFT].dataType == null) {
@@ -1232,11 +1232,11 @@ public class ExpressionLogical extends Expression {
             Type rightType = nodes[RIGHT].nodeDataTypes[i];
 
             if (leftType == null) {
-                leftType = rightType;
+                leftType = getIntegerType(rightType);
 
                 setRowElementType(nodes[LEFT], i, leftType);
             } else if (rightType == null) {
-                rightType = leftType;
+                rightType = getIntegerType(leftType);
 
                 setRowElementType(nodes[RIGHT], i, rightType);
             }

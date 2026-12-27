@@ -1067,10 +1067,11 @@ public final class NumberType extends Type {
 
             switch (typeCode) {
 
+                // a value out of the range would be stored as another one
                 case Types.TINYINT :
                 case Types.SQL_SMALLINT :
                 case Types.SQL_INTEGER :
-                    return convertToInt(session, a, Types.INTEGER);
+                    return convertToInt(session, a, typeCode);
 
                 case Types.SQL_BIGINT :
                     return convertToLong(session, a);

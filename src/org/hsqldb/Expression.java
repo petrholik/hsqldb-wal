@@ -1225,8 +1225,22 @@ public class Expression implements Cloneable {
                     type.scale);
 
             default :
-                return type;
+                return getIntegerType(type);
         }
+    }
+
+    /**
+     * Returns INTEGER for TINYINT and SMALLINT. A parameter has this type when
+     * its value is compared or used in arithmetic but not stored, so the value
+     * can be out of the range of the smaller type.
+     */
+    static Type getIntegerType(Type type) {
+
+        return type != null
+               && (type.typeCode == Types.TINYINT
+                   || type.typeCode == Types.SQL_SMALLINT)
+               ? Type.SQL_INTEGER
+               : type;
     }
 
     /**
