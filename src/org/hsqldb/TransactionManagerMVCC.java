@@ -1012,8 +1012,7 @@ public class TransactionManagerMVCC extends TransactionManagerCommon
     public void resetSession(
             Session session,
             Session targetSession,
-            long statementTimestamp,
             int mode) {
-        super.resetSession(session, targetSession, statementTimestamp, mode);
+        super.resetSession(session, targetSession, mode);
     }
 }

@@ -978,7 +978,6 @@ class TransactionManagerCommon {
     void resetSession(
             Session session,
             Session targetSession,
-            long statementTimestamp,
             int mode) {
 
         writeLock.lock();
@@ -1035,18 +1034,9 @@ class TransactionManagerCommon {
                     break;
 
                 case TransactionManager.resetSessionStatement :
-                    if (statementTimestamp != targetSession.statementStartSCN) {
-                        break;
-                    }
-
-                    if (targetSession.isInMidTransaction()) {
+                    if (targetSession.abortStatement()) {
                         prepareReset(targetSession);
-
-                        targetSession.abortAction = true;
-
-                        if (targetSession.latch.getCount() > 0) {
-                            targetSession.latch.setCount(0);
-                        }
+                        targetSession.latch.setCount(0);
                     }
 
                     break;
@@ -1068,6 +1058,9 @@ class TransactionManagerCommon {
         }
     }
 
+    /**
+     * The session no longer waits for the others.
+     */
     final void prepareReset(Session session) {
 
         OrderedHashSet<Session> waitedSessions = session.waitedSessions;
@@ -1079,6 +1072,13 @@ class TransactionManagerCommon {
         }
 
         waitedSessions.clear();
+
+        // waitedSessions is used only in MVCC
+        Session[] sessions = database.sessionManager.getAllSessions();
+
+        for (int i = 0; i < sessions.length; i++) {
+            sessions[i].waitingSessions.remove(session);
+        }
     }
 
     public void abortAction(Session session) {}

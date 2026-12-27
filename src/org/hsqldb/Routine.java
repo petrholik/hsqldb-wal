@@ -1158,7 +1158,11 @@ public class Routine implements SchemaObject, RangeGroup, Cloneable {
             Object[] aggregateData,
             boolean push) {
 
-        Result result;
+        Result result = session.getAbortResult();
+
+        if (result != null) {
+            return result;
+        }
 
         if (push) {
             session.sessionContext.pushRoutineInvocation();

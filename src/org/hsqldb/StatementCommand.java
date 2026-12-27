@@ -1654,7 +1654,6 @@ public class StatementCommand extends Statement {
                             session.database.txManager.resetSession(
                                 session,
                                 targetSession,
-                                Long.MAX_VALUE,
                                 TransactionManager.resetSessionResetAll);
                             break;
 
@@ -1662,7 +1661,6 @@ public class StatementCommand extends Statement {
                             session.database.txManager.resetSession(
                                 session,
                                 targetSession,
-                                Long.MAX_VALUE,
                                 TransactionManager.resetSessionTables);
                             break;
 
@@ -1670,7 +1668,6 @@ public class StatementCommand extends Statement {
                             session.database.txManager.resetSession(
                                 session,
                                 targetSession,
-                                Long.MAX_VALUE,
                                 TransactionManager.resetSessionResults);
                             break;
 
@@ -1678,7 +1675,6 @@ public class StatementCommand extends Statement {
                             session.database.txManager.resetSession(
                                 session,
                                 targetSession,
-                                Long.MAX_VALUE,
                                 TransactionManager.resetSessionClose);
                             break;
 
@@ -1686,7 +1682,6 @@ public class StatementCommand extends Statement {
                             session.database.txManager.resetSession(
                                 session,
                                 targetSession,
-                                Long.MAX_VALUE,
                                 TransactionManager.resetSessionRollback);
                             break;
 
@@ -1698,7 +1693,6 @@ public class StatementCommand extends Statement {
                             session.database.txManager.resetSession(
                                 session,
                                 targetSession,
-                                targetSession.statementStartSCN,
                                 TransactionManager.resetSessionStatement);
                             break;
                     }

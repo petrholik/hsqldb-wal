@@ -641,6 +641,12 @@ public class StatementCompound extends Statement implements RangeGroup {
         boolean checkCondition  = type == StatementTypes.WHILE;
 
         while (true) {
+            Result abort = session.getAbortResult();
+
+            if (abort != null) {
+                return abort;
+            }
+
             if (checkCondition) {
                 long   warningCount = session.warningCount;
                 Result value        = condition.execute(session);
@@ -769,6 +775,12 @@ public class StatementCompound extends Statement implements RangeGroup {
     }
 
     private Result executeProtected(Session session, Statement statement) {
+
+        Result abort = session.getAbortResult();
+
+        if (abort != null) {
+            return abort;
+        }
 
         int actionIndex = session.rowActionList.size();
         long actionTimestamp =

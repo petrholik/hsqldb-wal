@@ -97,7 +97,6 @@ public class Session implements SessionInterface {
     int                            actionIndex;
     long                           actionStartSCN;
     long                           actionSCN;
-    long                           statementStartSCN;
     long                           transactionSCN;
     boolean                        isReadOnlyTransaction;
     long                           transactionEndSCN;
@@ -109,6 +108,12 @@ public class Session implements SessionInterface {
     volatile boolean               abortAction;
     volatile boolean               abortTransaction;
     volatile boolean               redoAction;
+
+    /** guards the fields that other threads use to end the statement */
+    private final Object           statementLock = new Object();
+
+    /** true while a request of the connection is executed */
+    private boolean                isExecuting;
 
     /** set when the last commit could not be written to the log */
     HsqlException                  commitLogFailure;
@@ -553,9 +558,6 @@ public class Session implements SessionInterface {
     public void endAction(Result result) {
 
 //        tempActionHistory.add("endAction " + actionTimestamp);
-        abortAction = false;
-
-        timeoutManager.endTimeout();
         sessionData.persistentStoreCollection.clearStatementTables();
 
         if (result.mode == ResultConstants.ERROR) {
@@ -683,7 +685,6 @@ public class Session implements SessionInterface {
 
     private void endTransaction(boolean commit, boolean chain) {
 
-        abortAction       = false;
         abortTransaction  = false;
         transactionUTCSet = false;
 
@@ -1032,6 +1033,61 @@ public class Session implements SessionInterface {
      * @return the result of executing the command
      */
     public synchronized Result execute(Result cmd) {
+
+        // a routine uses the session of the statement that executes it
+        if (isExecuting) {
+            return executeRequest(cmd);
+        }
+
+        synchronized (statementLock) {
+            isExecuting = true;
+        }
+
+        try {
+            return executeRequest(cmd);
+        } finally {
+            synchronized (statementLock) {
+                isExecuting = false;
+                abortAction = false;
+            }
+        }
+    }
+
+    /**
+     * Called by another thread to end the statement that is executed or waits.
+     * Returns false if there is none.
+     */
+    boolean abortStatement() {
+
+        synchronized (statementLock) {
+            if (!isExecuting) {
+                return false;
+            }
+
+            abortAction = true;
+
+            return true;
+        }
+    }
+
+    /**
+     * Returns the error for the statement if it has been cancelled or if its
+     * transaction must be rolled back, or null.
+     */
+    Result getAbortResult() {
+
+        if (abortTransaction) {
+            return Result.newErrorResult(Error.error(ErrorCode.X_40001));
+        }
+
+        if (abortAction) {
+            return Result.newErrorResult(Error.error(ErrorCode.X_40502));
+        }
+
+        return null;
+    }
+
+    private Result executeRequest(Result cmd) {
 
         if (isClosed) {
             return Result.newErrorResult(Error.error(ErrorCode.X_08503));
@@ -1391,6 +1447,47 @@ public class Session implements SessionInterface {
             Object[] pvals,
             int timeout) {
 
+        if (sessionContext.depth > 0) {
+
+            // a part of the statement that executes the routine
+            long outerTimeout = timeoutManager.startNestedTimeout(timeout);
+
+            try {
+                return executeStatement(cs, pvals);
+            } finally {
+                timeoutManager.endNestedTimeout(outerTimeout);
+            }
+        }
+
+        // the statements that follow in a cancelled request
+        if (abortAction && !abortTransaction) {
+            abortAction = false;
+
+            return Result.newErrorResult(Error.error(ErrorCode.X_40502));
+        }
+
+        timeoutManager.startTimeout(timeout);
+
+        boolean isError = true;
+
+        try {
+            Result result = executeStatement(cs, pvals);
+
+            isError = result.isError();
+
+            return result;
+        } finally {
+            timeoutManager.endTimeout();
+
+            // when it was set too late, the next statement in the request ends
+            if (isError) {
+                abortAction = false;
+            }
+        }
+    }
+
+    private Result executeStatement(Statement cs, Object[] pvals) {
+
         Result r;
 
         if (abortTransaction) {
@@ -1419,7 +1516,6 @@ public class Session implements SessionInterface {
 
         sessionContext.currentStatement = cs;
         sessionContext.invalidStatement = false;
-        statementStartSCN = database.txManager.getSystemChangeNumber();
 
         boolean isTX = cs.isTransactionStatement();
 
@@ -1442,7 +1538,6 @@ public class Session implements SessionInterface {
             r                               = cs.execute(this);
             sessionContext.currentStatement = null;
             sessionContext.invalidStatement = false;
-            abortAction                     = false;
 
             sessionData.persistentStoreCollection.clearStatementTables();
 
@@ -1463,7 +1558,6 @@ public class Session implements SessionInterface {
             return r;
         }
 
-        timeoutManager.startTimeout(timeout);
         repeatLoop:
         while (true) {
             actionIndex = rowActionList.size();
@@ -1479,37 +1573,23 @@ public class Session implements SessionInterface {
                 return handleAbortTransaction();
             }
 
-            while (true) {
-                try {
-                    latch.await();
-                } catch (InterruptedException e) {
-                    if (txInterruptRollback) {
-                        database.txManager.resetSession(
-                            this,
-                            this,
-                            Long.MAX_VALUE,
-                            TransactionManager.resetSessionStatement);
+            awaitLatch();
 
-                        abortTransaction = true;
-                        break;
-                    }
-
-                    Thread.interrupted();
-                    continue;
-                }
-
-                break;
+            if (abortTransaction) {
+                return handleAbortTransaction();
             }
 
             if (abortAction) {
                 r = Result.newErrorResult(Error.error(ErrorCode.X_40502));
 
                 endAction(r);
-                break repeatLoop;
-            }
 
-            if (abortTransaction) {
-                return handleAbortTransaction();
+                // locks may have been given to it before it was cancelled
+                if (!isTransaction) {
+                    database.txManager.rollback(this);
+                }
+
+                break repeatLoop;
             }
 
             database.txManager.beginActionResume(this);
@@ -1548,26 +1628,10 @@ public class Session implements SessionInterface {
             if (redoAction) {
                 redoAction = false;
 
-                while (true) {
-                    try {
-                        latch.await();
-                    } catch (InterruptedException e) {
-                        if (txInterruptRollback) {
-                            database.txManager.resetSession(
-                                this,
-                                this,
-                                Long.MAX_VALUE,
-                                TransactionManager.resetSessionStatement);
+                awaitLatch();
 
-                            abortTransaction = true;
-                            break repeatLoop;
-                        }
-
-                        Thread.interrupted();
-                        continue;
-                    }
-
-                    break;
+                if (abortTransaction) {
+                    break repeatLoop;
                 }
             } else {
                 break repeatLoop;
@@ -1604,6 +1668,40 @@ public class Session implements SessionInterface {
         sessionContext.invalidStatement = false;
 
         return r;
+    }
+
+    /**
+     * Waits until the other sessions have released their locks or ended their
+     * transactions, or until the statement is cancelled.
+     */
+    private void awaitLatch() {
+
+        // it was cancelled before the other sessions were known
+        if (abortAction) {
+            database.txManager.resetSession(
+                this,
+                this,
+                TransactionManager.resetSessionStatement);
+        }
+
+        while (true) {
+            try {
+                latch.await();
+
+                return;
+            } catch (InterruptedException e) {
+                if (txInterruptRollback) {
+                    database.txManager.resetSession(
+                        this,
+                        this,
+                        TransactionManager.resetSessionStatement);
+
+                    abortTransaction = true;
+
+                    return;
+                }
+            }
+        }
     }
 
     /**
@@ -2264,7 +2362,6 @@ public class Session implements SessionInterface {
                 database.txManager.resetSession(
                     this,
                     this,
-                    statementStartSCN,
                     TransactionManager.resetSessionStatement);
             }
         }
@@ -2551,54 +2648,84 @@ public class Session implements SessionInterface {
     // timeouts
     class TimeoutManager {
 
-        volatile int  currentTimeout;
-        volatile long checkTimestampSCN;
-        volatile long checkTimestamp;
+        /** the time when the statement is ended, or 0 without a limit */
+        private long    endTime;
+        private boolean isAdded;
+        private boolean isExpired;
 
         synchronized void startTimeout(int timeout) {
+
+            endTime   = 0;
+            isExpired = false;
+
+            setTimeout(timeout);
+        }
+
+        private void setTimeout(int timeout) {
 
             if (timeout == 0) {
                 return;
             }
 
-            boolean add = checkTimestampSCN == 0;
+            long time = System.currentTimeMillis() + timeout * 1000L;
 
-            currentTimeout    = timeout * 1000;
-            checkTimestampSCN = statementStartSCN;
-            checkTimestamp    = System.currentTimeMillis();
+            if (endTime == 0 || time < endTime) {
+                endTime = time;
+            }
 
-            if (add) {
+            if (!isAdded) {
                 database.timeoutRunner.addSession(this);
+
+                isAdded = true;
             }
         }
 
         synchronized void endTimeout() {
-            currentTimeout = 0;
+            endTime = 0;
+        }
+
+        /**
+         * A routine executes a statement with its own limit. The limit of the
+         * outer statement is still valid and is returned.
+         */
+        synchronized long startNestedTimeout(int timeout) {
+
+            long outerEndTime = endTime;
+
+            setTimeout(timeout);
+
+            return outerEndTime;
+        }
+
+        synchronized void endNestedTimeout(long outerEndTime) {
+
+            if (isExpired
+                    && (outerEndTime == 0
+                        || outerEndTime > System.currentTimeMillis())) {
+
+                // only the nested statement has ended
+                isExpired   = false;
+                abortAction = false;
+            }
+
+            endTime = outerEndTime;
         }
 
         synchronized public boolean checkTimeout(long systemMillis) {
 
-            if (currentTimeout == 0) {
+            if (endTime == 0 || endTime >= systemMillis) {
                 return false;
             }
 
-            if (checkTimestampSCN != statementStartSCN) {
-                return false;
-            }
+            endTime   = 0;
+            isExpired = true;
 
-            if (checkTimestamp + currentTimeout < systemMillis) {
-                currentTimeout = 0;
+            database.txManager.resetSession(
+                Session.this,
+                Session.this,
+                TransactionManager.resetSessionStatement);
 
-                database.txManager.resetSession(
-                    Session.this,
-                    Session.this,
-                    checkTimestampSCN,
-                    TransactionManager.resetSessionStatement);
-
-                return true;
-            }
-
-            return false;
+            return true;
         }
 
         synchronized public boolean isClosed() {
