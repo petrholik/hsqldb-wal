@@ -29,10 +29,6 @@
  */
 package org.hsqldb;
 
-import java.io.IOException;
-import java.net.InetAddress;
-import java.net.ServerSocket;
-import java.net.Socket;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
@@ -44,7 +40,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import javax.sql.ConnectionEvent;
@@ -508,7 +503,8 @@ public class ConnectionAbortTest extends WaitTestCase {
             Db     db      = new Db("MVLOCKS");
             Server server  = startServer(db, isHttp);
 
-            try (Network network = new Network(server.getPort())) {
+            try (TestNetwork network = new TestNetwork(
+                    server.getPort())) {
                 Connection c = DriverManager.getConnection(
                     "jdbc:hsqldb:" + (isHttp
                                       ? "http"
@@ -517,7 +513,8 @@ public class ConnectionAbortTest extends WaitTestCase {
                 Statement  s = c.createStatement();
 
                 s.execute("VALUES 1");
-                network.isSilent.set(true);
+                
+                network.isSilent = true;
 
                 Running running = start(s, "VALUES 2");
 
@@ -537,77 +534,6 @@ public class ConnectionAbortTest extends WaitTestCase {
 
             check(message, "ok", start(() -> server.shutdown()));
             db.s.execute("SHUTDOWN");
-        }
-    }
-
-    /** Passes everything to the server until it becomes silent. */
-    private static class Network implements AutoCloseable {
-
-        final AtomicBoolean isSilent = new AtomicBoolean();
-        final ServerSocket  socket   = new ServerSocket(
-            0,
-            50,
-            InetAddress.getByName("localhost"));
-        final List<Socket>  sockets  = new ArrayList<>();
-
-        Network(int port) throws IOException {
-            run(() -> {
-                while (true) {
-                    Socket client = socket.accept();
-                    Socket server = new Socket("localhost", port);
-
-                    synchronized (sockets) {
-                        sockets.add(client);
-                        sockets.add(server);
-                    }
-
-                    run(() -> copy(client, server));
-                    run(() -> copy(server, client));
-                }
-            });
-        }
-
-        int getPort() {
-            return socket.getLocalPort();
-        }
-
-        private static void run(Action action) {
-
-            Thread t = new Thread(() -> {
-                try {
-                    action.run();
-                } catch (Throwable e) {}
-            });
-
-            t.setDaemon(true);
-            t.start();
-        }
-
-        private void copy(Socket from, Socket to) throws IOException {
-
-            byte[] buffer = new byte[4096];
-            int    count;
-
-            while ((count = from.getInputStream().read(buffer)) > 0) {
-                if (!isSilent.get()) {
-                    to.getOutputStream().write(buffer, 0, count);
-                }
-            }
-
-            if (!isSilent.get()) {
-                to.shutdownOutput();
-            }
-        }
-
-        public void close() throws IOException {
-
-            socket.close();
-
-            synchronized (sockets) {
-                for (Socket s : sockets) {
-                    s.close();
-                }
-            }
         }
     }
 }

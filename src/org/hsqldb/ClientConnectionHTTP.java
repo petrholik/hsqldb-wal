@@ -44,6 +44,7 @@ import org.hsqldb.error.HsqlException;
 import org.hsqldb.lib.DataOutputStream;
 import org.hsqldb.lib.HsqlByteArrayOutputStream;
 import org.hsqldb.result.Result;
+import org.hsqldb.result.ResultConstants;
 
 /**
  * HTTP protocol session proxy implementation. Uses the updated HSQLDB HTTP sub
@@ -202,6 +203,15 @@ public class ClientConnectionHTTP extends ClientConnection {
         httpConnection.setRequestProperty(
             "Content-Length",
             String.valueOf(IDLENGTH + memStream.size()));
+
+        // Java sends a request again when it gets no answer, and the statement
+        // would be executed twice. It does not do this with a fixed length.
+        // Then a proxy server cannot ask for authentication, but Java remembers
+        // the one of the first request.
+        if (r.getType() != ResultConstants.CONNECT) {
+            httpConnection.setFixedLengthStreamingMode(
+                IDLENGTH + memStream.size());
+        }
 
         dataOutput = new DataOutputStream(httpConnection.getOutputStream());
 
