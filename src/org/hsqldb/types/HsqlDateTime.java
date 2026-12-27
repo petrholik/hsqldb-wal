@@ -74,7 +74,6 @@ public class HsqlDateTime {
         sdftsPattern,
         defaultLocale);
     private static final String sdftsSysPattern  = "yyyy-MM-dd HH:mm:ss.SSS";
-    private static final Date   sysDate          = new Date();
 
     static {
         TimeZone.getDefault();
@@ -103,9 +102,7 @@ public class HsqlDateTime {
     public static String getDateString(long seconds) {
 
         synchronized (sdfd) {
-            sysDate.setTime(seconds * 1000);
-
-            return sdfd.format(sysDate);
+            return sdfd.format(new Date(seconds * 1000));
         }
     }
 
@@ -128,9 +125,7 @@ public class HsqlDateTime {
             int scale) {
 
         synchronized (sdfts) {
-            sysDate.setTime(seconds * 1000);
-
-            String ts = sdfts.format(sysDate);
+            String ts = sdfts.format(new Date(seconds * 1000));
 
             if (scale > 0) {
                 ts += '.' + StringUtil.toZeroPaddedString(nanos, 9, scale);
@@ -143,9 +138,7 @@ public class HsqlDateTime {
     public static String getTimestampString(long millis) {
 
         synchronized (sdfts) {
-            sysDate.setTime(millis);
-
-            return sdfts.format(sysDate);
+            return sdfts.format(new Date(millis));
         }
     }
 
