@@ -1426,6 +1426,12 @@ public class SchemaManager {
             } catch (HsqlException e) {}
         }
 
+        if (collation == null
+                && schemaName == null
+                && Expression.isOpening(session)) {
+            collation = findStoredCollation(session, name);
+        }
+
         if (collation == null) {
             schemaName = session.getSchemaName(schemaName);
             collation = (Collation) getSchemaObject(
@@ -1435,6 +1441,31 @@ public class SchemaManager {
         }
 
         return collation;
+    }
+
+    /**
+     * The views stored by older versions do not have the schema of a collation.
+     */
+    private Collation findStoredCollation(Session session, String name) {
+
+        readLock.lock();
+
+        try {
+            Collation collation = (Collation) findSchemaObject(
+                name,
+                session.getSchemaName(null),
+                SchemaObject.COLLATION);
+            Iterator<Schema> it = schemaMap.values().iterator();
+
+            while (collation == null && it.hasNext()) {
+                collation = (Collation) it.next()
+                                          .collationLookup.getObject(name);
+            }
+
+            return collation;
+        } finally {
+            readLock.unlock();
+        }
     }
 
     public NumberSequence findSequence(

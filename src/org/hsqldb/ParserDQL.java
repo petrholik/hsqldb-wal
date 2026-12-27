@@ -791,15 +791,7 @@ public class ParserDQL extends ParserBase {
             }
 
             if (token.tokenType == Tokens.COLLATE) {
-                read();
-                checkIsSchemaObjectName();
-
-                collation = database.schemaManager.getCollation(
-                    session,
-                    token.tokenString,
-                    token.namePrefix);
-
-                read();
+                collation = readCollateClause();
             } else if (isIgnoreCase) {
                 collation = Collation.getUpperCaseCompareCollation(collation);
             }
@@ -4185,15 +4177,9 @@ public class ParserDQL extends ParserBase {
             }
 
             case Tokens.COLLATE : {
-                read();
-
-                Collation collation = database.schemaManager.getCollation(
-                    session,
-                    token.tokenString,
-                    token.namePrefix);
+                Collation collation = readCollateClause();
 
                 e.setCollation(collation);
-                read();
             }
         }
 
@@ -6559,17 +6545,31 @@ public class ParserDQL extends ParserBase {
     Collation readCollateClauseOrNull() {
 
         if (token.tokenType == Tokens.COLLATE) {
-            read();
-
-            Collation collation = database.schemaManager.getCollation(
-                session,
-                token.tokenString,
-                token.namePrefix);
-
-            return collation;
+            return readCollateClause();
         }
 
         return null;
+    }
+
+    private Collation readCollateClause() {
+
+        readThis(Tokens.COLLATE);
+        checkIsSchemaObjectName();
+
+        Collation collation = database.schemaManager.getCollation(
+            session,
+            token.tokenString,
+            token.namePrefix);
+
+        // a stored statement keeps the schema of the name
+        if (!SqlInvariants.isSchemaNameSystem(collation.getName())) {
+            getRecordedToken().setExpression(collation);
+            compileContext.addDomainOrType(collation);
+        }
+
+        read();
+
+        return collation;
     }
 
     Expression XreadArrayElementReference(Expression e) {
