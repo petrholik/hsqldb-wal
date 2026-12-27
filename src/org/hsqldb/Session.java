@@ -2129,7 +2129,9 @@ public class Session implements SessionInterface {
             // a BatchUpdateException if a batch status value of
             // ResultConstants.EXECUTE_FAILED is encountered in the result
             if (in.isUpdateCount()) {
-                if (cs.hasGeneratedColumns()) {
+
+                // TRUNCATE returns no rows
+                if (generatedResult != null && in.getChainedResult() != null) {
                     RowSetNavigator navgen = in.getChainedResult()
                                                .getNavigator();
 

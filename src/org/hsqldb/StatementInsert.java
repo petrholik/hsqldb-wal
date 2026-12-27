@@ -284,13 +284,15 @@ public class StatementInsert extends StatementDML {
             changeNavigator.endMainDataSet();
         }
 
+        // the columns are known when there is no new row too
+        if (generatedIndexes != null) {
+            resultOut = Result.newUpdateCountResult(generatedResultMetaData, 0);
+        }
+
         if (newDataNavigator.getSize() != 0) {
             RowSetNavigator generatedNavigator = null;
 
-            if (generatedIndexes != null) {
-                resultOut = Result.newUpdateCountResult(
-                    generatedResultMetaData,
-                    0);
+            if (resultOut != null) {
                 generatedNavigator = resultOut.getChainedResult()
                                               .getNavigator();
             }
