@@ -3829,7 +3829,9 @@ public class JDBCCallableStatement extends JDBCPreparedStatement
         }
 
         if (o instanceof ClobDataID) {
-            return ((ClobDataID) o).getCharacterStream(session);
+            return new JDBCClobClient(
+                session,
+                (ClobDataID) o).getCharacterStream();
         } else if (o instanceof Clob) {
             return ((Clob) o).getCharacterStream();
         } else if (o instanceof String) {

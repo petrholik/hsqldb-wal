@@ -80,7 +80,6 @@ import org.hsqldb.result.ResultProperties;
 import org.hsqldb.types.BinaryData;
 import org.hsqldb.types.BinaryUUIDType;
 import org.hsqldb.types.BitType;
-import org.hsqldb.types.BlobData;
 import org.hsqldb.types.BlobDataID;
 import org.hsqldb.types.ClobDataID;
 import org.hsqldb.types.DateTimeType;
@@ -420,21 +419,20 @@ public class JDBCResultSet implements ResultSet {
         Type sourceType = resultMetaData.columnTypes[columnIndex - 1];
 
         if (sourceType.typeCode == Types.SQL_CLOB) {
-            ClobDataID x = (ClobDataID) getColumnInType(
-                columnIndex,
-                sourceType);
+            Object x = getColumnInType(columnIndex, sourceType);
 
             if (x == null) {
                 return null;
             }
 
-            long length = x.length(session);
+            Clob clob   = toClob(x);
+            long length = clob.length();
 
             if (length > Integer.MAX_VALUE) {
                 throw JDBCUtil.sqlException(ErrorCode.X_42561);
             }
 
-            return x.getSubString(session, 0, (int) length);
+            return clob.getSubString(1, (int) length);
         }
 
         return (String) getColumnInType(columnIndex, Type.SQL_VARCHAR);
@@ -741,19 +739,20 @@ public class JDBCResultSet implements ResultSet {
         Type sourceType = resultMetaData.columnTypes[columnIndex - 1];
 
         if (sourceType.typeCode == Types.SQL_BLOB) {
-            BlobData x = (BlobData) getColumnInType(columnIndex, sourceType);
+            Object x = getColumnInType(columnIndex, sourceType);
 
             if (x == null) {
                 return null;
             }
 
-            long length = x.length(session);
+            Blob blob   = toBlob(x);
+            long length = blob.length();
 
             if (length > Integer.MAX_VALUE) {
                 throw JDBCUtil.sqlException(ErrorCode.X_42561);
             }
 
-            return x.getBytes(session, 0, (int) length);
+            return blob.getBytes(1, (int) length);
         }
 
         Object x = getColumnInType(columnIndex, Type.SQL_VARBINARY);
@@ -906,12 +905,8 @@ public class JDBCResultSet implements ResultSet {
             return null;
         }
 
-        if (o instanceof ClobDataID) {
-            JDBCClobClient clob = new JDBCClobClient(session, (ClobDataID) o);
-
-            return clob.getAsciiStream();
-        } else if (o instanceof Clob) {
-            return ((Clob) o).getAsciiStream();
+        if (o instanceof ClobDataID || o instanceof Clob) {
+            return toClob(o).getAsciiStream();
         }
 
         String s = getString(columnIndex);
@@ -1023,10 +1018,8 @@ public class JDBCResultSet implements ResultSet {
             return null;
         }
 
-        if (o instanceof BlobDataID) {
-            return ((BlobDataID) o).getBinaryStream(session);
-        } else if (o instanceof Blob) {
-            return ((Blob) o).getBinaryStream();
+        if (o instanceof BlobDataID || o instanceof Blob) {
+            return toBlob(o).getBinaryStream();
         } else if (o instanceof BinaryData) {
             byte[] b = getBytes(columnIndex);
 
@@ -1928,10 +1921,8 @@ public class JDBCResultSet implements ResultSet {
             return null;
         }
 
-        if (o instanceof ClobDataID) {
-            return ((ClobDataID) o).getCharacterStream(session);
-        } else if (o instanceof Clob) {
-            return ((Clob) o).getCharacterStream();
+        if (o instanceof ClobDataID || o instanceof Clob) {
+            return toClob(o).getCharacterStream();
         } else if (o instanceof String) {
             return new StringReader((String) o);
         }
@@ -4299,18 +4290,14 @@ public class JDBCResultSet implements ResultSet {
 
         if (o instanceof BlobDataID) {
             if (memoryLobs) {
-                long length = ((BlobDataID) o).length(session);
+                Blob blob   = toBlob(o);
+                long length = blob.length();
 
                 if (length > Integer.MAX_VALUE) {
                     throw JDBCUtil.sqlException(ErrorCode.X_22001);
                 }
 
-                byte[] bytes = ((BlobDataID) o).getBytes(
-                    session,
-                    0,
-                    (int) length);
-
-                return new JDBCBlob(bytes);
+                return new JDBCBlob(blob.getBytes(1, (int) length));
             }
 
             JDBCBlobClient blob = new JDBCBlobClient(session, (BlobDataID) o);
@@ -4374,18 +4361,14 @@ public class JDBCResultSet implements ResultSet {
 
         if (o instanceof ClobDataID) {
             if (memoryLobs) {
-                long length = ((ClobDataID) o).length(session);
+                Clob clob   = toClob(o);
+                long length = clob.length();
 
                 if (length > Integer.MAX_VALUE) {
                     throw JDBCUtil.sqlException(ErrorCode.X_22001);
                 }
 
-                String s = ((ClobDataID) o).getSubString(
-                    session,
-                    0,
-                    (int) length);
-
-                return new JDBCClob(s);
+                return new JDBCClob(clob.getSubString(1, (int) length));
             }
 
             JDBCClobClient clob = new JDBCClobClient(session, (ClobDataID) o);
@@ -7589,6 +7572,32 @@ public class JDBCResultSet implements ResultSet {
         trackNull(value);
 
         return value;
+    }
+
+    /**
+     * Returns the Clob for a CLOB value, which is an object of the program when
+     * it has been set for the insert row.
+     */
+    private Clob toClob(Object o) throws SQLException {
+
+        if (o instanceof ClobDataID) {
+            return new JDBCClobClient(session, (ClobDataID) o);
+        } else if (o instanceof Clob) {
+            return (Clob) o;
+        }
+
+        throw JDBCUtil.sqlException(ErrorCode.X_42561);
+    }
+
+    private Blob toBlob(Object o) throws SQLException {
+
+        if (o instanceof BlobDataID) {
+            return new JDBCBlobClient(session, (BlobDataID) o);
+        } else if (o instanceof Blob) {
+            return (Blob) o;
+        }
+
+        throw JDBCUtil.sqlException(ErrorCode.X_42561);
     }
 
     /**

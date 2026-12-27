@@ -75,9 +75,10 @@ public class JDBCClobClient implements Clob {
 
         checkClosed();
 
+        final Reader reader = getCharacterStream();
+
         return new InputStream() {
 
-            private Reader reader = clob.getCharacterStream(session);
             public int read() throws IOException {
 
                 int c = reader.read();
