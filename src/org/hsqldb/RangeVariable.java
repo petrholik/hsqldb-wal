@@ -651,7 +651,9 @@ public class RangeVariable {
             String tableName,
             String periodName) {
 
-        if (resolvesSchemaAndTableName(schemaName, tableName)) {
+        // variables have no table
+        if (rangeTable != null
+                && resolvesSchemaAndTableName(schemaName, tableName)) {
             PeriodDefinition period = rangeTable.getApplicationPeriod();
 
             if (period != null && period.getName().name.equals(periodName)) {

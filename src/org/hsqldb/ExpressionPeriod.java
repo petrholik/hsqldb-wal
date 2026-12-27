@@ -142,9 +142,16 @@ public class ExpressionPeriod extends Expression {
 
         RangeVariable[] rangeVarArray = rangeGroup.getRangeVariables();
 
-        if (columnExpr != null) {
+        // the columns of the period are already resolved
+        if (columnExpr != null && period == null) {
             for (int i = 0; i < rangeCount; i++) {
                 RangeVariable rangeVar = rangeVarArray[i];
+
+                // a row that is not available in a trigger
+                if (rangeVar == null) {
+                    continue;
+                }
+
                 PeriodDefinition p = rangeVar.findPeriod(
                     columnExpr.schema,
                     columnExpr.tableName,
@@ -176,7 +183,15 @@ public class ExpressionPeriod extends Expression {
         return unresolvedSet;
     }
 
+    /**
+     * A period can only be compared with other periods and values. The nodes
+     * are used by the comparison, not the period.
+     */
     public void resolveTypes(Session session, Expression parent) {
+        throw Error.error(ErrorCode.X_42581, Tokens.T_PERIOD);
+    }
+
+    void resolveNodeTypes(Session session) {
 
         for (int i = 0; i < nodes.length; i++) {
             if (nodes[i] != null) {
@@ -185,7 +200,32 @@ public class ExpressionPeriod extends Expression {
         }
     }
 
+    public String getSQL() {
+
+        if (period != null) {
+            return period.getName().statementName;
+        }
+
+        if (columnExpr != null) {
+            return columnExpr.getSQL();
+        }
+
+        StringBuilder sb = new StringBuilder(64);
+
+        sb.append(Tokens.T_PERIOD)
+          .append('(')
+          .append(nodes[LEFT].getConstantSQL(false))
+          .append(',')
+          .append(nodes[RIGHT].getConstantSQL(false))
+          .append(')');
+
+        return sb.toString();
+    }
+
     void collectObjectNames(Set<HsqlName> set) {
+
+        super.collectObjectNames(set);
+
         if (period != null) {
             set.add(period.getName());
         }

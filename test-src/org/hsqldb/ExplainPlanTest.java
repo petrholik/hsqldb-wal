@@ -151,11 +151,6 @@ public class ExplainPlanTest extends TestCase {
                     continue;
                 }
 
-                // not possible yet
-                if (condition.contains("PERIOD") && sql.startsWith("MERGE")) {
-                    continue;
-                }
-
                 String plan = plan(sql.replace("@", condition));
 
                 if (condition.contains("VALUES")) {

@@ -62,6 +62,10 @@ public class ExpressionPeriodOp extends ExpressionLogical {
     //
     boolean transformed;
 
+    // the predicate as it was written
+    private int          periodOpType;
+    private Expression[] periodNodes;
+
     /**
      * check for period node ordering
      */
@@ -71,6 +75,7 @@ public class ExpressionPeriodOp extends ExpressionLogical {
 
         this.nodes                    = nodes;
         this.isSystemVersionCondition = false;
+        this.transformed              = true;
     }
 
     /**
@@ -151,7 +156,13 @@ public class ExpressionPeriodOp extends ExpressionLogical {
             null);
 
         ExpressionColumn.checkColumnsResolved(unresolved);
-        right.resolveTypes(session, null);
+
+        if (right instanceof ExpressionPeriod) {
+            ((ExpressionPeriod) right).resolveNodeTypes(session);
+        } else {
+            right.resolveTypes(session, null);
+        }
+
         transform();
     }
 
@@ -164,7 +175,7 @@ public class ExpressionPeriodOp extends ExpressionLogical {
             boolean acceptsSequences) {
 
         // special treatment of column or period for CONTAINS
-        if (opType == OpTypes.RANGE_CONTAINS) {
+        if (!transformed && opType == OpTypes.RANGE_CONTAINS) {
             if (nodes[RIGHT] instanceof ExpressionPeriod) {
                 Expression columnExpr =
                     ((ExpressionPeriod) nodes[RIGHT]).columnExpr;
@@ -278,9 +289,69 @@ public class ExpressionPeriodOp extends ExpressionLogical {
             checkLeft,
             checkRight);
 
-        this.nodes  = expanded.nodes;
-        this.opType = expanded.opType;
-        transformed = true;
+        this.periodOpType = opType;
+        this.periodNodes  = nodes;
+        this.nodes        = expanded.nodes;
+        this.opType       = expanded.opType;
+        transformed       = true;
+    }
+
+    /**
+     * The check of the order of a period cannot be expressed in another way.
+     */
+    public String getSQL() {
+
+        if (periodNodes == null) {
+            return super.getSQL();
+        }
+
+        StringBuilder sb    = new StringBuilder(64);
+        Expression    right = periodNodes[RIGHT];
+
+        sb.append(periodNodes[LEFT].getSQL()).append(' ');
+
+        switch (periodOpType) {
+
+            case OpTypes.RANGE_CONTAINS :
+                sb.append(Tokens.T_CONTAINS);
+                break;
+
+            case OpTypes.RANGE_EQUALS :
+                sb.append(Tokens.T_EQUALS);
+                break;
+
+            case OpTypes.RANGE_OVERLAPS :
+                sb.append(Tokens.T_OVERLAPS);
+                break;
+
+            case OpTypes.RANGE_IMMEDIATELY_PRECEDES :
+                sb.append(Tokens.T_IMMEDIATELY).append(' ');
+
+            // fall through
+            case OpTypes.RANGE_PRECEDES :
+                sb.append(Tokens.T_PRECEDES);
+                break;
+
+            case OpTypes.RANGE_IMMEDIATELY_SUCCEEDS :
+                sb.append(Tokens.T_IMMEDIATELY).append(' ');
+
+            // fall through
+            case OpTypes.RANGE_SUCCEEDS :
+                sb.append(Tokens.T_SUCCEEDS);
+                break;
+
+            default :
+                throw Error.runtimeError(
+                    ErrorCode.U_S0500,
+                    "ExpressionPeriodOp");
+        }
+
+        sb.append(' ')
+          .append(right instanceof ExpressionPeriod
+                  ? right.getSQL()
+                  : getContextSQL(right));
+
+        return sb.toString();
     }
 
     public Object getValue(Session session) {
@@ -297,6 +368,8 @@ public class ExpressionPeriodOp extends ExpressionLogical {
     }
 
     void collectObjectNames(Set<HsqlName> set) {
+
+        super.collectObjectNames(set);
 
         if (leftPeriod != null) {
             set.add(leftPeriod.getName());
