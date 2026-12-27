@@ -205,6 +205,146 @@ public class RowFilterTest extends TestCase {
         }
     }
 
+    /** the subqueries can use the columns of the filtered row */
+    public void testCorrelatedSubquery() throws Exception {
+
+        st.execute("CREATE TABLE g(b INT)");
+        st.execute("INSERT INTO g VALUES (0), (1), (1), (3)");
+        st.execute("CREATE FUNCTION fu(i INT) RETURNS BOOLEAN RETURN i = 1");
+
+        for (String filter : new String[] {
+            "EXISTS (SELECT * FROM f WHERE a = t.x)",
+            "EXISTS (SELECT * FROM f WHERE a = x)",
+            "x = (SELECT a FROM f WHERE a = t.y)",
+            "x IN (SELECT a FROM f WHERE a = y)",
+            "x IN (SELECT a FROM f) AND x IN (SELECT b FROM g WHERE b = y)",
+            "(SELECT COUNT(*) FROM f WHERE a = t.x) = 1",
+            "EXISTS (SELECT * FROM o WHERE o.id = t.y AND o.x = t.x)",
+            "EXISTS (SELECT * FROM f WHERE a = 1 AND EXISTS (SELECT * FROM g"
+            + " WHERE b = f.a AND b = t.x))",
+            "EXISTS (SELECT * FROM g WHERE b = (SELECT MAX(a) FROM f"
+            + " WHERE a = g.b)) AND x = 1",
+            "NOT EXISTS (SELECT * FROM f WHERE a <> t.x OR t.x IS NULL)",
+            "x + y = ALL (SELECT a + t.y FROM f)",
+            "x = (SELECT MAX(a) FROM f WHERE a <= t.x) AND id > 0",
+            "1 = (SELECT SUM(a + t.x) - 1 FROM f)",
+            "fu(x) AND EXISTS (SELECT * FROM f WHERE fu(t.x))",
+            "(SELECT t.x FROM f) = 1",
+            "CASE WHEN id > 0 THEN (SELECT a FROM f WHERE a = t.x) END = 1"
+        }) {
+            checkFilter(filter, queries);
+            checkFilter(filter, counts);
+        }
+    }
+
+    /** the condition may read the table itself */
+    public void testCorrelatedChanges() throws Exception {
+
+        String[] filters = {
+            "EXISTS (SELECT * FROM f WHERE a = t.x)",
+            "x = (SELECT MIN(z.x) FROM t z WHERE z.y = t.y) AND x < 3",
+            "1 = (SELECT z.x FROM t z WHERE z.id = t.id)",
+            "x IN (SELECT a FROM f) AND EXISTS (SELECT * FROM f WHERE a = x)"
+        };
+
+        for (String filter : filters) {
+            createTable(filter);
+            st.execute("GRANT INSERT, UPDATE, DELETE ON t TO r");
+
+            for (int i = 0; i < 2; i++) {
+                assertEquals(filter, "[[2, 1, 1], [7, 1, 1]]",
+                             query(user, "SELECT * FROM t").toString());
+                assertEquals(filter, 2,
+                             user.executeUpdate("UPDATE t SET y = 1"));
+                assertEquals(filter, 0, user.executeUpdate(
+                    "UPDATE t SET y = 0 WHERE id = 1 OR x > 1"));
+                assertEquals(filter, 1,
+                             user.executeUpdate("DELETE FROM t WHERE id > 2"));
+                assertEquals(filter, "[[1], [2], [5], [6], [9]]", query(st,
+                    "SELECT id FROM t ORDER BY id").toString());
+                st.execute("INSERT INTO t VALUES (7, 1, 1)");
+
+                // the condition is in the script of the database
+                if (i == 0) {
+                    String script = query(st, "SCRIPT").toString();
+
+                    assertTrue(script, script.contains("FILTER"));
+                }
+            }
+
+            st.execute("DROP TABLE t");
+        }
+
+        // new rows are checked with the values that they have
+        createTable("EXISTS (SELECT * FROM f WHERE a = t.x)");
+        st.execute("GRANT INSERT, UPDATE ON t TO r");
+        assertEquals(1, user.executeUpdate("INSERT INTO t VALUES (20, 1, 7)"));
+        assertEquals(1, user.executeUpdate(
+            "UPDATE t SET x = 1, y = 8 WHERE id = 20"));
+
+        for (String sql : new String[] {
+            "INSERT INTO t VALUES (21, 2, 7)",
+            "INSERT INTO t VALUES (22, 1, 7), (23, NULL, 7)",
+            "UPDATE t SET x = 2 WHERE id = 20", "UPDATE t SET x = id",
+            "UPDATE t SET x = NULL"
+        }) {
+            try {
+                user.executeUpdate(sql);
+                fail(sql);
+            } catch (SQLException e) {
+                assertEquals(sql + e, "44000", e.getSQLState());
+            }
+        }
+
+        assertEquals("[[2, 1, 1], [20, 1, 8], [7, 1, 1]]",
+                     query(user, "SELECT * FROM t").toString());
+        st.execute("DROP TABLE t");
+    }
+
+    /** the reason why a condition is refused */
+    public void testInvalidFilter() throws Exception {
+
+        st.execute("CREATE TABLE t(id INT PRIMARY KEY, x INT, y INT)");
+
+        for (String[] test : new String[][] {
+            { "MAX(x) = 1", "42574", "MAX(" },
+            { "x = MAX(x)", "42574", "MAX(" },
+            { "COUNT(*) > 1", "42574", "COUNT(" },
+            { "id > 0 AND EVERY(x = 1)", "42574", "EVERY(" },
+            { "x = (SELECT MAX(t.x) FROM f)", "42574", "MAX(" },
+            { "zz = 1", "42501", "ZZ" }, { "f.x = 1", "42501", "F.X" },
+            { "x IN (SELECT zz FROM f)", "42501", "ZZ" },
+            { "x IN (SELECT a FROM f) AND x IN (SELECT q.y FROM f)", "42501",
+              "Q.Y" },
+            { "x IN (SELECT a FROM nof)", "42501", "NOF" },
+            { "x = ?", "42575", "" }, { "x", "42568", "" }
+        }) {
+            try {
+                st.execute("GRANT SELECT ON t FILTER (WHERE " + test[0]
+                           + ") TO r");
+                fail(test[0]);
+            } catch (SQLException e) {
+                assertEquals(test[0] + e, test[1], e.getSQLState());
+
+                String message = e.getMessage();
+                int    index   = message.indexOf(" in statement");
+
+                assertTrue(test[0] + e, (index == -1
+                                         ? message
+                                         : message.substring(0, index))
+                                         .contains(test[2]));
+            }
+        }
+
+        // nothing was granted
+        try {
+            query(user, "SELECT * FROM t");
+            fail();
+        } catch (SQLException e) {
+            assertEquals("42501", e.getSQLState());
+        }
+    }
+
     /** the filter uses the current tables, not those of the time of GRANT */
     public void testChangedTables() throws Exception {
 

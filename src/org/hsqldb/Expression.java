@@ -2125,6 +2125,10 @@ public class Expression implements Cloneable {
         }
     }
 
+    /**
+     * Checks the FILTER of a GRANT. It can use all columns of the table, in
+     * its subqueries too, but not the result of a group of rows.
+     */
     public void resolveGrantFilter(Session session, Table table) {
 
         RangeGroup ranges = new RangeGroupSimple(
@@ -2136,24 +2140,15 @@ public class Expression implements Cloneable {
             RangeGroup.emptyArray,
             null);
 
-        if (list != null && list.size() > 0) {
-            Expression e          = list.get(0);
-            String     columnName = e.getColumnName();
+        for (int i = 0; list != null && i < list.size(); i++) {
+            Expression e = list.get(i);
 
-            throw Error.error(ErrorCode.X_42501, columnName);
-        }
-
-        List<TableDerived> subqueries = collectAllSubqueries(null);
-
-        if (subqueries != null) {
-            if (subqueries.size() > 0) {
-                TableDerived subquery = subqueries.get(0);
-
-                if (subquery.isCorrelated()) {
-                    throw Error.error(ErrorCode.X_42501);
-                }
+            if (OpTypes.aggregateFunctionSet.contains(e.getType())) {
+                throw Error.error(ErrorCode.X_42574, e.getSQL());
             }
         }
+
+        ExpressionColumn.checkColumnsResolved(list);
 
         resolveTypes(session, null);
 

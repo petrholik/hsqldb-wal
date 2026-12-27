@@ -525,6 +525,10 @@ GRANT SELECT FILTER (WHERE EXTRACT(HOUR FROM CURRENT_TIMESTAMP) BETWEEN 9 AND 17
       <para>Fine-grained data access control can also be used to implement
       multi-tenancy database solutions.</para>
 
+      <para>The condition can contain subqueries, which may use the columns of
+      the table and read other tables that the user cannot access. It cannot
+      contain aggregate functions, except in a subquery.</para>
+
       <para>A separate <literal>&lt;filter clause&gt;</literal> can be
       declared on each of SELECT, DELETE, INSERT and UPDATE rights on the
       table. When the same right is granted more than once, or to more than
