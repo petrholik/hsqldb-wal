@@ -40,6 +40,7 @@ import org.hsqldb.lib.OrderedIntHashSet;
 import org.hsqldb.navigator.RowIterator;
 import org.hsqldb.persist.PersistentStore;
 import org.hsqldb.types.ArrayType;
+import org.hsqldb.types.CharacterType;
 import org.hsqldb.types.Collation;
 import org.hsqldb.types.DTIType;
 import org.hsqldb.types.DateTimeType;
@@ -1150,7 +1151,9 @@ public class ExpressionLogical extends Expression {
                     nodes[RIGHT] = ExpressionOp.getCastExpression(
                         session,
                         nodes[RIGHT],
-                        nodes[LEFT].dataType);
+                        getTypeForText(
+                            nodes[LEFT].dataType,
+                            nodes[RIGHT].dataType));
                 } else {
                     throw Error.error(ErrorCode.X_42562);
                 }
@@ -1349,7 +1352,30 @@ public class ExpressionLogical extends Expression {
         nodes[index] = ExpressionOp.getCastExpression(
             session,
             nodes[index],
-            ((ArrayType) nodes[index].dataType).getTypeWithElement(to));
+            ((ArrayType) nodes[index].dataType).getTypeWithElement(
+                getTypeForText(to, from)));
+    }
+
+    /**
+     * Returns the type for the text of a value that is compared with a text.
+     * The text can be longer than the values of the other side, which are then
+     * not equal to it.
+     */
+    private static Type getTypeForText(Type textType, Type valueType) {
+
+        if (!textType.isCharacterType()) {
+            return textType;
+        }
+
+        // a byte has two digits
+        long length = Math.max(
+            textType.precision,
+            2L * valueType.displaySize());
+
+        return CharacterType.getCharacterType(
+            Types.SQL_VARCHAR,
+            Math.min(length, CharacterType.maxCharPrecision),
+            textType.getCollation());
     }
 
     /**
