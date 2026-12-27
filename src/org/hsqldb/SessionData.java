@@ -42,14 +42,15 @@ import org.hsqldb.HsqlNameManager.HsqlName;
 import org.hsqldb.error.Error;
 import org.hsqldb.error.ErrorCode;
 import org.hsqldb.error.HsqlException;
+import org.hsqldb.lib.ArrayUtil;
 import org.hsqldb.lib.CharArrayWriter;
 import org.hsqldb.lib.HashMap;
+import org.hsqldb.lib.HsqlByteArrayInputStream;
 import org.hsqldb.lib.HsqlByteArrayOutputStream;
 import org.hsqldb.lib.Iterator;
 import org.hsqldb.lib.LongKeyHashMap;
 import org.hsqldb.lib.LongKeyLongValueHashMap;
 import org.hsqldb.lib.OrderedHashSet;
-import org.hsqldb.lib.ReaderInputStream;
 import org.hsqldb.navigator.RowSetNavigator;
 import org.hsqldb.navigator.RowSetNavigatorClient;
 import org.hsqldb.persist.LoggedRows;
@@ -422,77 +423,36 @@ public class SessionData {
             switch (result.getSubType()) {
 
                 case ResultLob.LobResultTypes.REQUEST_CREATE_BYTES : {
-                    dataLength = result.getBlockLength();
+                    if (lobId < 0) {
 
-                    if (lobId >= 0) {
-                        if (dataLength < 0) {
-
-                            // embedded session + unknown lob length
-                            actionResult = allocateBlobSegments(
-                                result,
-                                inputStream);
-                        } else {
-
-                            // embedded session + known lob length
-                            actionResult =
-                                database.lobManager.setBytesForNewBlob(
-                                    lobId,
-                                    inputStream,
-                                    dataLength);
-                        }
-                    } else {
-
-                        // server session + known or unknown lob length
+                        // server session
                         BlobData blob = session.createBlob(dataLength);
 
                         resultLobs.put(lobId, blob.getId());
 
                         lobId = blob.getId();
-                        actionResult = database.lobManager.setBytesForNewBlob(
-                            lobId,
-                            inputStream,
-                            dataLength);
                     }
 
+                    actionResult = storeBlob(lobId, inputStream, dataLength);
                     break;
                 }
 
                 case ResultLob.LobResultTypes.REQUEST_CREATE_CHARS : {
-                    if (lobId >= 0) {
-                        if (dataLength < 0) {
+                    if (lobId < 0) {
 
-                            // embedded session + unknown lob length
-                            actionResult = allocateClobSegments(
-                                result,
-                                result.getReader());
-                        } else {
-
-                            // embedded session + known lob length
-                            if (result.getReader() != null) {
-                                inputStream = new ReaderInputStream(
-                                    result.getReader());
-                            }
-
-                            actionResult =
-                                database.lobManager.setCharsForNewClob(
-                                    lobId,
-                                    inputStream,
-                                    result.getBlockLength());
-                        }
-                    } else {
-
-                        // server session + known or unknown lob length
+                        // server session
                         ClobData clob = session.createClob(dataLength);
 
                         resultLobs.put(lobId, clob.getId());
 
                         lobId = clob.getId();
-                        actionResult = database.lobManager.setCharsForNewClob(
-                            lobId,
-                            inputStream,
-                            result.getBlockLength());
                     }
 
+                    actionResult = storeClob(
+                        lobId,
+                        result.getReader(),
+                        inputStream,
+                        dataLength);
                     break;
                 }
 
@@ -539,102 +499,165 @@ public class SessionData {
         return actionResult;
     }
 
-    Result allocateBlobSegments(
-            ResultLob result,
-            InputStream stream)
-            throws IOException {
-
-        long   currentOffset = result.getOffset();
-        int    bufferLength  = session.getStreamBlockSize();
-        HsqlByteArrayOutputStream byteArrayOS = new HsqlByteArrayOutputStream(
-            bufferLength);
-        Result actionResult  = null;
-        long   totalLength   = 0;
-
-        while (true) {
-            byteArrayOS.reset();
-            byteArrayOS.write(stream, bufferLength);
-
-            if (byteArrayOS.size() == 0) {
-                break;
-            }
-
-            byte[] byteArray = byteArrayOS.getBuffer();
-
-            actionResult = database.lobManager.setBytes(
-                result.getLobID(),
-                currentOffset,
-                byteArray,
-                byteArrayOS.size());
-
-            if (actionResult.isError()) {
-                break;
-            }
-
-            currentOffset += byteArrayOS.size();
-            totalLength   += byteArrayOS.size();
-
-            if (byteArrayOS.size() < bufferLength) {
-                break;
-            }
-        }
-
-        if (actionResult == null) {
-            actionResult = ResultLob.newLobSetResponse(
-                result.getLobID(),
-                totalLength);
-        }
-
-        return actionResult;
-    }
-
-    private Result allocateClobSegments(
-            ResultLob result,
-            Reader reader)
-            throws IOException {
-
-        return allocateClobSegments(
-            result.getLobID(),
-            result.getOffset(),
-            reader);
-    }
-
-    private Result allocateClobSegments(
+    /**
+     * Stores the contents of a new BLOB. Each part is read before the LOBs are
+     * locked: a program or a network that supplies the contents slowly must
+     * not block the other sessions.
+     *
+     * @param length the declared length, or less than 0 when it is not known
+     */
+    private Result storeBlob(
             long lobID,
-            long offset,
-            Reader reader)
+            InputStream stream,
+            long length)
             throws IOException {
 
-        int             bufferLength  = session.getStreamBlockSize();
-        CharArrayWriter charWriter    = new CharArrayWriter(bufferLength);
-        long            currentOffset = offset;
+        int  partLimit = session.getStreamBlockSize();
+        long remaining = length < 0
+                         ? Long.MAX_VALUE
+                         : length;
+        long offset    = 0;
+        HsqlByteArrayOutputStream byteArrayOS = new HsqlByteArrayOutputStream(
+            (int) Math.min(partLimit, remaining));
 
-        while (true) {
-            charWriter.reset();
-            charWriter.write(reader, bufferLength);
+        while (remaining > 0) {
+            int limit = (int) Math.min(partLimit, remaining);
 
-            char[] charArray = charWriter.getBuffer();
+            byteArrayOS.reset();
 
-            if (charWriter.size() == 0) {
-                return Result.updateZeroResult;
+            int size = byteArrayOS.write(stream, limit);
+
+            if (size == length) {
+
+                // the whole contents are stored in a faster way
+                return database.lobManager.setBytesForNewBlob(
+                    lobID,
+                    new HsqlByteArrayInputStream(
+                        byteArrayOS.getBuffer(),
+                        0,
+                        size),
+                    length);
             }
 
-            Result actionResult = database.lobManager.setChars(
-                lobID,
-                currentOffset,
-                charArray,
-                charWriter.size());
+            if (size > 0) {
+                Result actionResult = database.lobManager.setBytes(
+                    lobID,
+                    offset,
+                    byteArrayOS.getBuffer(),
+                    size);
 
-            if (actionResult.isError()) {
-                return actionResult;
+                if (actionResult.isError()) {
+                    return actionResult;
+                }
             }
 
-            currentOffset += charWriter.size();
+            offset    += size;
+            remaining -= size;
 
-            if (charWriter.size() < bufferLength) {
-                return Result.updateZeroResult;
+            if (size < limit) {
+                break;
             }
         }
+
+        return endNewLob(lobID, offset, length);
+    }
+
+    /**
+     * Stores the contents of a new CLOB in the same way.
+     *
+     * @param reader the characters, or null
+     * @param stream used when the reader is null, two bytes for each character
+     * @param length the declared length, or less than 0 when it is not known
+     */
+    private Result storeClob(
+            long lobID,
+            Reader reader,
+            InputStream stream,
+            long length)
+            throws IOException {
+
+        int                       partLimit   = session.getStreamBlockSize();
+        long                      remaining   = length < 0
+                ? Long.MAX_VALUE
+                : length;
+        long                      offset      = 0;
+        CharArrayWriter           charWriter  = null;
+        HsqlByteArrayOutputStream byteArrayOS = null;
+        int bufferSize = (int) Math.min(partLimit, remaining);
+
+        if (reader == null) {
+            byteArrayOS = new HsqlByteArrayOutputStream(bufferSize * 2);
+        } else {
+            charWriter = new CharArrayWriter(bufferSize);
+        }
+
+        while (remaining > 0) {
+            int    limit = (int) Math.min(partLimit, remaining);
+            int    size;
+            byte[] bytes = null;
+            char[] chars = null;
+
+            if (reader == null) {
+                byteArrayOS.reset();
+
+                size  = byteArrayOS.write(stream, limit * 2) / 2;
+                bytes = byteArrayOS.getBuffer();
+            } else {
+                charWriter.reset();
+
+                size  = charWriter.write(reader, limit);
+                chars = charWriter.getBuffer();
+            }
+
+            if (size == length) {
+                if (bytes == null) {
+                    bytes = ArrayUtil.charArrayToBytes(chars, size);
+                }
+
+                // the whole contents are stored in a faster way
+                return database.lobManager.setCharsForNewClob(
+                    lobID,
+                    new HsqlByteArrayInputStream(bytes, 0, size * 2),
+                    length);
+            }
+
+            if (size > 0) {
+                if (chars == null) {
+                    chars = ArrayUtil.byteArrayToChars(bytes, size * 2);
+                }
+
+                Result actionResult = database.lobManager.setChars(
+                    lobID,
+                    offset,
+                    chars,
+                    size);
+
+                if (actionResult.isError()) {
+                    return actionResult;
+                }
+            }
+
+            offset    += size;
+            remaining -= size;
+
+            if (size < limit) {
+                break;
+            }
+        }
+
+        return endNewLob(lobID, offset, length);
+    }
+
+    /**
+     * The contents can be shorter than their declared length.
+     */
+    private Result endNewLob(long lobID, long length, long declaredLength) {
+
+        if (length < declaredLength) {
+            return database.lobManager.setNewLobLength(lobID, length);
+        }
+
+        return ResultLob.newLobSetResponse(lobID, length);
     }
 
     public void registerLobForResult(Result result) {
@@ -697,7 +720,7 @@ public class SessionData {
 
             // the number of characters is not known before the file is read
             ClobData clob   = session.createClob(0);
-            Result   result = allocateClobSegments(clob.getId(), 0, reader);
+            Result   result = storeClob(clob.getId(), reader, null, -1);
 
             if (result.isError()) {
                 throw result.getException();
@@ -726,10 +749,7 @@ public class SessionData {
 
             is = new FileInputStream(file);
 
-            Result result = database.lobManager.setBytesForNewBlob(
-                blob.getId(),
-                is,
-                fileLength);
+            Result result = storeBlob(blob.getId(), is, fileLength);
 
             if (result.isError()) {
                 throw result.getException();

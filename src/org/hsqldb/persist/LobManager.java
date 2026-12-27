@@ -1749,6 +1749,25 @@ public class LobManager {
         }
     }
 
+    /**
+     * Sets the length of a new LOB whose contents are shorter than the declared
+     * length. No blocks have been allocated for the rest.
+     */
+    public Result setNewLobLength(long lobID, long length) {
+
+        writeLock.lock();
+
+        try {
+            Result result = setLength(lobID, length);
+
+            return result.isError()
+                   ? result
+                   : ResultLob.newLobSetResponse(lobID, length);
+        } finally {
+            writeLock.unlock();
+        }
+    }
+
     private Result setLength(long lobID, long length) {
 
         ResultMetaData meta   = updateLobLength.getParametersMetaData();
