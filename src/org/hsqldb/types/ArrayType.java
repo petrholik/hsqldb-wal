@@ -71,7 +71,10 @@ public class ArrayType extends Type {
     }
 
     public int displaySize() {
-        return 7 + (dataType.displaySize() + 1) * maxCardinality;
+
+        long size = 7 + (dataType.displaySize() + 1L) * maxCardinality;
+
+        return (int) Math.min(size, Integer.MAX_VALUE);
     }
 
     public int getJDBCTypeCode() {

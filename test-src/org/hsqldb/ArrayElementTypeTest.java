@@ -305,6 +305,40 @@ public class ArrayElementTypeTest extends TestCase {
         }
     }
 
+    /** the size of a column in the metadata */
+    public void testDisplaySize() throws SQLException {
+
+        Object[][] rows = {
+            { "INT ARRAY[10]", 7 + 12 * 10 },
+            { "VARCHAR(20) ARRAY[3]", 7 + 21 * 3 },
+            { "VARCHAR(10000000) ARRAY[100]", 1000000107 },
+            { "VARCHAR(10000000) ARRAY[214]", 2140000221 },
+            { "VARCHAR(10000000) ARRAY[215]", Integer.MAX_VALUE },
+            { "VARCHAR(10000000) ARRAY", Integer.MAX_VALUE },
+            { "VARCHAR(16777216) ARRAY[256]", Integer.MAX_VALUE },
+            { "VARCHAR(5) ARRAY[1000000]", 6000007 },
+            { "VARCHAR(100000) ARRAY[100] ARRAY[1000]", Integer.MAX_VALUE },
+            { "INT ARRAY[2] ARRAY[3]", 7 + (7 + 12 * 2 + 1) * 3 }
+        };
+
+        for (Object[] row : rows) {
+            s.execute("CREATE TABLE a(x " + row[0] + ")");
+
+            try (ResultSet rs = s.executeQuery("SELECT x FROM a")) {
+                assertEquals(row[0].toString(), row[1],
+                             rs.getMetaData().getColumnDisplaySize(1));
+            }
+
+            try (ResultSet rs = c.getMetaData().getColumns(null, null, "A",
+                    "X")) {
+                assertTrue(rs.next());
+                assertTrue(row[0].toString(), rs.getInt("COLUMN_SIZE") >= 0);
+            }
+
+            s.execute("DROP TABLE a");
+        }
+    }
+
     public void testRefused() {
 
         String[][] rows = {
