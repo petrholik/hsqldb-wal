@@ -785,7 +785,10 @@
     ] CHAIN ]</literal></simpara>
 
     <simpara>Terminate the current SQL-transaction with commit. This make all
-    the changes to the database permanent.</simpara>
+    the changes to the database permanent. If AND CHAIN is specified, the next
+    transaction inherits the properties of the old transaction (the isolation
+    level and the access mode). Otherwise the next transaction has the default
+    properties of the session.</simpara>
 
     <indexterm significance="preferred" type="sql">
       <primary>ROLLBACK</primary>
@@ -800,9 +803,10 @@
 
     <simpara>Rollback the current SQL transaction and terminate it. The
     statement rolls back all the actions performed during the transaction. If
-    NO CHAIN is specified, a new SQL transaction is started just after the
-    rollback. The new transaction inherits the properties of the old
-    transaction.</simpara>
+    AND CHAIN is specified, the next transaction inherits the properties of
+    the old transaction (the isolation level and the access mode). Otherwise
+    the next transaction has the default properties of the
+    session.</simpara>
 
     <indexterm significance="preferred" type="sql">
       <primary>ROLLBACK TO SAVEPOINT</primary>

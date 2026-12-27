@@ -78,10 +78,11 @@ public class StatementSession extends Statement {
 
     static {
         commitNoChainStatement.sql                 = Tokens.T_COMMIT;
-        commitAndChainStatement.sql = Tokens.T_COMMIT + ' ' + Tokens.T_CHAIN;
+        commitAndChainStatement.sql = Tokens.T_COMMIT + ' ' + Tokens.T_AND
+                                      + ' ' + Tokens.T_CHAIN;
         rollbackNoChainStatement.sql               = Tokens.T_ROLLBACK;
-        rollbackAndChainStatement.sql = Tokens.T_ROLLBACK + ' '
-                                        + Tokens.T_CHAIN;
+        rollbackAndChainStatement.sql = Tokens.T_ROLLBACK + ' ' + Tokens.T_AND
+                                        + ' ' + Tokens.T_CHAIN;
         commitNoChainStatement.compileTimestamp    = Long.MAX_VALUE;
         commitAndChainStatement.compileTimestamp   = Long.MAX_VALUE;
         rollbackNoChainStatement.compileTimestamp  = Long.MAX_VALUE;

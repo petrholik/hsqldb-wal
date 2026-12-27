@@ -2456,6 +2456,7 @@ public final class Tokens {
         commandSet.put(T_CASCADE, CASCADE);
         commandSet.put(T_CASEWHEN, CASEWHEN);
         commandSet.put(T_CATALOG, CATALOG);
+        commandSet.put(T_CHAIN, CHAIN);
         commandSet.put(T_CHARACTERISTICS, CHARACTERISTICS);
         commandSet.put(T_CHARACTERS, CHARACTERS);
         commandSet.put(T_CHECKPOINT, CHECKPOINT);
