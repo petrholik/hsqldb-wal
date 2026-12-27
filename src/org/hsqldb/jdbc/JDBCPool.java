@@ -54,6 +54,7 @@ import javax.sql.PooledConnection;
 import javax.sql.StatementEvent;
 import javax.sql.StatementEventListener;
 
+import org.hsqldb.error.ErrorCode;
 import org.hsqldb.jdbc.pool.JDBCPooledConnection;
 import org.hsqldb.jdbc.pool.JDBCPooledDataSource;
 
@@ -87,63 +88,156 @@ public class JDBCPool
 
     /**
      * Retrieves a new connection using the properties that have already been
-     * set.
+     * set.<p>
+     *
+     * When all connections of the pool are in use, or when the database cannot
+     * be reached, this method waits up to the number of seconds set with
+     * {@link #setLoginTimeout}, or 30 seconds when it is not set. Other errors,
+     * for example a wrong password, are thrown at once.
      *
      * @return  a connection to the data source
-     * @throws SQLException if a database access error occurs
+     * @throws SQLException if a database access error occurs, or if no
+     *         connection is available within the time limit
      */
     public Connection getConnection() throws SQLException {
 
-        int retries = 300;
+        int seconds = source.loginTimeout > 0
+                      ? source.loginTimeout
+                      : DEFAULT_TIMEOUT;
+        long         start     = System.nanoTime();
+        SQLException lastError = null;
 
-        if (source.loginTimeout != 0) {
-            retries = source.loginTimeout * 10;
-        }
+        while (true) {
+            checkOpen();
 
-        if (closed) {
-            throw new SQLException("connection pool is closed");
-        }
+            Connection connection = getAvailable();
 
-        for (int count = 0; count < retries; count++) {
-            for (int i = 0; i < states.length(); i++) {
-                if (states.compareAndSet(i,
-                                         RefState.available,
-                                         RefState.allocated)) {
-                    JDBCPooledConnection connection = connections[i];
-
-                    if (connection.isUsable()) {
-                        return connection.getConnection();
-                    }
-
-                    // lost since it was returned, a new one takes its place
-                    discard(i, connection);
-                }
-
-                if (states.compareAndSet(i,
-                                         RefState.empty,
-                                         RefState.allocated)) {
-                    try {
-                        JDBCPooledConnection connection =
-                            (JDBCPooledConnection) source.getPooledConnection();
-
-                        connection.addConnectionEventListener(this);
-                        connection.addStatementEventListener(this);
-
-                        connections[i] = connection;
-
-                        return connections[i].getConnection();
-                    } catch (SQLException e) {
-                        states.set(i, RefState.empty);
-                    }
-                }
+            if (connection != null) {
+                return connection;
             }
 
             try {
-                Thread.sleep(100);
-            } catch (InterruptedException e) {}
+                connection = getNew();
+            } catch (SQLException e) {
+                if (!isTemporary(e)) {
+                    throw e;
+                }
+
+                lastError = e;
+            }
+
+            if (connection != null) {
+                return connection;
+            }
+
+            if (System.nanoTime() - start >= seconds * 1000000000L) {
+                if (lastError != null) {
+                    throw lastError;
+                }
+
+                throw JDBCUtil.sqlException(
+                    ErrorCode.X_08001,
+                    "no connection of the pool available within " + seconds
+                    + " seconds");
+            }
+
+            try {
+                Thread.sleep(RETRY_INTERVAL);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+
+                throw JDBCUtil.sqlException(
+                    ErrorCode.X_08001,
+                    "interrupted while waiting for a connection of the pool",
+                    e);
+            }
+        }
+    }
+
+    /**
+     * Returns null if there is no unused connection.
+     */
+    private Connection getAvailable() throws SQLException {
+
+        for (int i = 0; i < states.length(); i++) {
+            if (states.compareAndSet(i,
+                                     RefState.available,
+                                     RefState.allocated)) {
+                JDBCPooledConnection connection = connections[i];
+
+                if (connection.isUsable()) {
+                    return connection.getConnection();
+                }
+
+                // lost since it was returned, a new one takes its place
+                discard(i, connection);
+            }
         }
 
-        throw JDBCUtil.invalidArgument();
+        return null;
+    }
+
+    /**
+     * Returns null if the pool already has the maximum of connections.
+     */
+    private Connection getNew() throws SQLException {
+
+        for (int i = 0; i < states.length(); i++) {
+            if (states.compareAndSet(i,
+                                     RefState.empty,
+                                     RefState.allocated)) {
+                JDBCPooledConnection connection = null;
+
+                try {
+                    connection =
+                        (JDBCPooledConnection) source.getPooledConnection();
+                } finally {
+                    if (connection == null) {
+                        states.set(i, RefState.empty);
+                    }
+                }
+
+                connection.addConnectionEventListener(this);
+                connection.addStatementEventListener(this);
+                connections[i] = connection;
+
+                return connection.getConnection();
+            }
+        }
+
+        return null;
+    }
+
+    private void checkOpen() throws SQLException {
+
+        if (closed) {
+            throw JDBCUtil.sqlException(
+                ErrorCode.X_08003,
+                "connection pool is closed");
+        }
+    }
+
+    /**
+     * Returns true if a later attempt to connect with the same settings can
+     * be successful, for example when the server is started again.
+     */
+    private static boolean isTemporary(SQLException e) {
+
+        String state = e.getSQLState();
+
+        if (state == null || state.startsWith("28")) {
+            return false;
+        }
+
+        switch (-e.getErrorCode()) {
+
+            case ErrorCode.JDBC_INVALID_ARGUMENT :
+            case ErrorCode.DATABASE_NOT_EXISTS :
+                return false;
+
+            default :
+                return true;
+        }
     }
 
     /**
@@ -278,7 +372,7 @@ public class JDBCPool
         for (int i = 0; i < connections.length; i++) {
             if (connections[i] == connection) {
                 states.set(i, RefState.allocated);
-                discard(i, connections[i]);
+                discard(i, (JDBCPooledConnection) connection);
                 break;
             }
         }
@@ -290,7 +384,6 @@ public class JDBCPool
     private void discard(int i, JDBCPooledConnection connection) {
 
         connections[i] = null;
-
         states.set(i, RefState.empty);
         connection.abort();
     }
@@ -597,6 +690,13 @@ public class JDBCPool
         int allocated = 2;
     }
 
+    // seconds to wait for a connection when no login timeout is set
+    private static final int DEFAULT_TIMEOUT = 30;
+
+    // in milliseconds
+    private static final int RETRY_INTERVAL = 100;
+
+    //
     AtomicIntegerArray     states;
     JDBCPooledConnection[] connections;
     JDBCPooledDataSource   source;

@@ -83,7 +83,7 @@ public abstract class WaitTestCase extends TestCase {
 
     protected static class Running {
 
-        private final Thread    thread;
+        final Thread    thread;
         private final long      start = System.currentTimeMillis();
         private volatile String state;
         private volatile long   time;
