@@ -1486,7 +1486,11 @@ public class FunctionSQL extends Expression {
                 if (session.database.sqlSyntaxOra) {
                     nodeDataTypes[0] = nodes[0].dataType.getAggregateType(
                         nodes[1].dataType);
-                    nodeDataTypes[1] = nodes[1].dataType;
+
+                    // the remainder of 5.75 divided by 2 has a fraction
+                    nodeDataTypes[1] = nodeDataTypes[0].isIntegralType()
+                                       ? nodes[1].dataType
+                                       : nodeDataTypes[0];
                 } else {
                     nodeDataTypes[0] =
                         ((NumberType) nodes[0].dataType).getIntegralType();

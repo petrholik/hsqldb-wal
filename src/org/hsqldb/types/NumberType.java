@@ -1816,9 +1816,6 @@ public final class NumberType extends Type {
             throw Error.error(ErrorCode.X_42561);
         }
 
-        a = truncate(a, scale);
-        b = ((NumberType) otherType).truncate(b, otherType.scale);
-
         // the type of the divisor can be wider than this type
         NumberType type  = (NumberType) getAggregateType(otherType);
         Object     value;

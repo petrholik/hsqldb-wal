@@ -1510,7 +1510,9 @@ C1
     <para>Returns the remainder (modulus) of <literal>&lt;num value expr
     1&gt;</literal> divided by <literal>&lt;num value expr 2&gt;.</literal>
     The data type of the returned value is the same as the second argument.
-    (SQL:2023)</para>
+    The arguments are converted to numbers without a fraction. In the ORA
+    syntax mode, the fractions are used and the returned value has a type with
+    a fraction if either argument has one. (SQL:2023)</para>
 
     <indexterm significance="preferred" type="sql">
       <primary>NAVL function</primary>
