@@ -645,15 +645,15 @@ public final class Schema implements SchemaObject {
                 if (routine == null) {
                     routine = new RoutineSchema(name.type, name);
 
-                    routine.addSpecificRoutine(
-                        nameManager,
-                        (Routine) object,
-                        replace);
-                    set.checkAdd(name);
-
                     SchemaObjectSet specificSet = getObjectSet(
                         SchemaObject.SPECIFIC_ROUTINE);
 
+                    routine.addSpecificRoutine(
+                        nameManager,
+                        specificSet,
+                        (Routine) object,
+                        replace);
+                    set.checkAdd(name);
                     specificSet.checkAdd(((Routine) object).getSpecificName());
                     set.add(routine, replace);
                     specificSet.add(object, replace);
@@ -669,6 +669,7 @@ public final class Schema implements SchemaObject {
 
                     routine.addSpecificRoutine(
                         nameManager,
+                        specificSet,
                         (Routine) object,
                         replace);
                     specificSet.add(object, replace);

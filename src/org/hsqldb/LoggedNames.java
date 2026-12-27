@@ -47,6 +47,10 @@ import org.hsqldb.lib.StringUtil;
  * its name, schema, table (or domain), definition, and its position among the
  * constraints of the table with the same definition. Before the replay of the
  * statement, that constraint gets the name. Older versions ignore the comment.
+ * <p>
+ *
+ * The .script has the specific names of routines, such as F_10106, and only
+ * CREATE FUNCTION and CREATE PROCEDURE are logged with the name.
  *
  * @since 2.7.5
  */
@@ -54,6 +58,9 @@ public final class LoggedNames {
 
     private static final String start = "/*CONSTRAINT ";
     private static final String end   = "*/";
+
+    //
+    private static final String routineStart = "/*SPECIFIC ";
 
     // the names in the comment
     private static final int NAME       = 0;
@@ -69,7 +76,8 @@ public final class LoggedNames {
 
     /**
      * Returns the text to log for a statement with the comment from
-     * getComment(), or null. A comment of the user must not be taken for ours.
+     * the methods below, or null. A comment of the user must not be taken for
+     * ours.
      */
     public static String getStatement(String sql, String comment) {
 
@@ -77,7 +85,7 @@ public final class LoggedNames {
             return sql + ' ' + comment;
         }
 
-        return getParts(sql) == null
+        return getParts(sql) == null && getRoutineName(sql) == null
                ? sql
                : sql + " /**/";
     }
@@ -139,11 +147,27 @@ public final class LoggedNames {
     }
 
     /**
+     * Returns the comment for a statement that has created the routine.
+     */
+    static String getComment(Routine routine) {
+        return routineStart + encode(routine.getSpecificName().name) + end;
+    }
+
+    /**
      * Gives the constraint in the comment of a logged statement the name that
-     * it had when the statement was logged. Returns the statement without the
-     * comment.
+     * it had when the statement was logged, and keeps the name in that of a
+     * CREATE FUNCTION or PROCEDURE for the execution. Returns the statement
+     * without the comment.
      */
     public static String setNames(Session session, String sql) {
+
+        String routineName = getRoutineName(sql);
+
+        session.sessionData.loggedRoutineName = routineName;
+
+        if (routineName != null) {
+            return sql.substring(0, sql.lastIndexOf(routineStart));
+        }
 
         String[] parts = getParts(sql);
 
@@ -287,6 +311,28 @@ public final class LoggedNames {
                && isNumber(parts[POSITION])
                && isNumber(parts[COUNT])
                ? parts
+               : null;
+    }
+
+    /**
+     * Returns the specific name in the comment at the end of the statement,
+     * null if there is none.
+     */
+    private static String getRoutineName(String sql) {
+
+        sql = sql.trim();
+
+        int index = sql.lastIndexOf(routineStart);
+
+        if (index == -1 || !sql.endsWith(end)) {
+            return null;
+        }
+
+        String text = sql.substring(index + routineStart.length(),
+                                    sql.length() - end.length());
+
+        return text.indexOf(' ') == -1
+               ? decode(text)
                : null;
     }
 

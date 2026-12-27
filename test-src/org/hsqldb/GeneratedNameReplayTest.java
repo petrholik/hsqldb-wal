@@ -702,6 +702,10 @@ public class GeneratedNameReplayTest extends TestCase {
             case 10 :
                 return "DROP TABLE " + table + " CASCADE";
 
+            case 11 :
+                return "CREATE FUNCTION F(X VARCHAR(" + i
+                       + ") ARRAY) RETURNS INT RETURN " + i;
+
             default :
                 return "ALTER TABLE " + table + " DROP CONSTRAINT " + existing
                        + " CASCADE";

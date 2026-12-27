@@ -112,6 +112,9 @@ public class SessionData {
     // replay, or null
     public LoggedRows loggedRows;
 
+    // the specific name of a new routine for the replay, or null
+    String loggedRoutineName;
+
     // ids of the LOBs an ALTER TABLE ADD uses as defaults, 0 for a null
     // default, or null: only in the logs of 2.7.5-wal.9 and wal.10
     private static final String defaultLobsStart = " /*LOB_IDS";

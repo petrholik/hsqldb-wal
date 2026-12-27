@@ -392,7 +392,8 @@ public class StatementSchema extends Statement {
 
     /**
      * Returns a comment which says which constraint the statement drops or
-     * renames when its name is a generated one, or null.
+     * renames when its name is a generated one, or null. The name of a new
+     * routine is not known yet.
      */
     private String getNameComment(Session session) {
 
@@ -416,6 +417,24 @@ public class StatementSchema extends Statement {
     }
 
     /**
+     * In the replay, gives a new routine the generated name that it had.
+     */
+    private static void setLoggedName(Session session, Routine routine) {
+
+        String name = session.sessionData.loggedRoutineName;
+
+        if (session.isProcessingLog()
+                && name != null
+                && routine.getSpecificName() == null) {
+            routine.setSpecificName(
+                session.database.nameManager.newHsqlName(
+                    name,
+                    routine.getName().isNameQuoted,
+                    SchemaObject.SPECIFIC_ROUTINE));
+        }
+    }
+
+    /**
      * Logs the statement, with the rows that its replay would not make again.
      * For a table made from a query, this is its definition with all its rows.
      */
@@ -426,6 +445,10 @@ public class StatementSchema extends Statement {
 
         if (session.isProcessingLog()) {
             return;
+        }
+
+        if (type == StatementTypes.CREATE_ROUTINE) {
+            comment = LoggedNames.getComment((Routine) arguments[0]);
         }
 
         if (rows != null && rows.isAllRows()) {
@@ -1627,6 +1650,7 @@ public class StatementSchema extends Statement {
                         null,
                         routine.getName(),
                         false);
+                    setLoggedName(session, routine);
                     schemaManager.addSchemaObject(routine);
                     break;
                 } catch (HsqlException e) {

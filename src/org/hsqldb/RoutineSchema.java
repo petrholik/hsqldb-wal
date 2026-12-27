@@ -128,6 +128,7 @@ public class RoutineSchema implements SchemaObject {
 
     public void addSpecificRoutine(
             HsqlNameManager nameManager,
+            SchemaObjectSet specificSet,
             Routine routine,
             boolean replace) {
 
@@ -170,7 +171,12 @@ public class RoutineSchema implements SchemaObject {
         }
 
         if (routine.getSpecificName() == null) {
-            HsqlName specificName = nameManager.newSpecificRoutineName(name);
+            HsqlName specificName;
+
+            // the names in the .script do not change the generated numbers
+            do {
+                specificName = nameManager.newSpecificRoutineName(name);
+            } while (specificSet.contains(specificName.name));
 
             routine.setSpecificName(specificName);
         } else {
