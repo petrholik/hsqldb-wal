@@ -146,11 +146,10 @@ public class OrderedLongHashSet extends BaseHashMap {
     public boolean addAll(OrderedLongHashSet col) {
 
         int oldSize = size();
+        int colSize = col.size();
 
-        for (int i = 0; i < oldSize; i++) {
-            long val = col.longValueTable[i];
-
-            add(val);
+        for (int i = 0; i < colSize; i++) {
+            add(col.get(i));
         }
 
         return oldSize != size();
@@ -158,15 +157,10 @@ public class OrderedLongHashSet extends BaseHashMap {
 
     public long[] toArray() {
 
-        int    lookup = -1;
-        long[] array  = new long[size()];
+        long[] array = new long[size()];
 
         for (int i = 0; i < array.length; i++) {
-            lookup = super.nextLookup(lookup);
-
-            long value = intKeyTable[lookup];
-
-            array[i] = value;
+            array[i] = get(i);
         }
 
         return array;
