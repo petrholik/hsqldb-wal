@@ -475,6 +475,96 @@ public class AlterSessionTest extends WaitTestCase {
         }
     }
 
+    /** What the application does first after its transaction was released. */
+    private interface Next {
+        void run(Connection c, Statement st) throws Exception;
+    }
+
+    /**
+     * The application is told that its transaction has been rolled back.
+     * Otherwise only its next changes would be stored.
+     */
+    public void testReleasedTransaction() throws Exception {
+
+        Map<String, Next> failing = new LinkedHashMap<>();
+        Map<String, Next> working = new LinkedHashMap<>();
+
+        for (String sql : new String[]{
+            "INSERT INTO o VALUES (2)", "SELECT * FROM t", "VALUES 1",
+            "COMMIT", "COMMIT AND CHAIN", "CALL endless()",
+            "ROLLBACK TO SAVEPOINT a", "CREATE TABLE n(i INT)"
+        }) {
+            failing.put(sql, (c, st) -> st.execute(sql));
+        }
+
+        failing.put("prepared", (c, st) -> c.prepareStatement(
+            "INSERT INTO o VALUES (2)").execute());
+        failing.put("commit", (c, st) -> c.commit());
+        failing.put("setAutoCommit", (c, st) -> c.setAutoCommit(true));
+        failing.put("batch", (c, st) -> {
+            st.addBatch("INSERT INTO o VALUES (2)");
+            st.addBatch("INSERT INTO o VALUES (3)");
+            st.executeBatch();
+        });
+        working.put("ROLLBACK", (c, st) -> st.execute("ROLLBACK"));
+        working.put("AND CHAIN", (c, st) -> st.execute("ROLLBACK AND CHAIN"));
+        working.put("rollback", (c, st) -> c.rollback());
+
+        for (String mode : MODES) {
+            open(mode);
+            createRoutines(s);
+
+            for (boolean isFailing : new boolean[]{ true, false }) {
+                for (Map.Entry<String, Next> entry : (isFailing
+                                                      ? failing
+                                                      : working).entrySet()) {
+                    String     message = mode + ", " + entry.getKey();
+                    Connection b       = connect();
+                    Statement  sb      = b.createStatement();
+                    String     id      = getId(sb);
+
+                    b.setAutoCommit(false);
+                    sb.execute("INSERT INTO o VALUES (1)");
+                    sb.execute("SAVEPOINT a");
+                    alter(message, db, id, "RELEASE");
+                    check(
+                        message,
+                        isFailing
+                        ? "40001"
+                        : "ok",
+                        start(() -> entry.getValue().run(b, sb)));
+
+                    // only once
+                    b.setAutoCommit(false);
+                    sb.execute("INSERT INTO o VALUES (4)");
+                    b.commit();
+                    assertEquals(
+                        message,
+                        "4",
+                        get(s, "SELECT id FROM o ORDER BY id"));
+                    s.execute("DELETE FROM o");
+
+                    // the session has no transaction
+                    alter(message, db, id, "RELEASE");
+                    b.commit();
+                    b.close();
+                }
+            }
+
+            // the connection is closed after it
+            Connection b  = connect();
+            Statement  sb = b.createStatement();
+            String     id = getId(sb);
+
+            b.setAutoCommit(false);
+            sb.execute("INSERT INTO o VALUES (1)");
+            alter(mode, db, id, "RELEASE");
+            b.close();
+            checkOthers(mode, db, "0 0", "");
+            s.execute("SHUTDOWN");
+        }
+    }
+
     public void testOwnSession() throws Exception {
 
         for (String mode : MODES) {
@@ -725,6 +815,12 @@ public class AlterSessionTest extends WaitTestCase {
 
             assertTrue(mode + " " + ended, ended.get() > 10);
             assertEquals(mode, "0", get(s, "SELECT SUM(v) FROM t"));
+
+            // no commit has been reported for a lost transaction
+            assertEquals(
+                mode,
+                String.valueOf(commits),
+                get(s, "SELECT COUNT(*) FROM o"));
             s.execute("SHUTDOWN");
         }
     }

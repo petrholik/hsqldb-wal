@@ -659,7 +659,7 @@ public class Session implements SessionInterface {
             return;
         }
 
-        if (isTransaction) {
+        if (isTransaction || abortTransaction) {
             if (!database.txManager.commitTransaction(this)) {
 
                 // tempActionHistory.add("commit aborts " + actionTimestamp);
@@ -1125,8 +1125,22 @@ public class Session implements SessionInterface {
         if (isClose) {
             close();
         } else if (isRollback) {
-            rollbackNoCheck(true);
+            rollbackByOther();
         }
+    }
+
+    /**
+     * Rolls back the transaction on the request of another session. The next
+     * statement or commit fails, otherwise only the changes that are made
+     * after the rollback would be committed.
+     */
+    private void rollbackByOther() {
+
+        boolean isLost = isInMidTransaction();
+
+        rollbackNoCheck(true);
+
+        abortTransaction = isLost;
     }
 
     /**
@@ -1148,7 +1162,13 @@ public class Session implements SessionInterface {
                         close();
                     }
                 } else if (isInMidTransaction()) {
-                    rollbackNoCheck(true);
+                    if (isExecuting) {
+
+                        // the session has ended its own transaction
+                        rollbackNoCheck(true);
+                    } else {
+                        rollbackByOther();
+                    }
                 }
             }
         } finally {
@@ -1645,7 +1665,11 @@ public class Session implements SessionInterface {
 
         Result r;
 
-        if (abortTransaction) {
+        // the application may have found out in another way
+        boolean isRollback = sessionContext.depth == 0
+                             && cs.getType() == StatementTypes.ROLLBACK_WORK;
+
+        if (abortTransaction && !isRollback) {
             return handleAbortTransaction();
         }
 

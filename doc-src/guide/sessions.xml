@@ -567,10 +567,12 @@
     that is waiting to run or is being executed is aborted. It has no effect
     if there is no such statement. When RELEASE is used, the current
     transaction is terminated with a rollback, together with the current
-    statement, which fails with SQLSTATE 40001. The session remains open. When
-    CLOSE is used, the session is closed, together with the current statement
-    if there is one. A session that has a transaction is closed only after
-    RELEASE has been used.</simpara>
+    statement, which fails with SQLSTATE 40001. If the session is not
+    executing a statement, its next statement or COMMIT fails with this
+    SQLSTATE. The session remains open. When CLOSE is used, the session is
+    closed, together with the current statement if there is one. A session
+    that has a transaction is closed only after RELEASE has been
+    used.</simpara>
 
     <simpara>The statement does not wait for the other session. If that
     session is executing a statement, it is rolled back or closed when its

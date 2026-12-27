@@ -128,7 +128,7 @@ public class ClosedSessionTest extends WaitTestCase {
 
     public void testCommitOfLostTransaction() throws Exception {
 
-        for (String way : new String[]{ "SHUTDOWN" }) {
+        for (String way : new String[]{ "SHUTDOWN", "RELEASE" }) {
             checkCommit("commit", way, () -> {
                 b.commit();
 
