@@ -610,6 +610,10 @@ public class StatementCompound extends Statement implements RangeGroup {
                 result = executeProtected(session, statements[i]);
                 result = handleCondition(session, result);
 
+                if (result.isError()) {
+                    break;
+                }
+
                 if (result.getType() == ResultConstants.VALUE) {
                     break;
                 }
