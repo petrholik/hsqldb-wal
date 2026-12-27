@@ -288,7 +288,10 @@
       your session to force the UCC to be applied to the collation for the
       VARCHAR columns of new tables. UCC stands for Upper Case Comparison.
       Before comparing two strings, both are converted to uppercase using the
-      current collation. This is exactly how VARCHAR_IGNORECASE worked.</para>
+      current collation. This is exactly how VARCHAR_IGNORECASE worked. The
+      type VARCHAR_IGNORECASE and the COLLATE clause can also be used for the
+      type of a CAST and for the parameters, variables and results of
+      routines. The SET IGNORECASE statement has no effect on these.</para>
 
       <para>It is recommended to use the default SQL_TEXT collation for your
       general CHAR or VARCHAR columns. For columns where a language collation

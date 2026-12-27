@@ -54,6 +54,7 @@ import org.hsqldb.navigator.RowSetNavigatorData;
 import org.hsqldb.persist.HsqlDatabaseProperties;
 import org.hsqldb.result.Result;
 import org.hsqldb.rights.Grantee;
+import org.hsqldb.types.Collation;
 import org.hsqldb.types.RowType;
 import org.hsqldb.types.Type;
 import org.hsqldb.types.Types;
@@ -309,7 +310,7 @@ public class Routine implements SchemaObject, RangeGroup, Cloneable {
                 sb.append(Tokens.T_TABLE)
                   .append(returnTable.getColumnListWithTypeSQL());
             } else {
-                sb.append(returnType.getTypeDefinition());
+                sb.append(returnType.getColumnTypeDefinition());
             }
 
             sb.append(' ');
@@ -720,6 +721,14 @@ public class Routine implements SchemaObject, RangeGroup, Cloneable {
             }
         }
 
+        if (returnsTable) {
+            for (int i = 0; i < returnTable.getColumnCount(); i++) {
+                addCollation(set, returnTable.getColumn(i).getDataType());
+            }
+        } else {
+            addCollation(set, returnType);
+        }
+
         if (statement != null) {
             set.addAll(statement.getReferences());
         }
@@ -733,6 +742,25 @@ public class Routine implements SchemaObject, RangeGroup, Cloneable {
         }
 
         references = set;
+    }
+
+    /**
+     * Adds the collation of a returned type.
+     */
+    private static void addCollation(OrderedHashSet<HsqlName> set, Type type) {
+
+        while (type != null && type.isArrayType()) {
+            type = type.collectionBaseType();
+        }
+
+        Collation collation = type == null
+                              ? null
+                              : type.getCollation();
+
+        if (collation != null
+                && !SqlInvariants.isSchemaNameSystem(collation.getName())) {
+            set.add(collation.getName());
+        }
     }
 
     void checkSQLData(Session session) {

@@ -809,7 +809,9 @@ public class Table extends TableBase implements SchemaObject {
                 sb.append(',');
             }
 
-            sb.append(colname).append(' ').append(type.getTypeDefinition());
+            sb.append(colname)
+              .append(' ')
+              .append(type.getColumnTypeDefinition());
         }
 
         sb.append(')');

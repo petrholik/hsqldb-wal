@@ -232,7 +232,7 @@ public class ExpressionOp extends Expression {
                   .append(' ')
                   .append(Tokens.T_AS)
                   .append(' ')
-                  .append(dataType.getTypeDefinition());
+                  .append(dataType.getColumnTypeDefinition());
 
                 if (template != null) {
                     sb.append(' ')
@@ -523,8 +523,10 @@ public class ExpressionOp extends Expression {
 
                 if (template == null) {
 
-                    // a LOB is created each time the statement is executed
+                    // a LOB is created each time the statement is executed,
+                    // a constant in a definition does not have a collation
                     if (node.opType == OpTypes.VALUE
+                            && !dataType.hasObjectCollation()
                             && (!dataType.isLobType()
                                 || node.valueData == null)) {
                         setAsConstantValue(session, parent);

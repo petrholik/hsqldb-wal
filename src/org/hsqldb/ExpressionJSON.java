@@ -241,7 +241,7 @@ public interface ExpressionJSON {
                 sb.append(' ')
                   .append(Tokens.T_RETURNING)
                   .append(' ')
-                  .append(dataType.getTypeDefinition());
+                  .append(dataType.getColumnTypeDefinition());
             }
 
             return sb.toString();

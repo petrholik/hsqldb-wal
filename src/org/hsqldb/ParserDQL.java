@@ -117,11 +117,14 @@ public class ParserDQL extends ParserBase {
         }
     }
 
-    Type readTypeDefinition(boolean allowCollation, boolean includeUserTypes) {
+    /**
+     * @param isColumn true for the column of a table and for a domain. The
+     *     statement SET IGNORECASE is used for these types only.
+     * @param includeUserTypes true if domains and distinct types are allowed
+     */
+    Type readTypeDefinition(boolean isColumn, boolean includeUserTypes) {
 
-        Type typeObject = readElementTypeDefinition(
-            allowCollation,
-            includeUserTypes);
+        Type typeObject = readElementTypeDefinition(isColumn, includeUserTypes);
 
         while (token.tokenType == Tokens.ARRAY) {
 
@@ -158,7 +161,7 @@ public class ParserDQL extends ParserBase {
      * Reads a type without ARRAY
      */
     private Type readElementTypeDefinition(
-            boolean allowCollation,
+            boolean isColumn,
             boolean includeUserTypes) {
 
         int     typeNumber       = Integer.MIN_VALUE;
@@ -737,7 +740,7 @@ public class ParserDQL extends ParserBase {
                     length = 32 * 1024;
                 }
 
-                if (session.isIgnorecase()) {
+                if (isColumn && session.isIgnorecase()) {
                     if (!session.isProcessingScript()) {
                         isIgnoreCase = true;
                     }
@@ -776,7 +779,7 @@ public class ParserDQL extends ParserBase {
         Collation collation = database.collation;
         Charset   charset   = null;
 
-        if (isCharacter && allowCollation) {
+        if (isCharacter) {
             if (token.tokenType == Tokens.CHARACTER) {
                 read();
                 readThis(Tokens.SET);

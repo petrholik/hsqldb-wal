@@ -220,7 +220,7 @@ public class ColumnSchema extends ColumnBase implements SchemaObject {
             sb.append(columnName.statementName).append(' ');
         }
 
-        sb.append(dataType.getTypeDefinition());
+        sb.append(dataType.getColumnTypeDefinition());
 
         return sb.toString();
     }

@@ -258,15 +258,22 @@ public abstract class Type implements SchemaObject, Cloneable {
      */
     public String getColumnTypeDefinition() {
 
-        Collation collation = getCollation();
-
-        if (userTypeModifier != null
-                || collation == null
-                || !collation.isObjectCollation()) {
+        if (userTypeModifier != null || !hasObjectCollation()) {
             return getTypeDefinition();
         }
 
-        return getTypeDefinition() + ' ' + collation.getCollateSQL();
+        return getTypeDefinition() + ' ' + getCollation().getCollateSQL();
+    }
+
+    /**
+     * Returns true for a character type with a collation that is not the
+     * default collation of the database.
+     */
+    public final boolean hasObjectCollation() {
+
+        Collation collation = getCollation();
+
+        return collation != null && collation.isObjectCollation();
     }
 
     public final String getTypeDefinition() {
