@@ -385,9 +385,12 @@ public final class BitType extends BinaryType {
         }
 
         if (a instanceof byte[]) {
-            BinaryData data = new BinaryData((byte[]) a, ((byte[]) a).length);
+            BinaryData data = getBits((byte[]) a);
 
-            return convertToTypeLimits(session, data);
+            // as with BINARY, longer values are refused when they are stored
+            return data.bitLength(session) > precision
+                   ? data
+                   : convertToTypeLimits(session, data);
         } else if (a instanceof BinaryData) {
             return convertToTypeLimits(session, a);
         } else if (a instanceof String) {
@@ -419,6 +422,27 @@ public final class BitType extends BinaryType {
         }
 
         throw Error.error(ErrorCode.X_22501);
+    }
+
+    /**
+     * Returns the bits of the bytes. When the length of this type is not a
+     * multiple of eight, the bits after it are left out of the last byte, as
+     * they are zero in the bytes returned for a value of this type.
+     */
+    private BinaryData getBits(byte[] bytes) {
+
+        byte[] data      = bytes.clone();
+        long   bitLength = data.length * 8L;
+
+        if (bitLength > precision && bitLength < precision + 8) {
+            int unused = (int) (bitLength - precision);
+
+            if ((data[data.length - 1] & ((1 << unused) - 1)) == 0) {
+                bitLength = precision;
+            }
+        }
+
+        return new BinaryData(data, bitLength);
     }
 
     public Object convertJavaToSQL(SessionInterface session, Object a) {
