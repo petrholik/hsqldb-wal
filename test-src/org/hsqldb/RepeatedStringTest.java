@@ -237,6 +237,78 @@ public class RepeatedStringTest extends TestCase {
         }
     }
 
+    /** a value of another type is padded as its text */
+    public void testPadOtherTypes() throws Exception {
+
+        String[][] values = {
+            { "BLOB", "X'0102'", "0102" }, { "BLOB", "X''", "" },
+            { "BLOB", "REPEAT(X'01', 40000)", repeat("01", 40000) },
+            { "VARBINARY(40000)", "X'0102'", "0102" },
+            { "BINARY(3)", "X'0102'", "010200" },
+            { "BIT(3)", "B'101'", "101" }, { "BOOLEAN", "TRUE", "TRUE" },
+            { "INTEGER", "-12", "-12" }, { "DECIMAL(6,2)", "1.5", "1.50" },
+            { "DATE", "DATE '2020-02-29'", "2020-02-29" },
+            { "TIMESTAMP(0)", "TIMESTAMP '2020-02-29 01:02:03'",
+              "2020-02-29 01:02:03" },
+            { "INTERVAL DAY", "INTERVAL '2' DAY", "2" },
+            { "UUID", "'01234567-89ab-cdef-0123-456789abcdef'",
+              "01234567-89ab-cdef-0123-456789abcdef" }
+        };
+
+        for (int i = 0; i < values.length; i++) {
+            String type = values[i][0];
+            String text = values[i][2];
+            String from = " FROM o" + i;
+
+            st.execute("CREATE TABLE o" + i + " (id INT, s " + type + ")");
+
+            // the ids of the values are not the same as in other tables
+            for (int id = 0; id < 3; id++) {
+                st.execute("INSERT INTO o" + i + " VALUES (" + id + ", "
+                           + values[i][1] + ")");
+            }
+
+            for (int more : new int[] {
+                -text.length(), -1, 0, 1, 12
+            }) {
+                int size = Math.max(text.length() + more, 0);
+                int cut  = Math.min(text.length(), size);
+
+                String left  = text.substring(text.length() - cut);
+                String right = text.substring(0, cut);
+
+                for (String value : new String[] {
+                    "s", "CAST(" + values[i][1] + " AS " + type + ")"
+                }) {
+                    String    call = "PAD(" + value + ", " + size;
+                    ResultSet rs = st.executeQuery("SELECT L" + call + "), R"
+                        + call + "), L" + call + ", 'xy'), R" + call
+                        + ", 'xy')" + from);
+
+                    for (int id = 0; id < 3; id++) {
+                        rs.next();
+                        assertEquals(call, repeat(" ", more) + left,
+                                     rs.getString(1));
+                        assertEquals(call, right + repeat(" ", more),
+                                     rs.getString(2));
+                        assertEquals(call, repeat("xy", more).substring(0,
+                                     Math.max(more, 0)) + left,
+                                     rs.getString(3));
+                        assertEquals(call, right
+                                     + repeat("xy", more).substring(0,
+                                         Math.max(more, 0)), rs.getString(4));
+                    }
+                }
+            }
+
+            assertNull(get("LPAD(CAST(NULL AS " + type + "), 3)"));
+            assertNull(get("RPAD(CAST(NULL AS " + type + "), 3)"));
+            assertEquals("3", get("SELECT COUNT(*)" + from + " WHERE LPAD(s, "
+                                  + (text.length() + 1) + ") = ' " + text
+                                  + "'"));
+        }
+    }
+
     public void testParameters() throws Exception {
 
         PreparedStatement ps = connection.prepareStatement(

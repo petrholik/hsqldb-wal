@@ -2528,8 +2528,11 @@ public class FunctionCustom extends FunctionSQL {
 
                 String value;
 
-                if (nodes[0].dataType.typeCode == Types.SQL_CLOB) {
-                    value = getStringArgument(session, data, 0);
+                if (nodes[0].dataType.isLobType()) {
+                    value = (String) Type.SQL_VARCHAR.convertToType(
+                        session,
+                        data[0],
+                        nodes[0].dataType);
                 } else if (nodes[0].dataType.isCharacterType()) {
                     value = (String) data[0];
                 } else {
