@@ -1184,6 +1184,20 @@ public class Session implements SessionInterface {
     }
 
     /**
+     * Closes the session without waiting. If a statement is executed, it is
+     * aborted, and the session is closed at its end.
+     */
+    public void abort() {
+
+        Database db = database;
+
+        // null when the session has been closed
+        if (db != null) {
+            db.txManager.closeSession(this, true);
+        }
+    }
+
+    /**
      * Called at the shutdown of the database. Closes the session, together
      * with its transaction. Returns false if another thread executes a
      * request.

@@ -414,6 +414,11 @@ public class Server implements HsqlSocketRequestHandler, Notified {
             serverConnSet.toArray(array);
         }
 
+        // a statement may wait for the transaction of any other session
+        for (int i = 0; i < array.length; i++) {
+            array[i].abortSession();
+        }
+
         for (int i = 0; i < array.length; i++) {
             ServerConnection sc = array[i];
 
@@ -1220,6 +1225,9 @@ public class Server implements HsqlSocketRequestHandler, Notified {
     /**
      * Stops this server asynchronously. <p>
      *
+     * The connections to this server are closed. The statements that they
+     * execute are aborted. The databases are not closed. <p>
+     *
      * This method returns immediately, regardless of current state.  In order
      * to discover the success or failure of this operation, server state must
      * be polled or a subclass of Server must be used that overrides the
@@ -1344,6 +1352,13 @@ public class Server implements HsqlSocketRequestHandler, Notified {
             array = new ServerConnection[serverConnSet.size()];
 
             serverConnSet.toArray(array);
+        }
+
+        // a statement may wait for the transaction of any other session
+        for (int i = 0; i < array.length; i++) {
+            if (array[i].dbID == id) {
+                array[i].abortSession();
+            }
         }
 
         for (int i = 0; i < array.length; i++) {

@@ -210,6 +210,18 @@ class ServerConnection implements Runnable {
     }
 
     /**
+     * Ends the session and the statement that it executes without waiting.
+     */
+    void abortSession() {
+
+        Session current = session;
+
+        if (current != null) {
+            current.abort();
+        }
+    }
+
+    /**
      * Signals this object to close, including exiting the thread running
      * the request handling loop
      */
@@ -233,8 +245,10 @@ class ServerConnection implements Runnable {
      */
     private void close() {
 
-        if (session != null) {
-            session.close();
+        Session current = session;
+
+        if (current != null) {
+            current.close();
 
             session = null;
         }
