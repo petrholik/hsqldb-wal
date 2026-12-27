@@ -278,7 +278,10 @@ public abstract class Statement {
         return null;
     }
 
-    public void setGeneratedColumnInfo(int mode, ResultMetaData meta) {}
+    public void setGeneratedColumnInfo(
+            Session session,
+            int mode,
+            ResultMetaData meta) {}
 
     public ResultMetaData getResultMetaData() {
         return ResultMetaData.emptyResultMetaData;

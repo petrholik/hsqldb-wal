@@ -676,20 +676,34 @@ public class Grantee implements SchemaObject {
     public Right checkSelect(SchemaObject object, boolean[] checkList) {
 
         if (object instanceof Table) {
-            Table table = (Table) object;
+            Right right = getSelectRight((Table) object, checkList);
 
-            if (isFullyAccessibleByRole(table.getName())) {
-                return Right.fullRights;
-            }
-
-            Right right = fullRightsMap.get(table.getName());
-
-            if (right != null && right.canSelect(table, checkList)) {
+            if (right != null) {
                 return right;
             }
         }
 
         throw Error.error(ErrorCode.X_42501, object.getName().name);
+    }
+
+    /**
+     * Returns true if all columns in the list can be selected.
+     */
+    public boolean canSelect(Table table, boolean[] checkList) {
+        return getSelectRight(table, checkList) != null;
+    }
+
+    private Right getSelectRight(Table table, boolean[] checkList) {
+
+        if (isFullyAccessibleByRole(table.getName())) {
+            return Right.fullRights;
+        }
+
+        Right right = fullRightsMap.get(table.getName());
+
+        return right != null && right.canSelect(table, checkList)
+               ? right
+               : null;
     }
 
     public Right checkInsert(SchemaObject object, boolean[] checkList) {

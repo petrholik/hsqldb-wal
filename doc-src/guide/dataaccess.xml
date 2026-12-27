@@ -4273,6 +4273,13 @@ DIRECT SALES (null) (null)  3778500
       function, or when there are BEFORE triggers on the table that may
       provide the inserted value for some of the columns.</para>
 
+      <para>The same methods can be used with UPDATE, DELETE and MERGE
+      statements. As the rows existed before the statement, the user needs the
+      SELECT privilege on the returned columns. With the first method, columns
+      without this privilege are not included in the ResultSet. If the
+      privilege has a FILTER, rows that do not satisfy it are not
+      changed.</para>
+
       <para>In MySQL syntax compatibility mode, HyperSQL supports INSERT
       IGNORE, REPLACE and ON DUPLICATE KEY UPDATE variations of the INSERT
       statement.</para>

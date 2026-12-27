@@ -239,6 +239,7 @@ public final class StatementManager {
                 StatementDML si = (StatementDML) cs;
 
                 newStatement.setGeneratedColumnInfo(
+                    session,
                     si.generatedType,
                     si.generatedInputMetaData);
             }
@@ -361,6 +362,7 @@ public final class StatementManager {
 
         wrapper.statement.setCursorPropertiesRequest(wrapper.cursorProps);
         wrapper.statement.setGeneratedColumnInfo(
+            session,
             cmd.getGeneratedResultType(),
             cmd.getGeneratedResultMetaData());
         registerStatement(wrapper);

@@ -31,6 +31,7 @@
 
 package org.hsqldb;
 
+import java.util.Arrays;
 import java.util.Locale;
 
 import org.hsqldb.HsqlNameManager.HsqlName;
@@ -82,6 +83,12 @@ public class StatementDML extends StatementDMQL {
     // the FILTER of the rights to insert and update with MERGE
     private Expression insertFilter;
     private Expression updateFilter;
+
+    // the columns that need the right to SELECT, and the conditions of MERGE
+    // without the FILTER of the rights
+    private boolean[]  selectColumns;
+    private Expression updateCondition;
+    private Expression deleteCondition;
 
     //
     boolean        isSimpleInsert;
@@ -263,6 +270,15 @@ public class StatementDML extends StatementDMQL {
      */
     void checkAccessRights(Session session) {
 
+        if (selectColumns == null) {
+            selectColumns   = targetRange.usedColumns.clone();
+            updateCondition = mergeUpdateCondition;
+            deleteCondition = mergeDeleteCondition;
+        }
+
+        insertFilter = null;
+        updateFilter = null;
+
         super.checkAccessRights(session);
 
         if (session.isAdmin()) {
@@ -308,13 +324,13 @@ public class StatementDML extends StatementDMQL {
                 if (updateExpressions.length != 0) {
                     updateFilter = getUpdateFilter(session);
                     mergeUpdateCondition = ExpressionLogical.andExpressions(
-                        mergeUpdateCondition,
+                        updateCondition,
                         updateFilter);
                 }
 
                 if (mergeDeleteCondition != null) {
                     mergeDeleteCondition = ExpressionLogical.andExpressions(
-                        mergeDeleteCondition,
+                        deleteCondition,
                         getDeleteFilter(session));
                 }
 
@@ -573,7 +589,10 @@ public class StatementDML extends StatementDMQL {
      * To fix, add comment encapsulating the generated column list to SQL
      * to differentiate between the two invocations
      */
-    public void setGeneratedColumnInfo(int generate, ResultMetaData meta) {
+    public void setGeneratedColumnInfo(
+            Session session,
+            int generate,
+            ResultMetaData meta) {
 
         // also covers INSERT_SELECT
         switch (type) {
@@ -668,6 +687,16 @@ public class StatementDML extends StatementDMQL {
                 break;
         }
 
+        if (isReadingRows() && !session.isAdmin()) {
+            checkGeneratedColumns(
+                session,
+                generate == ResultConstants.RETURN_GENERATED_KEYS);
+
+            if (generatedIndexes == null) {
+                return;
+            }
+        }
+
         generatedResultMetaData = ResultMetaData.newResultMetaData(
             generatedIndexes.length);
 
@@ -680,6 +709,112 @@ public class StatementDML extends StatementDMQL {
         generatedResultMetaData.prepareData();
 
         isSimpleInsert = false;
+    }
+
+    /**
+     * Returns true if the returned rows existed before the statement. All
+     * columns of new rows can be returned to the user that has added them.
+     */
+    private boolean isReadingRows() {
+
+        switch (type) {
+
+            case StatementTypes.UPDATE_WHERE :
+                return true;
+
+            case StatementTypes.DELETE_WHERE :
+                return !isTruncate;
+
+            case StatementTypes.MERGE :
+                return updateExpressions.length != 0
+                       || mergeDeleteCondition != null;
+
+            default :
+                return false;
+        }
+    }
+
+    /**
+     * The columns of existing rows are returned with the right to SELECT them,
+     * and a FILTER of this right limits the rows that are changed, as when the
+     * statement itself reads the columns.
+     *
+     * @param isOptional true to leave out the columns without the right
+     */
+    private void checkGeneratedColumns(Session session, boolean isOptional) {
+
+        Grantee   grantee = session.getGrantee();
+        boolean[] columns = selectColumns.clone();
+        int[]     indexes = new int[generatedIndexes.length];
+        int       count   = 0;
+
+        for (int i = 0; i < generatedIndexes.length; i++) {
+            int index = generatedIndexes[i];
+
+            if (setSelectColumn(grantee, columns, index)) {
+                indexes[count++] = index;
+            } else if (!isOptional) {
+                throw Error.error(
+                    ErrorCode.X_42501,
+                    baseTable.getColumn(index).getName().name);
+            }
+        }
+
+        if (count == 0) {
+            generatedIndexes = null;
+
+            return;
+        }
+
+        generatedIndexes = (int[]) ArrayUtil.resizeArrayIfDifferent(
+            indexes,
+            count);
+
+        if (!Arrays.equals(columns, selectColumns)) {
+            boolean[] usedColumns = targetRange.usedColumns;
+
+            targetRange.usedColumns = columns;
+
+            checkAccessRights(session);
+
+            targetRange.usedColumns = usedColumns;
+        }
+    }
+
+    /**
+     * Adds a column of the base table to the list of the columns of the table
+     * or view that are selected. Returns false without the right.
+     */
+    private boolean setSelectColumn(
+            Grantee grantee,
+            boolean[] columns,
+            int index) {
+
+        int[] columnMap = targetTable == baseTable
+                          ? baseTable.defaultColumnMap
+                          : targetTable.getBaseTableColumnMap();
+
+        for (int i = 0; i < columnMap.length; i++) {
+            if (columnMap[i] != index) {
+                continue;
+            }
+
+            if (columns[i]) {
+                return true;
+            }
+
+            columns[i] = true;
+
+            if (grantee.canSelect(targetTable, columns)) {
+                return true;
+            }
+
+            columns[i] = false;
+        }
+
+        // the owner of the table can return the columns that are not in a view
+        return targetTable != baseTable
+               && grantee.isFullyAccessibleByRole(baseTable.getName());
     }
 
     Object[] getGeneratedColumns(Object[] data) {

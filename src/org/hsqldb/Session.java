@@ -1706,6 +1706,7 @@ public class Session implements SessionInterface {
                 }
 
                 cs.setGeneratedColumnInfo(
+                    this,
                     cmd.getGeneratedResultType(),
                     cmd.getGeneratedResultMetaData());
             } catch (Throwable e) {
