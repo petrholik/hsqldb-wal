@@ -4990,12 +4990,12 @@ public class JDBCCallableStatement extends JDBCPreparedStatement
         if (resultIn.getType() == ResultConstants.CALL_RESPONSE) {
             Object[] data = resultIn.getParameterData();
 
-            System.arraycopy(
-                data,
-                0,
-                parameterValues,
-                0,
-                parameterValues.length);
+            // the IN values are kept for the next execution
+            for (int i = 0; i < parameterValues.length; i++) {
+                if (parameterModes[i] != SchemaObject.ParameterModes.PARAM_IN) {
+                    parameterValues[i] = data[i];
+                }
+            }
         }
     }
 

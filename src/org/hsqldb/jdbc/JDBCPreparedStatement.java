@@ -89,6 +89,7 @@ import org.hsqldb.types.BlobInputStream;
 import org.hsqldb.types.ClobDataID;
 import org.hsqldb.types.ClobInputStream;
 import org.hsqldb.types.DateTimeType;
+import org.hsqldb.types.LobData;
 import org.hsqldb.types.Type;
 import org.hsqldb.types.Types;
 
@@ -833,6 +834,7 @@ public class JDBCPreparedStatement extends JDBCStatementBase
         Arrays.fill(parameterValues, null);
         Arrays.fill(parameterSet, false);
         Arrays.fill(streamLengths, 0, streamLengths.length, 0);
+        Arrays.fill(sentLobs, null);
     }
 
     //----------------------------------------------------------------------
@@ -1004,16 +1006,16 @@ public class JDBCPreparedStatement extends JDBCStatementBase
         }
 
         try {
-            performPreExecute();
+            Object[] values = performPreExecute();
+
+            if (values == parameterValues) {
+                values = parameterValues.clone();
+            }
+
+            resultOut.addBatchedPreparedExecuteRequest(values);
         } catch (HsqlException e) {
             throw JDBCUtil.sqlException(e);
         }
-
-        int      len              = parameterValues.length;
-        Object[] batchParamValues = new Object[len];
-
-        System.arraycopy(parameterValues, 0, batchParamValues, 0, len);
-        resultOut.addBatchedPreparedExecuteRequest(batchParamValues);
     }
 
     /**
@@ -3663,6 +3665,7 @@ public class JDBCPreparedStatement extends JDBCStatementBase
 
         if (isBatch) {
             resultOut.getNavigator().clear();
+            clearSentLobs(false);
         }
     }
 
@@ -4139,6 +4142,7 @@ public class JDBCPreparedStatement extends JDBCStatementBase
         parameterValues = new Object[paramCount];
         parameterSet    = new boolean[paramCount];
         streamLengths   = new long[paramCount];
+        sentLobs        = new LobData[paramCount];
 
         for (int i = 0; i < paramCount; i++) {
             if (parameterTypes[i].isLobType()) {
@@ -4176,6 +4180,7 @@ public class JDBCPreparedStatement extends JDBCStatementBase
         parameterValues   = new Object[paramCount];
         parameterSet      = new boolean[paramCount];
         streamLengths     = new long[paramCount];
+        sentLobs          = new LobData[paramCount];
 
         //
         for (int i = 0; i < paramCount; i++) {
@@ -4332,6 +4337,8 @@ public class JDBCPreparedStatement extends JDBCStatementBase
 
         int index = parameterIndex - 1;
 
+        sentLobs[index] = null;
+
         if (o == null) {
             parameterValues[index] = null;
             parameterSet[index]    = true;
@@ -4370,27 +4377,9 @@ public class JDBCPreparedStatement extends JDBCStatementBase
             long streamLength)
             throws SQLException {
 
-        if (o instanceof JDBCClobClient) {
-            JDBCClobClient clob = (JDBCClobClient) o;
+        sentLobs[i - 1] = null;
 
-            if (!clob.session.getDatabaseUniqueName()
-                             .equals(session.getDatabaseUniqueName())) {
-                streamLength = clob.length();
-
-                Reader is = clob.getCharacterStream();
-
-                parameterValues[i - 1] = is;
-                streamLengths[i - 1]   = streamLength;
-                parameterSet[i - 1]    = true;
-
-                return;
-            }
-
-            parameterValues[i - 1] = o;
-            parameterSet[i - 1]    = Boolean.TRUE;
-
-            return;
-        } else if (o instanceof Clob) {
+        if (o instanceof Clob) {
             parameterValues[i - 1] = o;
             parameterSet[i - 1]    = Boolean.TRUE;
 
@@ -4444,28 +4433,9 @@ public class JDBCPreparedStatement extends JDBCStatementBase
             long streamLength)
             throws SQLException {
 
-        if (o instanceof JDBCBlobClient) {
-            JDBCBlobClient blob = (JDBCBlobClient) o;
+        sentLobs[i - 1] = null;
 
-            if (!blob.session.getDatabaseUniqueName()
-                             .equals(session.getDatabaseUniqueName())) {
-                streamLength = blob.length();
-
-                InputStream is = blob.getBinaryStream();
-
-                parameterValues[i - 1] = is;
-                streamLengths[i - 1]   = streamLength;
-                parameterSet[i - 1]    = true;
-
-                return;
-            }
-
-            // in the same database
-            parameterValues[i - 1] = o;
-            parameterSet[i - 1]    = Boolean.TRUE;
-
-            return;
-        } else if (o instanceof Blob) {
+        if (o instanceof Blob) {
             parameterValues[i - 1] = o;
             parameterSet[i - 1]    = true;
 
@@ -4581,14 +4551,21 @@ public class JDBCPreparedStatement extends JDBCStatementBase
         }
     }
 
-    private void performPreExecute() throws SQLException,
-            HsqlException {
+    /**
+     * Returns the values of the parameters for the next request. The contents
+     * of each new BLOB and CLOB are sent with the request, and its id is used
+     * as the value. The id can be known only for this request, therefore the
+     * original value is kept for the next execution.
+     */
+    private Object[] performPreExecute() throws SQLException, HsqlException {
 
         if (!hasLOBs) {
-            return;
+            return parameterValues;
         }
 
-        for (int i = 0; i < parameterValues.length; i++) {
+        Object[] values = parameterValues.clone();
+
+        for (int i = 0; i < values.length; i++) {
             Object value = parameterValues[i];
 
             if (value == null) {
@@ -4596,100 +4573,140 @@ public class JDBCPreparedStatement extends JDBCStatementBase
             }
 
             if (parameterTypes[i].typeCode == Types.SQL_BLOB) {
-                long       id;
-                BlobDataID blob = null;
-
-                if (value instanceof JDBCBlobClient) {
+                if (isLobOfDatabase(value)) {
 
                     // check or fix id mismatch
-                    blob = ((JDBCBlobClient) value).blob;
-                    id   = blob.getId();
-                } else if (value instanceof Blob) {
-                    long length = ((Blob) value).length();
+                    values[i] = ((JDBCBlobClient) value).blob;
+                } else if (!(value instanceof LobData)) {
+                    if (sentLobs[i] == null) {
+                        sentLobs[i] = sendBlob(value, streamLengths[i]);
+                    }
 
-                    blob = session.createBlob(length);
-                    id   = blob.getId();
-
-                    InputStream stream = ((Blob) value).getBinaryStream();
-                    ResultLob resultLob = ResultLob.newLobCreateBlobRequest(
-                        session.getId(),
-                        id,
-                        stream,
-                        length);
-
-                    session.allocateResultLob(resultLob);
-                    resultOut.addLobResult(resultLob);
-                } else if (value instanceof InputStream) {
-                    long length       = streamLengths[i];
-                    long createLength = length > 0
-                                        ? length
-                                        : 0;
-
-                    blob = session.createBlob(createLength);
-                    id   = blob.getId();
-
-                    InputStream stream = (InputStream) value;
-                    ResultLob resultLob = ResultLob.newLobCreateBlobRequest(
-                        session.getId(),
-                        id,
-                        stream,
-                        length);
-
-                    session.allocateResultLob(resultLob);
-                    resultOut.addLobResult(resultLob);
-                } else if (value instanceof BlobDataID) {
-                    blob = (BlobDataID) value;
+                    values[i] = sentLobs[i];
                 }
-
-                parameterValues[i] = blob;
             } else if (parameterTypes[i].typeCode == Types.SQL_CLOB) {
-                long       id;
-                ClobDataID clob = null;
-
-                if (value instanceof JDBCClobClient) {
+                if (isLobOfDatabase(value)) {
 
                     // check or fix id mismatch
-                    clob = ((JDBCClobClient) value).clob;
-                    id   = clob.getId();
-                } else if (value instanceof Clob) {
-                    long   length = ((Clob) value).length();
-                    Reader reader = ((Clob) value).getCharacterStream();
+                    values[i] = ((JDBCClobClient) value).clob;
+                } else if (!(value instanceof LobData)) {
+                    if (sentLobs[i] == null) {
+                        sentLobs[i] = sendClob(value, streamLengths[i]);
+                    }
 
-                    clob = session.createClob(length);
-                    id   = clob.getId();
+                    values[i] = sentLobs[i];
+                }
+            }
+        }
 
-                    ResultLob resultLob = ResultLob.newLobCreateClobRequest(
-                        session.getId(),
-                        id,
-                        reader,
-                        length);
+        return values;
+    }
 
-                    session.allocateResultLob(resultLob);
-                    resultOut.addLobResult(resultLob);
-                } else if (value instanceof Reader) {
-                    long length       = streamLengths[i];
-                    long createLength = length > 0
-                                        ? length
-                                        : 0;
+    /**
+     * Returns true for a BLOB or CLOB that is stored in this database.
+     */
+    private boolean isLobOfDatabase(Object value) {
 
-                    clob = session.createClob(createLength);
-                    id   = clob.getId();
+        SessionInterface lobSession;
 
-                    Reader reader = (Reader) value;
-                    ResultLob resultLob = ResultLob.newLobCreateClobRequest(
-                        session.getId(),
-                        id,
-                        reader,
-                        length);
+        if (value instanceof JDBCBlobClient) {
+            lobSession = ((JDBCBlobClient) value).session;
+        } else if (value instanceof JDBCClobClient) {
+            lobSession = ((JDBCClobClient) value).session;
+        } else {
+            return false;
+        }
 
-                    session.allocateResultLob(resultLob);
-                    resultOut.addLobResult(resultLob);
-                } else if (value instanceof ClobDataID) {
-                    clob = (ClobDataID) value;
+        return lobSession.getDatabaseUniqueName()
+                         .equals(session.getDatabaseUniqueName());
+    }
+
+    private LobData sendBlob(
+            Object value,
+            long length)
+            throws SQLException, HsqlException {
+
+        InputStream stream;
+
+        if (value instanceof Blob) {
+            length = ((Blob) value).length();
+            stream = ((Blob) value).getBinaryStream();
+        } else {
+            stream = (InputStream) value;
+        }
+
+        BlobDataID blob = session.createBlob(Math.max(length, 0));
+        ResultLob resultLob = ResultLob.newLobCreateBlobRequest(
+            session.getId(),
+            blob.getId(),
+            stream,
+            length);
+
+        session.allocateResultLob(resultLob);
+        resultOut.addLobResult(resultLob);
+
+        return blob;
+    }
+
+    private LobData sendClob(
+            Object value,
+            long length)
+            throws SQLException, HsqlException {
+
+        Reader reader;
+
+        if (value instanceof Clob) {
+            length = ((Clob) value).length();
+            reader = ((Clob) value).getCharacterStream();
+        } else {
+            reader = (Reader) value;
+        }
+
+        ClobDataID clob = session.createClob(Math.max(length, 0));
+        ResultLob resultLob = ResultLob.newLobCreateClobRequest(
+            session.getId(),
+            clob.getId(),
+            reader,
+            length);
+
+        session.allocateResultLob(resultLob);
+        resultOut.addLobResult(resultLob);
+
+        return clob;
+    }
+
+    /**
+     * Ends the use of the BLOB and CLOB ids of the request. The next execution
+     * sends the contents again. A stream can be read only once. Without a
+     * network its id stays valid and is used again. Over a network (the ids
+     * of the client are negative) the parameter must be set again.
+     */
+    private void clearSentLobs(boolean isSent) {
+
+        if (!hasLOBs) {
+            return;
+        }
+
+        resultOut.clearLobResults();
+
+        for (int i = 0; i < sentLobs.length; i++) {
+            if (sentLobs[i] == null) {
+                continue;
+            }
+
+            if (parameterValues[i] instanceof InputStream
+                    || parameterValues[i] instanceof Reader) {
+                if (sentLobs[i].getId() >= 0) {
+                    continue;
                 }
 
-                parameterValues[i] = clob;
+                if (isSent) {
+                    parameterValues[i] = null;
+                    parameterSet[i]    = false;
+                }
             }
+
+            sentLobs[i] = null;
         }
     }
 
@@ -4711,20 +4728,19 @@ public class JDBCPreparedStatement extends JDBCStatementBase
             throw JDBCUtil.sqlExceptionSQL(ErrorCode.X_07505);
         }
 
-        //
-        if (isResult) {
-            resultOut.setPreparedResultUpdateProperties(parameterValues);
-        } else {
-            resultOut.setPreparedExecuteProperties(
-                parameterValues,
-                maxRows,
-                fetchSize,
-                rsProperties,
-                queryTimeout);
-        }
-
         try {
-            performPreExecute();
+            Object[] values = performPreExecute();
+
+            if (isResult) {
+                resultOut.setPreparedResultUpdateProperties(values);
+            } else {
+                resultOut.setPreparedExecuteProperties(
+                    values,
+                    maxRows,
+                    fetchSize,
+                    rsProperties,
+                    queryTimeout);
+            }
 
             resultIn = session.execute(resultOut);
         } catch (HsqlException e) {
@@ -4752,6 +4768,7 @@ public class JDBCPreparedStatement extends JDBCStatementBase
      * processes chained warnings and any generated columns result set
      */
     void performPostExecute() throws SQLException {
+        clearSentLobs(true);
         super.performPostExecute();
     }
 
@@ -4769,6 +4786,9 @@ public class JDBCPreparedStatement extends JDBCStatementBase
 
     /** Lengths for streams. */
     protected long[] streamLengths;
+
+    /** The new CLOB / BLOB values that are sent with the current request. */
+    private LobData[] sentLobs;
 
     /** Has one or more CLOB / BLOB type parameters. */
     protected boolean hasLOBs;
