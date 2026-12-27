@@ -2325,7 +2325,9 @@ public class JDBCResultSet implements ResultSet {
         if (row > 0) {
             row--;
         } else if (row == 0) {
-            return navigator.beforeFirst();
+            navigator.beforeFirst();
+
+            return false;
         } else {
             row += navigator.getSize();
 

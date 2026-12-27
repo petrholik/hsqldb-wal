@@ -252,7 +252,7 @@ public abstract class RowSetNavigator implements RangeIterator {
 
     public boolean relative(int rows) {
 
-        int position = currentPos + rows;
+        long position = (long) currentPos + rows;
 
         if (position < 0) {
             beforeFirst();
@@ -260,7 +260,7 @@ public abstract class RowSetNavigator implements RangeIterator {
             return false;
         }
 
-        return absolute(position);
+        return absolute((int) Math.min(position, size));
     }
 
     public boolean previous() {
