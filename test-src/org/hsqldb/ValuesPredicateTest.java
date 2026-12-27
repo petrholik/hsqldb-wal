@@ -84,6 +84,8 @@ public class ValuesPredicateTest extends TestCase {
 
         st.execute("CREATE TABLE t(id INT PRIMARY KEY, x INT, g INT)");
         st.execute("CREATE INDEX ix ON t(x)");
+        st.execute("CREATE TABLE one(a INT)");
+        st.execute("INSERT INTO one VALUES (1)");
         st.execute("INSERT INTO t VALUES (1, 1, 1), (2, 2, 1), (3, 3, 2),"
                    + " (4, 4, 2), (5, NULL, 2), (6, 1, NULL),"
                    + " (7, NULL, NULL), (8, 3, 2)");
@@ -171,6 +173,14 @@ public class ValuesPredicateTest extends TestCase {
 
                             assertEquals(query.replace("#", a), expected,
                                          rows(query.replace("#", a)));
+
+                            // each number is read by a subquery
+                            String e = row + operator + "(VALUES "
+                                       + list.replaceAll("\\b([0-9.]+)\\b",
+                                           "0 + (SELECT $1 FROM one)") + ")";
+
+                            assertEquals(query.replace("#", e), expected,
+                                         rows(query.replace("#", e)));
 
                             if (operator.contains("MATCH") || d == 1) {
                                 continue;
@@ -271,6 +281,90 @@ public class ValuesPredicateTest extends TestCase {
                                   + ", 3) ORDER BY id"),
                              rows(ps.executeQuery()));
             }
+        }
+    }
+
+    /** the subqueries in the list are read each time */
+    public void testSubqueriesInValues() throws Exception {
+
+        String values = "(VALUES (0 + (SELECT a FROM one)), (4))";
+
+        st.execute("CREATE VIEW v AS SELECT id FROM t WHERE x IN " + values);
+        st.execute("CREATE FUNCTION f(n INT) RETURNS BOOLEAN READS SQL DATA"
+                   + " RETURN n IN " + values);
+        st.execute("CREATE FUNCTION h() RETURNS INT READS SQL DATA"
+                   + " BEGIN ATOMIC DECLARE n INT DEFAULT 0;"
+                   + " FOR SELECT id FROM t WHERE x IN " + values
+                   + " DO SET n = n + 1; END FOR; RETURN n; END");
+
+        String[] conditions = {
+            "x IN " + values, "x = ANY " + values, "NOT x <> ALL " + values,
+            "(x, x) IN (VALUES (0 + (SELECT a FROM one), 0 + (SELECT a FROM"
+            + " one)), (4, 4))",
+            "x IN (VALUES (0 + (SELECT MAX(a) FROM one WHERE a IN (VALUES (0 +"
+            + " (SELECT a FROM one))))), (4))",
+            "x IN (SELECT * FROM " + values + " q)",
+            "x IN (VALUES (0 + (SELECT a FROM one)) UNION VALUES (4))",
+            "EXISTS (SELECT 1 FROM one o WHERE t.x IN (VALUES (0 + (SELECT a"
+            + " FROM one)), (4)))",
+            "CASE WHEN x IN " + values + " THEN TRUE END", "f(x)",
+            "id IN (SELECT id FROM v)", "x = 4 OR x IN " + values,
+            "x IN (VALUES (CASE WHEN EXISTS (SELECT a FROM one) THEN 0 +"
+            + " (SELECT a FROM one) END), (4))"
+        };
+
+        try (PreparedStatement ps = connection.prepareStatement(
+                "SELECT id FROM t WHERE x IN " + values + " ORDER BY id")) {
+            for (int i = 1; i < 6; i++) {
+                st.execute("UPDATE one SET a = " + i);
+
+                String expected = rows("SELECT id FROM t WHERE x = " + i
+                                       + " OR x = 4 ORDER BY id");
+
+                assertEquals(expected, rows(ps.executeQuery()));
+                assertEquals(expected, rows("SELECT id FROM v ORDER BY id"));
+                assertEquals(expected.length() / 2 + ";", rows("VALUES h()"));
+                assertEquals(i == 1 ? "1;4;" : i == 2 || i == 3 ? i + ";4;"
+                                                                : "4;",
+                             rows("SELECT x FROM t GROUP BY x HAVING x IN "
+                                  + values + " ORDER BY x"));
+                assertEquals(expected,
+                             rows("SELECT id FROM t JOIN one ON x IN " + values
+                                  + " ORDER BY id"));
+
+                for (String condition : conditions) {
+                    assertEquals(condition, expected,
+                                 rows("SELECT id FROM t WHERE " + condition
+                                      + " ORDER BY id"));
+                }
+
+                assertEquals(expected.length() / 2,
+                             st.executeUpdate("UPDATE t SET g = " + i
+                                              + " WHERE x IN " + values));
+                assertEquals(1, st.executeUpdate(
+                    "MERGE INTO t USING one ON id = 4 AND x IN " + values
+                    + " WHEN MATCHED AND g IN (VALUES (0 + (SELECT a FROM"
+                    + " one))) THEN UPDATE SET g = 0"));
+            }
+        }
+
+        assertEquals(1, st.executeUpdate("DELETE FROM t WHERE x IN " + values));
+
+        // more than one row of a subquery
+        st.execute("INSERT INTO one VALUES (1)");
+        assertEquals("21000", rows("SELECT id FROM t WHERE x IN " + values));
+
+        // rights for the table of the subquery
+        st.execute("CREATE USER u PASSWORD 'u'");
+        st.execute("GRANT SELECT ON t TO u");
+
+        try (Connection c = DriverManager.getConnection(
+                "jdbc:hsqldb:mem:valuespredicatetest", "U", "u")) {
+            c.createStatement().executeQuery("SELECT id FROM t WHERE x IN "
+                                             + values);
+            fail("the table one is not visible");
+        } catch (SQLException e) {
+            assertEquals("42501", e.getSQLState());
         }
     }
 

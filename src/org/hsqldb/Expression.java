@@ -2047,6 +2047,11 @@ public class Expression implements Cloneable {
                     table.queryExpression.getSubqueries();
 
                 set = OrderedHashSet.addAll(set, tempSet);
+            } else if (table.dataExpression != null
+                       && table.dataExpression != this) {
+
+                // the subqueries in a list of values
+                set = table.dataExpression.collectAllSubqueries(set);
             }
 
             if (set == null) {
