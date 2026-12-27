@@ -31,6 +31,8 @@
 
 package org.hsqldb.jdbc;
 
+import java.io.Serializable;
+
 import java.sql.Array;
 import java.sql.Blob;
 import java.sql.CallableStatement;
@@ -53,10 +55,12 @@ import java.sql.Savepoint;
 import java.sql.Statement;
 import java.sql.Struct;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Properties;
 import java.util.TimeZone;
+import java.util.UUID;
 
 // import java.util.logging.Level;
 // import java.util.logging.Logger;
@@ -75,7 +79,12 @@ import org.hsqldb.result.Result;
 import org.hsqldb.result.ResultConstants;
 import org.hsqldb.result.ResultProperties;
 import org.hsqldb.types.ArrayType;
+import org.hsqldb.types.BinaryData;
+import org.hsqldb.types.BinaryUUIDType;
+import org.hsqldb.types.JavaObjectData;
+import org.hsqldb.types.JavaObjectDataInternal;
 import org.hsqldb.types.Type;
+import org.hsqldb.types.Types;
 
 // fredt@users    20020320 - patch 1.7.0 - JDBC 2 support and error trapping
 //
@@ -2903,7 +2912,7 @@ public class JDBCConnection implements Connection {
 
         try {
             for (int i = 0; i < elements.length; i++) {
-                Object o = type.convertJavaToSQL(sessionProxy, elements[i]);
+                Object o = convertValue(type, elements[i]);
 
                 newData[i] = type.convertToTypeLimits(sessionProxy, o);
             }
@@ -3863,5 +3872,242 @@ public class JDBCConnection implements Connection {
         props.addProperties(connProperties);
 
         return props;
+    }
+
+    /**
+     * Converts a Java object to a value of the given type, which is not a LOB
+     * type.
+     */
+    Object convertValue(Type outType, Object o) throws SQLException {
+
+        if (o == null) {
+            return null;
+        }
+
+        switch (outType.typeCode) {
+
+            case Types.OTHER :
+                try {
+                    if (isStoreLiveObject) {
+                        o = new JavaObjectDataInternal(o);
+                        break;
+                    }
+
+                    if (o instanceof Serializable) {
+                        o = new JavaObjectData((Serializable) o);
+                        break;
+                    }
+                } catch (HsqlException e) {
+                    throw JDBCUtil.sqlException(e);
+                }
+
+                throw JDBCUtil.sqlException(ErrorCode.X_42563);
+
+            case Types.SQL_BIT :
+            case Types.SQL_BIT_VARYING :
+                try {
+                    o = outType.convertToDefaultType(sessionProxy, o);
+                    break;
+                } catch (HsqlException e) {
+                    throw JDBCUtil.sqlException(e);
+                }
+            case Types.SQL_BINARY :
+            case Types.SQL_VARBINARY :
+            case Types.SQL_GUID :
+                if (o instanceof byte[]) {
+                    o = new BinaryData((byte[]) o, !isNetConn);
+
+                    if (outType.typeCode != Types.SQL_GUID) {
+                        break;
+                    }
+
+                    // the length is checked
+                    try {
+                        o = outType.convertToDefaultType(sessionProxy, o);
+                        break;
+                    } catch (HsqlException e) {
+                        throw JDBCUtil.sqlException(e);
+                    }
+                }
+
+                if (o instanceof UUID) {
+                    o = BinaryUUIDType.getBinary((UUID) o);
+                    break;
+                }
+
+                try {
+                    if (o instanceof String) {
+                        o = outType.convertToDefaultType(sessionProxy, o);
+                        break;
+                    }
+                } catch (HsqlException e) {
+                    throw JDBCUtil.sqlException(e);
+                }
+
+                throw JDBCUtil.sqlException(ErrorCode.X_42563);
+
+            case Types.SQL_ARRAY :
+                if (o instanceof Array) {
+                    o = convertArray(outType, (Array) o);
+                    break;
+                }
+
+                if (o instanceof ArrayList) {
+                    o = ((ArrayList) o).toArray();
+                }
+
+                if (o instanceof Object[]) {
+                    o = convertElements(outType, (Object[]) o);
+                    break;
+                }
+
+                throw JDBCUtil.sqlException(ErrorCode.X_42563);
+
+            case Types.SQL_DATE :
+            case Types.SQL_TIME_WITH_TIME_ZONE :
+            case Types.SQL_TIMESTAMP_WITH_TIME_ZONE :
+            case Types.SQL_TIME :
+            case Types.SQL_TIMESTAMP : {
+                try {
+                    if (o instanceof String) {
+                        o = outType.convertToType(
+                            sessionProxy,
+                            o,
+                            Type.SQL_VARCHAR);
+                        break;
+                    }
+
+                    o = outType.convertJavaToSQL(sessionProxy, o);
+                    break;
+                } catch (HsqlException e) {
+                    throw JDBCUtil.sqlException(e);
+                }
+            }
+
+            case Types.TINYINT :
+            case Types.SQL_SMALLINT :
+            case Types.SQL_INTEGER :
+            case Types.SQL_BIGINT :
+            case Types.SQL_REAL :
+            case Types.SQL_FLOAT :
+            case Types.SQL_DOUBLE :
+            case Types.SQL_NUMERIC :
+            case Types.SQL_DECIMAL :
+                try {
+                    if (o instanceof String) {
+                        o = outType.convertToType(
+                            sessionProxy,
+                            o,
+                            Type.SQL_VARCHAR);
+                        break;
+                    } else if (o instanceof Boolean) {
+                        boolean value = ((Boolean) o).booleanValue();
+
+                        o = value
+                            ? Integer.valueOf(1)
+                            : Integer.valueOf(0);
+                    }
+
+                    o = outType.convertToDefaultType(sessionProxy, o);
+                    break;
+                } catch (HsqlException e) {
+                    throw JDBCUtil.sqlException(e);
+                }
+            case Types.SQL_VARCHAR : {
+                if (o instanceof String) {
+                    break;
+                }
+
+                try {
+                    o = outType.convertToDefaultType(sessionProxy, o);
+                    break;
+                } catch (HsqlException e) {
+                    throw JDBCUtil.sqlException(e);
+                }
+            }
+
+            case Types.SQL_CHAR : {
+                if (o instanceof String) {
+                    break;
+                }
+
+                if (outType.precision == 1) {
+                    if (o instanceof Character) {
+                        o = String.valueOf(((Character) o).charValue());
+                        break;
+                    } else if (o instanceof Boolean) {
+                        o = ((Boolean) o).booleanValue()
+                            ? "1"
+                            : "0";
+                        break;
+                    }
+                }
+
+                try {
+                    o = outType.convertToDefaultType(sessionProxy, o);
+                } catch (HsqlException e) {
+                    throw JDBCUtil.sqlException(e);
+                }
+
+                break;
+            }
+
+            default :
+                try {
+                    if (outType.isIntervalType()) {
+                        o = outType.convertJavaToSQL(sessionProxy, o);
+                        break;
+                    }
+
+                    o = outType.convertToDefaultType(sessionProxy, o);
+                    break;
+                } catch (HsqlException e) {
+                    throw JDBCUtil.sqlException(e);
+                }
+        }
+
+        return o;
+    }
+
+    /** The elements are converted like other parameters. */
+    private Object[] convertElements(
+            Type type,
+            Object[] array)
+            throws SQLException {
+
+        Type     baseType = type.collectionBaseType();
+        Object[] data     = new Object[array.length];
+
+        for (int i = 0; i < data.length; i++) {
+            data[i] = convertValue(baseType, array[i]);
+        }
+
+        return data;
+    }
+
+    private Object[] convertArray(Type type, Array x) throws SQLException {
+
+        if (x instanceof JDBCArray) {
+            Object[] array     = ((JDBCArray) x).getArrayInternal();
+            Type     otherType = ((JDBCArray) x).arrayType;
+
+            try {
+                return (Object[]) type.convertToType(
+                    sessionProxy,
+                    array,
+                    otherType);
+            } catch (HsqlException e) {
+                throw JDBCUtil.sqlException(e);
+            }
+        }
+
+        Object object = x.getArray();
+
+        if (object instanceof Object[]) {
+            return convertElements(type, (Object[]) object);
+        }
+
+        // if foreign data is not Object[]
+        throw JDBCUtil.notSupported();
     }
 }

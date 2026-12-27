@@ -325,7 +325,7 @@ public class BinaryUUIDType extends BinaryType {
         if (a instanceof byte[]) {
             BinaryData b = new BinaryData((byte[]) a, false);
 
-            castOrConvertToType(session, b, Type.SQL_VARBINARY, false);
+            return castOrConvertToType(session, b, Type.SQL_VARBINARY, false);
         } else if (a instanceof BinaryData) {
             return castOrConvertToType(session, a, Type.SQL_VARBINARY, false);
         } else if (a instanceof String) {
