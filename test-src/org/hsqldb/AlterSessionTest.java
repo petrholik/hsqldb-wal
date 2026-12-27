@@ -688,11 +688,14 @@ public class AlterSessionTest extends WaitTestCase {
             String[]     id      = { getId(st[0]), getId(st[1]) };
             Running[]    running = new Running[2];
 
+            // both are ready before one of them can end the other
+            for (int k = 0; k < 2; k++) {
+                list[k].setAutoCommit(false);
+                st[k].execute("SELECT * FROM t");
+            }
+
             for (int k = 0; k < 2; k++) {
                 final int n = k;
-
-                list[n].setAutoCommit(false);
-                st[n].execute("SELECT * FROM t");
 
                 running[n] = start(() -> {
                     execute(st[n], "ALTER SESSION " + id[1 - n] + " RELEASE");
