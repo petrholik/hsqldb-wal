@@ -85,6 +85,9 @@ public class Database {
 
     /** indicates the state of the database */
     private volatile int dbState;
+
+    /** true if the last session has closed the database (shutdown=true) */
+    private boolean isClosedByLast;
     public Logger        logger;
 
     /** true means that all tables are readonly. */
@@ -283,6 +286,7 @@ public class Database {
             clearStructures();
             DatabaseManager.removeDatabase(this);
             setState(DATABASE_SHUTDOWN);
+            notifyAll();
         }
 
         DatabaseManager.notifyServers(this);
@@ -418,6 +422,10 @@ public class Database {
 
     public boolean isReadOnly() {
         return databaseReadOnly;
+    }
+
+    boolean isOnline() {
+        return dbState == DATABASE_ONLINE;
     }
 
     /**
@@ -948,15 +956,52 @@ public class Database {
 
     void closeIfLast() {
 
-        if (sessionManager.isEmpty() && dbState == DATABASE_ONLINE) {
-            if (shutdownOnNoConnection) {
-                try {
-                    close(CLOSEMODE_NORMAL);
-                } catch (HsqlException e) {}
-            } else {
+        synchronized (this) {
+            if (getState() != DATABASE_ONLINE || !sessionManager.isEmpty()) {
+                return;
+            }
+
+            if (!shutdownOnNoConnection) {
                 logger.synchLog();
+
+                return;
+            }
+
+            // no session can be added from now on
+            isClosedByLast = true;
+
+            setState(DATABASE_CLOSING);
+        }
+
+        try {
+            closeOnce(CLOSEMODE_NORMAL);
+        } catch (HsqlException e) {}
+    }
+
+    /**
+     * Returns true when the database has been closed together with its last
+     * session, and waits for the end if this is not finished yet. A new
+     * connection must not fail because of it, and opens the database again.
+     * SHUTDOWN is not waited for, because it may wait for a statement that
+     * opens the connection.
+     */
+    synchronized boolean awaitLastClose() {
+
+        if (!isClosedByLast) {
+            return false;
+        }
+
+        while (!isShutdown()) {
+            try {
+                wait();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+
+                return false;
             }
         }
+
+        return true;
     }
 
     /**
@@ -978,8 +1023,6 @@ public class Database {
      */
     public void close(int closemode) {
 
-        HsqlException he = null;
-
         // multiple simultaneous close
         synchronized (this) {
             if (getState() != DATABASE_ONLINE) {
@@ -988,6 +1031,35 @@ public class Database {
 
             setState(DATABASE_CLOSING);
         }
+
+        closeOnce(closemode);
+    }
+
+    private void closeOnce(int closemode) {
+
+        HsqlException he;
+
+        try {
+            he = closeAll(closemode);
+        } finally {
+            release();
+        }
+
+        // todo - when hsqldb.sql. framework logging is supported, add another call
+        FrameworkLogger.clearLoggers("hsqldb.db." + getNameString());
+
+        if (he != null) {
+            throw he;
+        }
+    }
+
+    /**
+     * Closes the sessions and the files. Returns the error that is reported
+     * when the database has been released.
+     */
+    private HsqlException closeAll(int closemode) {
+
+        HsqlException he = null;
 
         try {
             sessionManager.closeAllSessions(
@@ -1053,14 +1125,7 @@ public class Database {
             }
         }
 
-        release();
-
-        // todo - when hsqldb.sql. framework logging is supported, add another call
-        FrameworkLogger.clearLoggers("hsqldb.db." + getNameString());
-
-        if (he != null) {
-            throw he;
-        }
+        return he;
     }
 
     private void setState(int state) {

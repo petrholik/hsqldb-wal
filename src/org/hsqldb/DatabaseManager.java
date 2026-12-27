@@ -164,9 +164,16 @@ public class DatabaseManager {
             String password,
             HsqlProperties props,
             TimeZone zone) {
-        Database db = getDatabase(type, path, props);
 
-        return db.connect(user, password, zone);
+        while (true) {
+            Database db = getDatabase(type, path, props);
+
+            synchronized (db) {
+                if (db.isOnline() || !db.awaitLastClose()) {
+                    return db.connect(user, password, zone);
+                }
+            }
+        }
     }
 
     /**
@@ -236,12 +243,12 @@ public class DatabaseManager {
      * Attempts to connect to different databases do not block. Two db's can
      * open simultaneously.
      *
-     * Attempts to connect to a db while it is opening or closing will block
-     * until the db is open or closed. At this point the db state is either
-     * DATABASE_ONLINE (after db.open() has returned) which allows a new
-     * connection to be made, or the state is DATABASE_SHUTDOWN which means
-     * the db can be reopened for the new connection.
-     *
+     * Attempts to connect to a db while it is opening, or while it is closed
+     * together with its last connection, will block until the db is open or
+     * closed. At this point the db state is either DATABASE_ONLINE (after
+     * db.open() has returned) which allows a new connection to be made, or the
+     * state is DATABASE_SHUTDOWN which means the db can be opened again for
+     * the new connection. Attempts to connect during SHUTDOWN fail.
      */
     public static Database getDatabase(
             String dbtype,
@@ -286,18 +293,14 @@ public class DatabaseManager {
                     db.open();
                     break;
 
-                // This state will currently not be reached as Database.Close() is
-                // called while a lock is held on the database.
-                // If we remove the lock from this method and a database is
-                // being shutdown by a thread and in the meantime another thread
-                // attempts to connect to the db. The threads could belong to
-                // different server instances or be in-process.
+                // Database.close() does not hold the lock on the database
                 case Database.DATABASE_CLOSING :
+                    if (db.awaitLastClose()) {
+                        return false;
+                    }
 
-                // this case will not be reached as the state is set and
-                // cleared within the db.open() call above, which is called
-                // from this synchronized block
-                // it is here simply as a placeholder for future development
+                // SHUTDOWN COMPACT opens the database again, and db.open()
+                // is called only from this block
                 case Database.DATABASE_OPENING :
                     throw Error.error(
                         ErrorCode.LOCK_FILE_ACQUISITION_FAILURE,
