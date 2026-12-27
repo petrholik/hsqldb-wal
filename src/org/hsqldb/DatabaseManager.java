@@ -255,7 +255,22 @@ public class DatabaseManager {
         // which means that the switch below will attempt to
         // open the database instance.
         DatabaseType type = DatabaseType.get(dbtype);
-        Database     db   = getDatabaseObject(type, path, props);
+
+        while (true) {
+            Database db = getDatabaseObject(type, path, props);
+
+            if (openDatabase(db)) {
+                return db;
+            }
+        }
+    }
+
+    /**
+     * Opens the database if it is not open. Returns false if it was closed
+     * while this attempt was waiting. That object is not used again, because
+     * another thread may already open a new one.
+     */
+    private static boolean openDatabase(Database db) {
 
         synchronized (db) {
             switch (db.getState()) {
@@ -264,11 +279,8 @@ public class DatabaseManager {
                     break;
 
                 case Database.DATABASE_SHUTDOWN :
-
-                    // if the database was shutdown while this attempt
-                    // was waiting, add the database back to the registry
-                    if (lookupDatabaseObject(type, path) == null) {
-                        addDatabaseObject(type, path, db);
+                    if (getDatabase(db.databaseID) != db) {
+                        return false;
                     }
 
                     db.open();
@@ -293,7 +305,7 @@ public class DatabaseManager {
             }
         }
 
-        return db;
+        return true;
     }
 
     private static synchronized Database getDatabaseObject(
@@ -404,60 +416,17 @@ public class DatabaseManager {
     }
 
     /**
-     * Adds a database to the registry.
-     */
-    private static synchronized void addDatabaseObject(
-            DatabaseType type,
-            String path,
-            Database db) {
-
-        String                    key = path;
-        HashMap<String, Database> databaseMap;
-
-        switch (type) {
-
-            case DB_FILE :
-                databaseMap = fileDatabaseMap;
-                key         = filePathToKey(path);
-                break;
-
-            case DB_RES :
-                databaseMap = resDatabaseMap;
-                break;
-
-            case DB_MEM :
-                databaseMap = memDatabaseMap;
-                break;
-
-            default :
-                throw(Error.runtimeError(ErrorCode.U_S0500, "DatabaseManager"));
-        }
-
-        synchronized (databaseIDMap) {
-            databaseIDMap.put(db.databaseID, db);
-        }
-
-        synchronized (databaseMap) {
-            databaseMap.put(key, db);
-        }
-    }
-
-    /**
      * Removes the database from registry.
      */
     static void removeDatabase(Database database) {
 
         int                       dbID = database.databaseID;
         DatabaseType              type = database.getType();
-        String                    path = database.getPath();
-        String                    key  = path;
+        String                    key  = database.getCanonicalPath();
         HashMap<String, Database> databaseMap;
-
-        notifyServers(database);
 
         if (type == DatabaseType.DB_FILE) {
             databaseMap = fileDatabaseMap;
-            key         = filePathToKey(path);
         } else if (type == DatabaseType.DB_RES) {
             databaseMap = resDatabaseMap;
         } else if (type == DatabaseType.DB_MEM) {
@@ -475,7 +444,9 @@ public class DatabaseManager {
         }
 
         synchronized (databaseMap) {
-            databaseMap.remove(key);
+            if (databaseMap.get(key) == database) {
+                databaseMap.remove(key);
+            }
         }
 
         if (isEmpty) {
@@ -522,7 +493,7 @@ public class DatabaseManager {
      * Notifies all servers that serve the database that the database has been
      * shutdown.
      */
-    private static void notifyServers(Database db) {
+    static void notifyServers(Database db) {
 
         Notified[] servers;
 

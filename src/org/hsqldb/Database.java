@@ -221,6 +221,7 @@ public class Database {
         }
 
         reopen();
+        setState(DATABASE_ONLINE);
     }
 
     /**
@@ -260,10 +261,7 @@ public class Database {
         } catch (Throwable e) {
             logger.logSevereEvent("could not reopen database", e);
             logger.close(Database.CLOSEMODE_IMMEDIATELY);
-            logger.releaseLock();
-            setState(DATABASE_SHUTDOWN);
-            clearStructures();
-            DatabaseManager.removeDatabase(this);
+            release();
 
             if (e instanceof HsqlException) {
                 throw(e);
@@ -271,8 +269,23 @@ public class Database {
                 throw(Error.error(ErrorCode.GENERAL_ERROR, e));
             }
         }
+    }
 
-        setState(DATABASE_ONLINE);
+    /**
+     * Ends the use of this object. Another thread may open a database with the
+     * same path as soon as the state has changed. It uses another object, and
+     * this one must have released the files and the structures before.
+     */
+    private void release() {
+
+        synchronized (this) {
+            logger.releaseLock();
+            clearStructures();
+            DatabaseManager.removeDatabase(this);
+            setState(DATABASE_SHUTDOWN);
+        }
+
+        DatabaseManager.notifyServers(this);
     }
 
     /**
@@ -1040,14 +1053,7 @@ public class Database {
             }
         }
 
-        logger.releaseLock();
-        setState(DATABASE_SHUTDOWN);
-        clearStructures();
-
-        // fredt - this could change to avoid removing a db from the
-        // DatabaseManager repository if there are pending getDatabase()
-        // calls
-        DatabaseManager.removeDatabase(this);
+        release();
 
         // todo - when hsqldb.sql. framework logging is supported, add another call
         FrameworkLogger.clearLoggers("hsqldb.db." + getNameString());
