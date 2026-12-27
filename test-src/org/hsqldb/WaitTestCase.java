@@ -29,6 +29,7 @@
  */
 package org.hsqldb;
 
+import java.lang.reflect.Field;
 import java.net.BindException;
 import java.net.ServerSocket;
 import java.sql.Connection;
@@ -45,6 +46,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
+import org.hsqldb.lib.HashSet;
+import org.hsqldb.persist.HsqlDatabaseProperties;
 import org.hsqldb.server.Server;
 import org.hsqldb.server.ServerConstants;
 import org.hsqldb.server.WebServer;
@@ -195,6 +198,26 @@ public abstract class WaitTestCase extends TestCase {
 
     protected Connection connect() throws SQLException {
         return db.connect();
+    }
+
+    /** Lets the routines of the databases use the methods of the class. */
+    protected static void allowMethods(
+            Class<?> cls,
+            boolean allow)
+            throws Exception {
+
+        Field field = HsqlDatabaseProperties.class.getDeclaredField(
+            "accessibleJavaMethodNames");
+
+        field.setAccessible(true);
+
+        HashSet<String> names = (HashSet<String>) field.get(null);
+
+        if (allow) {
+            names.add(cls.getName() + ".*");
+        } else {
+            names.remove(cls.getName() + ".*");
+        }
     }
 
     protected static Server startServer(

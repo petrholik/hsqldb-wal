@@ -1449,12 +1449,18 @@ public class Session implements SessionInterface {
 
         if (sessionContext.depth > 0) {
 
-            // a part of the statement that executes the routine
+            // a part of the statement that executes the routine; when that
+            // statement fails or is repeated, all its changes are undone
+            int  outerActionIndex    = actionIndex;
+            long outerActionStartSCN = actionStartSCN;
             long outerTimeout = timeoutManager.startNestedTimeout(timeout);
 
             try {
                 return executeStatement(cs, pvals);
             } finally {
+                actionIndex    = outerActionIndex;
+                actionStartSCN = outerActionStartSCN;
+
                 timeoutManager.endNestedTimeout(outerTimeout);
             }
         }
@@ -1535,11 +1541,19 @@ public class Session implements SessionInterface {
                     SimpleLog.LOG_SQL_NORMAL);
             }
 
+            int  startIndex = rowActionList.size();
+            long startSCN   = actionSCN;
+
             r                               = cs.execute(this);
             sessionContext.currentStatement = null;
             sessionContext.invalidStatement = false;
 
             sessionData.persistentStoreCollection.clearStatementTables();
+
+            // the changes made by the Java routines that were called
+            if (r.isError() && rowActionList.size() > startIndex) {
+                rollbackAction(startIndex, startSCN);
+            }
 
             // the returned values of sequences must not be returned again
             if (sessionContext.depth == 0

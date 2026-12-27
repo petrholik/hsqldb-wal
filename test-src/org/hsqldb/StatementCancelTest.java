@@ -29,7 +29,6 @@
  */
 package org.hsqldb;
 
-import java.lang.reflect.Field;
 import java.sql.BatchUpdateException;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -41,8 +40,6 @@ import java.util.Random;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import org.hsqldb.lib.HashSet;
-import org.hsqldb.persist.HsqlDatabaseProperties;
 import org.hsqldb.server.Server;
 import org.hsqldb.testbase.ForSubject;
 
@@ -640,16 +637,6 @@ public class StatementCancelTest extends WaitTestCase {
         }
     }
 
-    private static HashSet<String> accessibleMethods() throws Exception {
-
-        Field field = HsqlDatabaseProperties.class.getDeclaredField(
-            "accessibleJavaMethodNames");
-
-        field.setAccessible(true);
-
-        return (HashSet<String>) field.get(null);
-    }
-
     /**
      * Executes a statement with its own limit, and returns its SQLSTATE.
      */
@@ -683,7 +670,7 @@ public class StatementCancelTest extends WaitTestCase {
 
         String name = getClass().getName();
 
-        accessibleMethods().add(name + ".*");
+        allowMethods(getClass(), true);
 
         try {
             open("MVLOCKS");
@@ -728,7 +715,7 @@ public class StatementCancelTest extends WaitTestCase {
             assertEquals("ok", get(s, "VALUES nested('VALUES 1', 1)"));
             s.execute("SHUTDOWN");
         } finally {
-            accessibleMethods().remove(name + ".*");
+            allowMethods(getClass(), false);
         }
     }
 
