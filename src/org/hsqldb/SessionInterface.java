@@ -91,6 +91,12 @@ public interface SessionInterface {
 
     void close();
 
+    /**
+     * Ends the running statement and closes the session, together with its
+     * transaction. Does not wait for the thread that executes the statement.
+     */
+    void abort();
+
     boolean isClosed();
 
     boolean isReadOnlyDefault();

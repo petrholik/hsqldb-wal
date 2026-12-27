@@ -1027,11 +1027,10 @@ public class JDBCConnection implements Connection {
         // we would not want a sessionProxy.close()
         // operation to occur concurrently with a
         // statementXXX.executeXXX operation.
-        if (isInternal || isClosed) {
+        if (isInternal || !setClosed()) {
             return;
         }
 
-        isClosed       = true;
         rootWarning    = null;
         connProperties = null;
 
@@ -3080,7 +3079,50 @@ public class JDBCConnection implements Connection {
             throw JDBCUtil.nullArgument("executor");
         }
 
-        close();
+        // not synchronized because another thread may use the connection
+        if (isInternal || !setClosed()) {
+            return;
+        }
+
+        Runnable release = new Runnable() {
+            public void run() {
+                abortSession();
+            }
+        };
+
+        try {
+            executor.execute(release);
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            release.run();
+        }
+    }
+
+    private void abortSession() {
+
+        JDBCConnectionEventListener listener = poolEventListener;
+
+        poolEventListener = null;
+
+        sessionProxy.abort();
+
+        if (listener != null) {
+
+            // the physical connection cannot be used again
+            listener.connectionErrorOccurred(
+                JDBCUtil.connectionClosedException());
+        }
+    }
+
+    /** Returns false if the connection has already been closed. */
+    private boolean setClosed() {
+
+        synchronized (rootWarning_mutex) {
+            boolean result = !isClosed;
+
+            isClosed = true;
+
+            return result;
+        }
     }
 
     /**
@@ -3353,7 +3395,7 @@ public class JDBCConnection implements Connection {
     /**
      * Is this connection closed?
      */
-    boolean isClosed;
+    volatile boolean isClosed;
 
     /** The first warning in the chain. Null if there are no warnings. */
     private SQLWarning rootWarning;

@@ -92,9 +92,11 @@ public class ClientConnection implements SessionInterface, Cloneable {
 
     //
     static final int             BUFFER_SIZE = 0x1000;
+    static final int             ABORT_TIMEOUT = 10000;
     final byte[]                 mainBuffer  = new byte[BUFFER_SIZE];
-    private boolean              isClosed;
-    private Socket               socket;
+    private volatile boolean     isClosed;
+    private volatile Socket      socket;
+    int                          readTimeout;
     protected DataOutputStream   dataOutput;
     protected DataInputStream    dataInput;
     protected RowOutputInterface rowOut;
@@ -171,7 +173,16 @@ public class ClientConnection implements SessionInterface, Cloneable {
     }
 
     protected ClientConnection(ClientConnection other) {
+        this(other, 0);
+    }
 
+    /**
+     * Another connection to the same session. The timeout is in milliseconds,
+     * zero for none.
+     */
+    ClientConnection(ClientConnection other, int readTimeout) {
+
+        this.readTimeout  = readTimeout;
         this.host         = other.host;
         this.port         = other.port;
         this.path         = other.path;
@@ -220,6 +231,7 @@ public class ClientConnection implements SessionInterface, Cloneable {
                                       .createSocket(socket, host, port);
 
             socket.setTcpNoDelay(true);
+            socket.setSoTimeout(readTimeout);
 
             dataOutput = new DataOutputStream(socket.getOutputStream());
             dataInput = new DataInputStream(
@@ -239,9 +251,11 @@ public class ClientConnection implements SessionInterface, Cloneable {
 
     protected void closeConnection() {
 
+        Socket current = socket;
+
         try {
-            if (socket != null) {
-                socket.close();
+            if (current != null) {
+                current.close();
             }
         } catch (Exception e) {}
 
@@ -309,6 +323,45 @@ public class ClientConnection implements SessionInterface, Cloneable {
         } catch (Exception e) {}
 
         isClosed = true;
+    }
+
+    /**
+     * Not synchronized because another thread waits for an answer of the
+     * server.
+     */
+    public void abort() {
+
+        if (!setAborted()) {
+            return;
+        }
+
+        // the thread that waits for the answer gets an error, and the server
+        // closes the session when it cannot write the answer
+        closeConnection();
+
+        try {
+            ClientConnection connection = new ClientConnection(
+                this,
+                ABORT_TIMEOUT);
+
+            try {
+                connection.execute(Result.newCancelRequest(randomID, -1, ""));
+            } finally {
+                connection.closeConnection();
+            }
+        } catch (Throwable t) {}
+    }
+
+    /** Returns false if the connection is already closed. */
+    boolean setAborted() {
+
+        if (isClosed) {
+            return false;
+        }
+
+        isClosed = true;
+
+        return true;
     }
 
     public void setAttributeFromResult(Result result) {

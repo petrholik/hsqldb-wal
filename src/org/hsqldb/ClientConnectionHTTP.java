@@ -59,7 +59,7 @@ public class ClientConnectionHTTP extends ClientConnection {
     static final int    IDLENGTH = 20;    // long + int + long (random, db, session)
 
     // IDs
-    private HttpURLConnection httpConnection = null;
+    private volatile HttpURLConnection httpConnection = null;
 
     public ClientConnectionHTTP(
             String host,
@@ -86,6 +86,10 @@ public class ClientConnectionHTTP extends ClientConnection {
 
     public ClientConnectionHTTP(ClientConnectionHTTP other) {
         super(other);
+    }
+
+    private ClientConnectionHTTP(ClientConnectionHTTP other, int readTimeout) {
+        super(other, readTimeout);
     }
 
     // Empty since HTTP has an empty handshake() method. execute() will open connection
@@ -120,6 +124,7 @@ public class ClientConnectionHTTP extends ClientConnection {
             httpConnection = (HttpURLConnection) url.openConnection();
 
             httpConnection.setDefaultUseCaches(false);
+            httpConnection.setReadTimeout(readTimeout);
         } catch (IOException e) {
             e.printStackTrace(System.out);
         }
@@ -140,6 +145,37 @@ public class ClientConnectionHTTP extends ClientConnection {
         closeConnection();
 
         return result;
+    }
+
+    /**
+     * The session is not bound to a network connection and must be closed by a
+     * request.
+     */
+    public void abort() {
+
+        if (!setAborted()) {
+            return;
+        }
+
+        HttpURLConnection current = httpConnection;
+
+        try {
+            if (current != null) {
+
+                // the thread that waits for the answer gets an error
+                current.disconnect();
+            }
+        } catch (Throwable t) {}
+
+        ClientConnectionHTTP connection = new ClientConnectionHTTP(
+            this,
+            ABORT_TIMEOUT);
+
+        try {
+            connection.execute(Result.newCancelRequest(randomID, -1, ""));
+        } catch (Throwable t) {}
+
+        connection.close();
     }
 
     public Result cancel(Result result) {

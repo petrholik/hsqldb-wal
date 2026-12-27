@@ -1184,8 +1184,7 @@ public class Session implements SessionInterface {
     }
 
     /**
-     * Closes the session without waiting. If a statement is executed, it is
-     * aborted, and the session is closed at its end.
+     * If a statement is executed, the session is closed at its end.
      */
     public void abort() {
 
