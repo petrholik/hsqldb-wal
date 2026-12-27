@@ -78,6 +78,7 @@ public class QuerySpecification extends QueryExpression {
     public boolean                       isAggregated;
     public boolean                       isGrouped;
     public boolean                       isGroupingSets;
+    private int                          groupedColumnError;
     boolean                              isDistinctGroups;
     public boolean                       isOrderSensitive;
     public boolean                       isSimpleDistinct;
@@ -510,7 +511,7 @@ public class QuerySpecification extends QueryExpression {
 
         resolveGroups();
         resolveGroupingSets();
-        checkGroupedColumns();
+        checkGroupedColumns(session);
 
         for (int i = 0; i < unionColumnTypes.length; i++) {
             Type type = unionColumnTypes[i];
@@ -1765,9 +1766,10 @@ public class QuerySpecification extends QueryExpression {
     /**
      * After the grouped columns and the aggregates have been replaced, there
      * cannot be another column of the query, including in subqueries. It has no
-     * value for the group.
+     * value for the group. A stored query of an older version, which accepted
+     * the columns in the subqueries of HAVING, fails when it is executed.
      */
-    private void checkGroupedColumns() {
+    private void checkGroupedColumns(Session session) {
 
         for (int i = 0; i < indexStartAggregates; i++) {
             if (!isEvaluatedForGroup(i)) {
@@ -1782,6 +1784,12 @@ public class QuerySpecification extends QueryExpression {
             for (int j = 0; j < list.size(); j++) {
                 if (!isColumnOfQuery(list.get(j))) {
                     continue;
+                }
+
+                if (Expression.isOpening(session)) {
+                    groupedColumnError = ErrorCode.X_42573;
+
+                    return;
                 }
 
                 if (i < indexLimitVisible) {
@@ -2024,6 +2032,10 @@ public class QuerySpecification extends QueryExpression {
      * @return the result of executing this Select
      */
     Result getResult(Session session, int maxRows) {
+
+        if (groupedColumnError != 0) {
+            throw Error.error(groupedColumnError);
+        }
 
         RowSetNavigatorData navigator  = new RowSetNavigatorData(session, this);
         int[] limits = sortAndSlice.getLimits(session, this, maxRows);

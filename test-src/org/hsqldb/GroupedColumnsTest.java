@@ -29,6 +29,8 @@
  */
 package org.hsqldb;
 
+import java.io.File;
+import java.nio.file.Files;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
@@ -40,6 +42,7 @@ import java.util.List;
 
 import junit.framework.TestCase;
 
+import org.hsqldb.lib.FileUtil;
 import org.hsqldb.testbase.ForSubject;
 
 /**
@@ -396,5 +399,100 @@ public class GroupedColumnsTest extends TestCase {
         assertRefused("SELECT l.id, COUNT(k.id) FROM l LEFT JOIN k ON k.id ="
                       + " l.id GROUP BY l.id HAVING EXISTS (SELECT 1 FROM d"
                       + " WHERE d.kid = k.id)", "42573");
+    }
+
+    /**
+     * An older version accepted a column that is not grouped in a subquery of
+     * HAVING. The database is opened and the definition fails when used.
+     */
+    public void testOlderVersion() throws Exception {
+
+        File   dir = Files.createTempDirectory("groupedcolumns").toFile();
+        String url = "jdbc:hsqldb:file:" + dir.getPath() + "/db";
+
+        tearDown();
+
+        try {
+            connection = DriverManager.getConnection(url, "SA", "");
+            st         = connection.createStatement();
+
+            st.execute("CREATE TABLE t(a INT, b INT)");
+            st.execute("INSERT INTO t VALUES (1, 10), (1, 20), (2, 10)");
+            st.execute("CREATE TABLE u(a INT, b INT)");
+            st.execute("INSERT INTO u VALUES (10, 1)");
+
+            String having = " FROM t GROUP BY b HAVING EXISTS (SELECT 1 FROM u"
+                            + " WHERE u.a = t.b)";
+
+            st.execute("CREATE VIEW v1 AS SELECT b, COUNT(*) AS c" + having);
+            st.execute("CREATE VIEW v2 AS SELECT b, COUNT(*) AS c FROM t GROUP"
+                       + " BY b HAVING (SELECT MAX(u.b) FROM u WHERE u.a = t.b)"
+                       + " > 0");
+            st.execute("CREATE VIEW v3 AS SELECT c FROM v1");
+            st.execute("CREATE FUNCTION f() RETURNS INT READS SQL DATA RETURN"
+                       + " (SELECT MAX(b)" + having + ")");
+            st.execute("CREATE PROCEDURE p() MODIFIES SQL DATA DELETE FROM u"
+                       + " WHERE a IN (SELECT b" + having + ")");
+            st.execute("CREATE TRIGGER r AFTER INSERT ON t REFERENCING NEW ROW"
+                       + " AS n FOR EACH ROW WHEN (n.a > 100) DELETE FROM u"
+                       + " WHERE a IN (SELECT b" + having + ")");
+            assertQuery("SELECT * FROM v1", "10,2");
+            st.execute("SHUTDOWN");
+
+            File   script = new File(dir, "db.script");
+            String text   = new String(Files.readAllBytes(script.toPath()),
+                                       "ISO-8859-1");
+            String old    = text.replace("U.A=T.B", "U.A=T.A");
+
+            assertEquals(text, 6, text.split("U\\.A=T\\.B").length);
+            Files.write(script.toPath(), old.getBytes("ISO-8859-1"));
+
+            for (int i = 0; i < 2; i++) {
+                st         = null;
+                connection = DriverManager.getConnection(url, "SA", "");
+                st         = connection.createStatement();
+
+                assertQuery("SELECT * FROM t", "1,10", "1,20", "2,10");
+                assertRefused("SELECT * FROM v1", "42573");
+                assertRefused("SELECT * FROM v2", "42573");
+                assertRefused("SELECT * FROM v3", "42573");
+                assertRefused("CALL f()", "42573");
+                assertRefused("SELECT f() FROM t", "42573");
+                assertRefused("CALL p()", "42573");
+                assertRefused("INSERT INTO t VALUES (101, 1)", "42573");
+                assertRefused("CREATE VIEW x AS SELECT * FROM v1", "42573");
+                assertRefused("CREATE VIEW x AS SELECT b, COUNT(*) AS c FROM t"
+                              + " GROUP BY b HAVING EXISTS (SELECT 1 FROM u"
+                              + " WHERE u.a = t.a)", "42573");
+                assertQuery("SELECT * FROM u", "10,1");
+
+                // the changes are read from the log
+                st.execute("INSERT INTO t VALUES (3, 30)");
+                st.execute("DELETE FROM t WHERE a = 3");
+
+                if (i == 0) {
+                    st.execute("SHUTDOWN");
+                }
+            }
+
+            st.execute("DROP TRIGGER r");
+            st.execute("DROP PROCEDURE p");
+            st.execute("DROP FUNCTION f");
+            st.execute("DROP VIEW v3");
+            st.execute("DROP VIEW v2");
+            st.execute("DROP VIEW v1");
+            st.execute("INSERT INTO t VALUES (101, 1)");
+            st.execute("ALTER TABLE t ADD COLUMN c INT");
+        } finally {
+            if (st != null) {
+                st.execute("SHUTDOWN");
+            }
+
+            FileUtil.deleteOrRenameDatabaseFiles(dir.getPath() + "/db");
+            dir.delete();
+
+            // for tearDown
+            setUp();
+        }
     }
 }
