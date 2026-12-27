@@ -2601,8 +2601,9 @@ public class FunctionCustom extends FunctionSQL {
 
                 start--;
 
+                // the value can be of another number type
                 for (int i = start; i < array.length; i++) {
-                    if (elementType.compare(session, data[0], array[i]) == 0) {
+                    if (elementType.compare(session, array[i], data[0]) == 0) {
                         return ValuePool.getInt(i + 1);
                     }
                 }
@@ -4307,9 +4308,27 @@ public class FunctionCustom extends FunctionSQL {
                     nodes[0].dataType = nodes[1].dataType.collectionBaseType();
                 }
 
-                if (!nodes[1].dataType.collectionBaseType()
-                                      .canCompareDirect(nodes[0].dataType)) {
+                Type elementType = nodes[1].dataType.collectionBaseType();
+
+                Type valueType   = nodes[0].dataType;
+
+                if (!elementType.canCompareDirect(valueType)) {
                     throw Error.error(ErrorCode.X_42563);
+                }
+
+                if (elementType.isArrayType() && !isOpening(session)) {
+                    while (elementType.isArrayType()
+                            && valueType.isArrayType()) {
+                        elementType = elementType.collectionBaseType();
+                        valueType   = valueType.collectionBaseType();
+                    }
+
+                    // the elements of ARRAY[] have no type
+                    if (elementType != Type.SQL_ALL_TYPES
+                            && valueType != Type.SQL_ALL_TYPES
+                            && !elementType.canCompareDirect(valueType)) {
+                        throw Error.error(ErrorCode.X_42563);
+                    }
                 }
 
                 if (nodes[2] != null) {
