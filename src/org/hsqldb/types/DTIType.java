@@ -242,7 +242,7 @@ public abstract class DTIType extends Type {
 
                 if (part == Types.DTI_DAY_NAME
                         || part == Types.DTI_MONTH_NAME) {
-                    return Type.SQL_VARCHAR;
+                    return Type.SQL_VARCHAR_DEFAULT;
                 } else {
                     return Type.SQL_INTEGER;
                 }

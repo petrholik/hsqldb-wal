@@ -2215,7 +2215,7 @@ C1
       data type of the expression. The <literal>TIMEZONE_HOUR |
       TIMEZONE_MINUTE</literal> options are valid only for TIME WITH TIMEZONE
       and TIMESTAMP WITH TIMEZONE data types. The <literal>HOUR | MINUTE |
-      SECOND | SECONDS_MIDNIGHT</literal> options, are valid for TIME and
+      SECOND | SECONDS_SINCE_MIDNIGHT</literal> options, are valid for TIME and
       TIMESTAMP types. The rest of the fields are valid for DATE and TIMESTAMP
       types.</para>
 
@@ -2224,7 +2224,7 @@ C1
       field&gt;</literal> must be one of the fields of the INTERVAL type of
       the expressions. The <literal>YEAR | MONTH</literal> options may be
       valid for INTERVAL types based on months. The <literal>DAY | HOUR |
-      MINUTE | SECOND | SECONDS_MIDNIGHT</literal> options may be valid for
+      MINUTE | SECOND | SECONDS_SINCE_MIDNIGHT</literal> options may be valid for
       INTERVAL types based on seconds. For example,<literal> DAY | HOUR |
       MINUTE</literal> are the only valid fields for the INTERVAL DAY TO
       MINUTE data type. (SQL:2023 with HyperSQL extensions)</para>
