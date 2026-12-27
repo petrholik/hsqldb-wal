@@ -322,9 +322,11 @@ public class SessionManager {
         for (int i = 0; it.hasNext(); i++) {
             Session session = it.next();
 
-            if (!session.isClosed()
-                    && userName.equals(
-                        session.getUser().getName().getNameString())) {
+            // the session may be closed at any time
+            User user = session.getUser();
+
+            if (user != null
+                    && userName.equals(user.getName().getNameString())) {
                 return true;
             }
         }

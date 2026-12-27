@@ -80,6 +80,7 @@ import org.hsqldb.result.Result;
 import org.hsqldb.rights.GrantConstants;
 import org.hsqldb.rights.Grantee;
 import org.hsqldb.rights.Right;
+import org.hsqldb.rights.User;
 import org.hsqldb.types.Charset;
 import org.hsqldb.types.Collation;
 import org.hsqldb.types.IntervalType;
@@ -1187,16 +1188,20 @@ final class DatabaseInformationFull
 
         // Do it.
         for (int i = 0; i < sessions.length; i++) {
-            if (sessions[i].isClosed()) {
+            s = sessions[i];
+
+            // the session may be closed at any time
+            User user = s.getUser();
+
+            if (user == null) {
                 continue;
             }
 
-            s              = sessions[i];
             row            = t.getEmptyRowData();
             row[isid]      = cardinal(s.getId());
             row[ict]       = s.getConnectTimestamp();
-            row[iuname]    = s.getUsername();
-            row[iis_admin] = s.isAdmin()
+            row[iuname]    = user.getName().getNameString();
+            row[iis_admin] = user.isAdmin()
                              ? Boolean.TRUE
                              : Boolean.FALSE;
             row[iautocmt]  = s.sessionContext.isAutoCommit;
@@ -1219,42 +1224,8 @@ final class DatabaseInformationFull
                 row[it_schema] = name.name;
             }
 
-            row[it_waiting] = "";
-            row[it_waited]  = "";
-
-            if (s.waitingSessions.size() > 0) {
-                StringBuilder sb    = new StringBuilder();
-                Session[]     array = new Session[s.waitingSessions.size()];
-
-                s.waitingSessions.toArray(array);
-
-                for (int j = 0; j < array.length; j++) {
-                    if (j > 0) {
-                        sb.append(',');
-                    }
-
-                    sb.append(array[j].getId());
-                }
-
-                row[it_waiting] = sb.toString();
-            }
-
-            if (s.waitedSessions.size() > 0) {
-                StringBuilder sb    = new StringBuilder();
-                Session[]     array = new Session[s.waitedSessions.size()];
-
-                s.waitedSessions.toArray(array);
-
-                for (int j = 0; j < array.length; j++) {
-                    if (j > 0) {
-                        sb.append(',');
-                    }
-
-                    sb.append(array[j].getId());
-                }
-
-                row[it_waited] = sb.toString();
-            }
+            row[it_waiting] = getSessionIds(s.waitingSessions);
+            row[it_waited]  = getSessionIds(s.waitedSessions);
 
             Statement st = s.sessionContext.currentStatement;
 
@@ -1267,6 +1238,32 @@ final class DatabaseInformationFull
         }
 
         return t;
+    }
+
+    /**
+     * Returns a list of the session ids, separated by commas. Other sessions
+     * can change the set at the same time.
+     */
+    private static String getSessionIds(OrderedHashSet<Session> sessions) {
+
+        StringBuilder sb    = new StringBuilder();
+        Session[]     array = new Session[sessions.size()];
+
+        sessions.toArray(array);
+
+        for (int i = 0; i < array.length; i++) {
+            if (array[i] == null) {
+                continue;
+            }
+
+            if (sb.length() > 0) {
+                sb.append(',');
+            }
+
+            sb.append(array[i].getId());
+        }
+
+        return sb.toString();
     }
 
     Table SYSTEM_SYNONYMS(Session session, PersistentStore store) {

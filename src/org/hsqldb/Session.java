@@ -86,10 +86,10 @@ public class Session implements SessionInterface {
     private boolean          isTransactionLost;
 
     //
-    public Database    database;
-    private final User sessionUser;
-    private User       user;
-    private Grantee    role;
+    public Database       database;
+    private final User    sessionUser;
+    private volatile User user;
+    private Grantee       role;
 
     // transaction support
     public boolean                 isReadOnlyDefault;
@@ -257,8 +257,15 @@ public class Session implements SessionInterface {
     }
 
     void resetSchema() {
-        loggedSchema  = null;
-        currentSchema = user.getInitialOrDefaultSchema();
+
+        // another session may close this one at any time
+        User current = user;
+
+        loggedSchema = null;
+
+        if (current != null) {
+            currentSchema = current.getInitialOrDefaultSchema();
+        }
     }
 
     /**
