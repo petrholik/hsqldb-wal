@@ -1355,7 +1355,20 @@ public class Session implements SessionInterface {
         return null;
     }
 
+    /**
+     * Returns an error of any request as its result. A server closes the
+     * connection of the client when it gets an exception.
+     */
     private Result executeRequest(Result cmd) {
+
+        try {
+            return performRequest(cmd);
+        } catch (Throwable t) {
+            return Result.newErrorResult(t);
+        }
+    }
+
+    private Result performRequest(Result cmd) {
 
         if (isClosed) {
             return Result.newErrorResult(Error.error(ErrorCode.X_08503));
