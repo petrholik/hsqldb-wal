@@ -32,7 +32,12 @@
 package org.hsqldb;
 
 import org.hsqldb.HsqlNameManager.HsqlName;
+import org.hsqldb.error.Error;
+import org.hsqldb.error.ErrorCode;
+import org.hsqldb.types.ArrayType;
+import org.hsqldb.types.CharacterType;
 import org.hsqldb.types.Type;
+import org.hsqldb.types.Types;
 
 /*
  * Utility functions to set up special tables.
@@ -104,5 +109,69 @@ public class TableUtil {
         }
 
         table.setColumnStructures();
+    }
+
+    /**
+     * Returns the type for a column of a table that is made from the type of
+     * an expression, which can also be a column of a view. An empty string has
+     * the length 0 and an empty array has no type of its elements. A column
+     * cannot be defined with such types, nor with an array of LOBs.
+     */
+    static Type getColumnType(Database database, Type type) {
+
+        switch (type.typeCode) {
+
+            case Types.SQL_CHAR :
+            case Types.SQL_VARCHAR :
+                if (type.precision == 0) {
+                    return CharacterType.getCharacterType(
+                        Types.SQL_VARCHAR,
+                        Type.SQL_VARCHAR_DEFAULT.precision,
+                        type.getCollation());
+                }
+
+                return type;
+
+            case Types.SQL_BINARY :
+            case Types.SQL_VARBINARY :
+                return type.precision == 0
+                       ? Type.SQL_VARBINARY_DEFAULT
+                       : type;
+
+            case Types.SQL_BIT :
+            case Types.SQL_BIT_VARYING :
+                return type.precision == 0
+                       ? Type.SQL_BIT_VARYING_MAX_LENGTH
+                       : type;
+
+            case Types.SQL_ARRAY :
+                Type elementType = type.collectionBaseType();
+                Type newType;
+
+                if (elementType == null
+                        || elementType.typeCode == Types.SQL_ALL_TYPES) {
+                    if (database.sqlEnforceTypes) {
+                        throw Error.error(ErrorCode.X_42567);
+                    }
+
+                    newType = Type.SQL_VARCHAR_DEFAULT;
+                } else if (elementType.isLobType()) {
+                    throw Error.error(ErrorCode.X_42534);
+                } else {
+                    newType = getColumnType(database, elementType);
+
+                    if (newType.userTypeModifier != null) {
+                        newType                  = newType.duplicate();
+                        newType.userTypeModifier = null;
+                    }
+                }
+
+                return newType == elementType
+                       ? type
+                       : new ArrayType(newType, type.arrayLimitCardinality());
+
+            default :
+                return type;
+        }
     }
 }

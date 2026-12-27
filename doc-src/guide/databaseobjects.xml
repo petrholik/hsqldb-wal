@@ -1232,7 +1232,9 @@
       definition creates a table based on a <literal>&lt;table
       subquery&gt;</literal>. This kind of table definition is similar to a
       view definition. It can include new column names to override the column
-      names specified in the subquery. If <literal>WITH DATA</literal> is
+      names specified in the subquery. The columns have the types of the
+      columns of the subquery. A column that is only an empty string is a
+      <literal>VARCHAR(32768)</literal>. If <literal>WITH DATA</literal> is
       specified, then the new table will contain the rows of data returned by
       the <literal>&lt;table subquery&gt;</literal>.</para>
 

@@ -559,6 +559,8 @@ public class ParserTable extends ParserDML {
                 column.getName());
 
             column.setName(name);
+            column.setType(
+                TableUtil.getColumnType(database, column.getDataType()));
             column.setPrimaryKey(false);
 
             if (identity) {
@@ -639,10 +641,13 @@ public class ParserTable extends ParserDML {
             }
         }
 
-        TableUtil.setColumnsInSchemaTable(
-            table,
-            columnNames,
-            queryExpression.getColumnTypes());
+        Type[] columnTypes = queryExpression.getColumnTypes().clone();
+
+        for (int i = 0; i < columnTypes.length; i++) {
+            columnTypes[i] = TableUtil.getColumnType(database, columnTypes[i]);
+        }
+
+        TableUtil.setColumnsInSchemaTable(table, columnNames, columnTypes);
         table.createPrimaryKey();
 
         if (table.isTemp() && table.hasLobColumn()) {

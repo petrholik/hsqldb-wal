@@ -4200,7 +4200,9 @@ public class FunctionCustom extends FunctionSQL {
                         break;
 
                     case FUNC_REGEXP_SUBSTRING_ARRAY :
-                        dataType = Type.getDefaultArrayType(Types.SQL_VARCHAR);
+                        dataType = new ArrayType(
+                            getResultType(true, getMaxLength(nodes[0])),
+                            ArrayType.defaultArrayCardinality);
                         break;
 
                     default :

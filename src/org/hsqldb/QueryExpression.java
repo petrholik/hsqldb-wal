@@ -488,6 +488,17 @@ public class QueryExpression implements RangeGroup {
             return;
         }
 
+        // only NULL in all queries, the same as in a single query
+        for (int i = 0; i < unionColumnTypes.length; i++) {
+            if (unionColumnTypes[i] == null) {
+                if (session.database.sqlEnforceTypes) {
+                    throw Error.error(ErrorCode.X_42567);
+                }
+
+                unionColumnTypes[i] = Type.SQL_VARCHAR_DEFAULT;
+            }
+        }
+
         ArrayUtil.projectRowReverse(
             leftQueryExpression.unionColumnTypes,
             leftQueryExpression.unionColumnMap,

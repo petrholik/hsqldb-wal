@@ -119,6 +119,48 @@ public class ParserDQL extends ParserBase {
 
     Type readTypeDefinition(boolean allowCollation, boolean includeUserTypes) {
 
+        Type typeObject = readElementTypeDefinition(
+            allowCollation,
+            includeUserTypes);
+
+        while (token.tokenType == Tokens.ARRAY) {
+
+            // CREATE TABLE AS in an older version could make a column of LOBs
+            if (typeObject.userTypeModifier != null
+                    || (typeObject.isLobType()
+                        && !Expression.isOpening(session))) {
+                throw unexpectedToken();
+            }
+
+            read();
+
+            int maxCardinality = ArrayType.defaultArrayCardinality;
+
+            if (token.tokenType == Tokens.LEFTBRACKET) {
+                read();
+
+                maxCardinality = readInteger();
+
+                if (maxCardinality < 0) {
+                    throw Error.error(ErrorCode.X_42592);
+                }
+
+                readThis(Tokens.RIGHTBRACKET);
+            }
+
+            typeObject = new ArrayType(typeObject, maxCardinality);
+        }
+
+        return typeObject;
+    }
+
+    /**
+     * Reads a type without ARRAY
+     */
+    private Type readElementTypeDefinition(
+            boolean allowCollation,
+            boolean includeUserTypes) {
+
         int     typeNumber       = Integer.MIN_VALUE;
         boolean hasLength        = false;
         boolean hasScale         = false;
@@ -146,6 +188,12 @@ public class ParserDQL extends ParserBase {
 
             typeNumber       = Types.SQL_TIMESTAMP;
             acceptsPrecision = false;
+        }
+
+        if (token.tokenType == Tokens.NULL && Expression.isOpening(session)) {
+
+            // the elements of an array column that was made from an empty array
+            typeNumber = Types.SQL_VARCHAR;
         }
 
         if (typeNumber == Integer.MIN_VALUE) {
@@ -755,38 +803,7 @@ public class ParserDQL extends ParserBase {
             }
         }
 
-        Type typeObject = Type.getType(
-            typeNumber,
-            charset,
-            collation,
-            length,
-            scale);
-
-        if (token.tokenType == Tokens.ARRAY) {
-            if (typeObject.isLobType()) {
-                throw unexpectedToken();
-            }
-
-            read();
-
-            int maxCardinality = ArrayType.defaultArrayCardinality;
-
-            if (token.tokenType == Tokens.LEFTBRACKET) {
-                read();
-
-                maxCardinality = readInteger();
-
-                if (maxCardinality < 0) {
-                    throw Error.error(ErrorCode.X_42592);
-                }
-
-                readThis(Tokens.RIGHTBRACKET);
-            }
-
-            typeObject = new ArrayType(typeObject, maxCardinality);
-        }
-
-        return typeObject;
+        return Type.getType(typeNumber, charset, collation, length, scale);
     }
 
     Type readMysEnum() {

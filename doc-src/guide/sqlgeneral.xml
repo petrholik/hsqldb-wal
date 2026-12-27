@@ -580,8 +580,9 @@
       </listitem>
 
       <listitem>
-        <para>The ARRAY type supports all base types except LOB and OTHER
-        types. ARRAY data objects are held in memory while being processed. It
+        <para>The ARRAY type supports all base types except LOB types. The
+        elements can also be arrays, for example <literal>INTEGER ARRAY
+        ARRAY</literal>. ARRAY data objects are held in memory while being processed. It
         is therefore not recommended to store more than about a thousand
         objects in an ARRAY in normal operations with disk-based databases.
         For specialised applications, use ARRAY with as many elements as your
