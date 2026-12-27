@@ -93,6 +93,10 @@ public class TransactionManagerMV2PL extends TransactionManagerCommon
 
     public boolean prepareCommitActions(Session session) {
 
+        if (session.abortTransaction) {
+            return false;
+        }
+
         writeLock.lock();
 
         try {

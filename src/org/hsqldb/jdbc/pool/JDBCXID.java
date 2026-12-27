@@ -83,8 +83,8 @@ public class JDBCXID implements Xid {
     byte[] txBranch;
 
     //
-    int     hash;
-    boolean hashComputed;
+    volatile int     hash;
+    volatile boolean hashComputed;
 
     public int getFormatId() {
         return formatID;
@@ -104,13 +104,35 @@ public class JDBCXID implements Xid {
         this.txBranch = txBranch;
     }
 
+    /**
+     * Returns an identifier with the same value. It does not change when the
+     * arrays of the other one are used again.
+     *
+     * @param xid the other identifier
+     * @return an equal identifier
+     */
+    static JDBCXID copyOf(Xid xid) {
+        return new JDBCXID(
+            xid.getFormatId(),
+            copyOf(xid.getGlobalTransactionId()),
+            copyOf(xid.getBranchQualifier()));
+    }
+
+    private static byte[] copyOf(byte[] value) {
+        return value == null
+               ? new byte[0]
+               : value.clone();
+    }
+
     public int hashCode() {
 
         if (!hashComputed) {
-            hash         = 7;
-            hash         = 83 * hash + this.formatID;
-            hash         = 83 * hash + Arrays.hashCode(this.txID);
-            hash         = 83 * hash + Arrays.hashCode(this.txBranch);
+            int code = 7;
+
+            code         = 83 * code + this.formatID;
+            code         = 83 * code + Arrays.hashCode(this.txID);
+            code         = 83 * code + Arrays.hashCode(this.txBranch);
+            hash         = code;
             hashComputed = true;
         }
 

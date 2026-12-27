@@ -40,9 +40,11 @@ import javax.transaction.xa.Xid;
 //import javax.transaction.HeuristicCommitException;
 //import javax.transaction.HeuristicRollbackException;
 import org.hsqldb.jdbc.JDBCConnection;
+import org.hsqldb.jdbc.JDBCUtil;
 
 import java.sql.SQLException;
 
+import org.hsqldb.error.ErrorCode;
 import org.hsqldb.error.HsqlException;
 
 /**
@@ -77,19 +79,6 @@ import org.hsqldb.error.HsqlException;
  */
 public class JDBCXAResource implements XAResource {
 
-    /*
-     * @todo:
-     * Make thread safe.
-     * Figure out how to ensure that orphaned transactions to do not make
-     * a memory leak in JDBCXADataSource.resources.  I.e.,
-     * JDBCXADataSource.removeResource() must be called even for all
-     * transactions, even aborted ones.  Maybe tx managers are
-     * already obligated to call one of commit/forget/rollback for
-     * even transactions for which they have called start???... TEST THIS.
-     * (They may only need to commit/forget/rollback if prepare has been
-     * called?).
-     * The answer may be to implement Timeouts.
-     */
     private JDBCConnection   connection;
     private boolean          originalAutoCommitMode;
 
@@ -101,9 +90,16 @@ public class JDBCXAResource implements XAResource {
     static int               XA_STATE_ENDED    = 2;
     static int               XA_STATE_PREPARED = 3;
     static int               XA_STATE_DISPOSED = 4;
-    int                      state             = XA_STATE_INITIAL;
+
+    // a prepared transaction was rolled back because the session was lost
+    static int               XA_STATE_ROLLED_BACK = 5;
+    volatile int             state                = XA_STATE_INITIAL;
     private JDBCXADataSource xaDataSource;
-    Xid                      xid = null;
+    JDBCXID                  xid = null;
+
+    // the transaction manager has called end() with TMFAIL or TMSUSPEND
+    private boolean          isRollbackOnly;
+    private boolean          isSuspended;
 
     /**
      * Returns true from the start of a global transaction until it is
@@ -123,6 +119,8 @@ public class JDBCXAResource implements XAResource {
      */
     synchronized void useConnection() throws SQLException {
 
+        forgetRolledBack();
+
         if (xid != null && state != XA_STATE_STARTED) {
             throw new SQLException(
                 "Connection is used by a global transaction");
@@ -131,6 +129,16 @@ public class JDBCXAResource implements XAResource {
         isResetPending = false;
     }
 
+    /**
+     * The work has been rolled back, but the transaction manager has not
+     * called forget().
+     */
+    private void forgetRolledBack() {
+
+        if (state == XA_STATE_ROLLED_BACK) {
+            dispose();
+        }
+    }
     /**
      * Returns true if the session is reset at the end of the global
      * transaction, false if there is none.
@@ -161,21 +169,75 @@ public class JDBCXAResource implements XAResource {
      */
     private void validateXid(Xid xid) throws XAException {
 
-        if (xid == null) {
-            throw new XAException("Null Xid");
-        }
+        JDBCXID id = getId(xid);
 
-        if (this.xid == null) {
-            throw new XAException(
-                "There is no live transaction for this XAResource");
-        }
-
-        if (!xid.equals(this.xid)) {
-            throw new XAException(
+        if (!id.equals(this.xid)) {
+            throw newException(
+                XAException.XAER_NOTA,
                 "Given Xid is not that associated with this XAResource object");
         }
     }
 
+    /**
+     * The transaction manager may use other objects for the same identifier,
+     * and their classes may have no equals().
+     */
+    private static JDBCXID getId(Xid xid) throws XAException {
+
+        if (xid == null) {
+            throw newException(XAException.XAER_INVAL, "Null Xid");
+        }
+
+        return JDBCXID.copyOf(xid);
+    }
+
+    /**
+     * Returns the resource that has the transaction.
+     */
+    private JDBCXAResource getResource(Xid xid) throws XAException {
+
+        JDBCXAResource resource = xaDataSource.getResource(getId(xid));
+
+        if (resource == null) {
+            throw newException(
+                XAException.XAER_NOTA,
+                "The XADataSource has no such Xid:  " + xid);
+        }
+
+        return resource;
+    }
+
+    /**
+     * Returns true if the session has ended or has rolled the transaction
+     * back, false if this is not known.
+     */
+    private static boolean isRolledBack(SQLException e) {
+
+        String state = e.getSQLState();
+
+        return state != null
+               && (state.startsWith("40") || state.equals("08003")
+                   || state.equals("08503") || state.equals("S0504"));
+    }
+
+    private static int getErrorCode(SQLException e) {
+
+        String state = e.getSQLState();
+
+        return state != null && state.startsWith("08")
+               || e.getErrorCode() == -ErrorCode.FILE_IO_ERROR
+               ? XAException.XAER_RMFAIL
+               : XAException.XAER_RMERR;
+    }
+
+    private static XAException newException(int code, SQLException cause) {
+
+        XAException e = newException(code, cause.toString());
+
+        e.initCause(cause);
+
+        return e;
+    }
     /**
      * Constructs a resource using the given data source and connection.
      *
@@ -214,23 +276,8 @@ public class JDBCXAResource implements XAResource {
      * @throws XAException on error
      */
     public void commit(Xid xid, boolean onePhase) throws XAException {
-
-        // Comment out following debug statement before public release:
-
-/*
-        System.err.println("Performing a " + (onePhase ? "1-phase"
-                                                       : "2-phase") + " commit on "
-                                                       + xid);
-*/
-        JDBCXAResource resource = xaDataSource.getResource(xid);
-
-        if (resource == null) {
-            throw new XAException("The XADataSource has no such Xid:  " + xid);
-        }
-
-        resource.commitThis(onePhase);
+        getResource(xid).commitThis(onePhase);
     }
-
     /**
      * This commits the connection associated with <i>this</i> XAResource.
      *
@@ -240,44 +287,69 @@ public class JDBCXAResource implements XAResource {
      */
     public synchronized void commitThis(boolean onePhase) throws XAException {
 
+        if (state == XA_STATE_ROLLED_BACK) {
+            throw newException(
+                XAException.XA_HEURRB,
+                "Transaction has been rolled back");
+        }
+
         if (onePhase && state == XA_STATE_PREPARED) {
-            throw new XAException(
+            throw newException(
+                XAException.XAER_PROTO,
                 "Transaction is in a 2-phase state when 1-phase is requested");
         }
 
         if ((!onePhase) && state != XA_STATE_PREPARED) {
-            throw new XAException(
+            throw newException(
+                XAException.XAER_PROTO,
                 "Attempt to do a 2-phase commit when "
                 + "transaction is not prepared");
         }
 
-        //if (!onePhase) {
-        //  throw new XAException(
-        //   "Sorry.  HSQLDB has not implemented 2-phase commits yet");
-        //}
-        try {
+        // there is nothing to commit
+        if (xid == null) {
+            return;
+        }
 
-            /*
-             * @todo:  Determine if work was committed, rolled back, or both,
-             * and return appropriate Heuristic*Exception.
-             * connection.commit();
-             *  Commits the real, physical conn.
-             */
-            connection.commit();
+        if (isRollbackOnly) {
+            rollbackThis();
+
+            throw newException(
+                XAException.XA_RBROLLBACK,
+                "Transaction has been marked for rollback");
+        }
+
+        try {
+            connection.commit();    // real/phys.
         } catch (SQLException se) {
-            throw new XAException(se.toString());
+            if (!onePhase && isRolledBack(se)) {
+
+                // other branches may be committed, forget() is called later
+                state = XA_STATE_ROLLED_BACK;
+
+                throw newException(XAException.XA_HEURRB, se);
+            }
+
+            dispose();
+
+            throw newException(
+                isRolledBack(se)
+                ? XAException.XA_RBROLLBACK
+                : getErrorCode(se),
+                se);
         }
 
         dispose();
     }
-
-    private void dispose() throws XAException {
+    private void dispose() {
 
         state = XA_STATE_DISPOSED;
 
         xaDataSource.removeResource(xid);
 
-        xid = null;
+        xid            = null;
+        isRollbackOnly = false;
+        isSuspended    = false;
 
         try {
             if (isClosePending) {
@@ -288,27 +360,44 @@ public class JDBCXAResource implements XAResource {
                 connection.reset();
             } else {
                 connection.setAutoCommit(
-                    originalAutoCommitMode);                     // real/phys.
+                    originalAutoCommitMode);    // real/phys.
             }
         } catch (SQLException se) {
-            throw new XAException(se.toString());
+
+            // the connection is lost, which has no effect on the transaction
         }
     }
-
     public synchronized void end(Xid xid, int flags) throws XAException {
 
         validateXid(xid);
 
-        if (state != XA_STATE_STARTED) {
-            throw new XAException("Invalid XAResource state");
+        switch (flags) {
+
+            case XAResource.TMNOFLAGS :
+            case XAResource.TMSUCCESS :
+            case XAResource.TMSUSPEND :
+            case XAResource.TMFAIL :
+                break;
+
+            default :
+                throw newException(XAException.XAER_INVAL, "Invalid flags");
         }
 
-        /* @todo - probably all flags can be ignored */
-        if (flags == XAResource.TMSUCCESS) {}
+        // a suspended transaction can end without start()
+        if (state != XA_STATE_STARTED
+                && !(isSuspended && flags != XAResource.TMSUSPEND)) {
+            throw newException(
+                XAException.XAER_PROTO,
+                "Invalid XAResource state");
+        }
 
-        state = XA_STATE_ENDED;
+        if (flags == XAResource.TMFAIL) {
+            isRollbackOnly = true;
+        }
+
+        isSuspended = flags == XAResource.TMSUSPEND;
+        state       = XA_STATE_ENDED;
     }
-
     /**
      * The XAResource API spec indicates implies that this is only for 2-phase
      * transactions. I guess that one-phase transactions need to call rollback()
@@ -319,27 +408,21 @@ public class JDBCXAResource implements XAResource {
      * @param xid Xid
      * @throws XAException on error
      */
-    public synchronized void forget(Xid xid) throws XAException {
+    public void forget(Xid xid) throws XAException {
+        getResource(xid).forgetThis();
+    }
 
-        /*
-         * Should this method not attempt to clean up the aborted
-         * transaction by rolling back or something?  Maybe the
-         * tx manager will already have called rollback() if
-         * it were necessary?
-         */
-        validateXid(xid);
+    private synchronized void forgetThis() throws XAException {
 
-        if (state != XA_STATE_PREPARED) {
-            throw new XAException(
+        if (state != XA_STATE_ROLLED_BACK) {
+            throw newException(
+                XAException.XAER_PROTO,
                 "Attempted to forget a XAResource that "
                 + "is not in a heuristically completed state");
         }
 
         dispose();
-
-        state = XA_STATE_INITIAL;
     }
-
     /**
      * Transactions have no time limit, setTransactionTimeout returns false.
      *
@@ -377,22 +460,9 @@ public class JDBCXAResource implements XAResource {
      * @param xid Xid
      */
     public int prepare(Xid xid) throws XAException {
-
-        JDBCXAResource resource = xaDataSource.getResource(xid);
-
-        if (resource == null) {
-            throw new XAException("The XADataSource has no such Xid:  " + xid);
-        }
-
-        return resource.prepareThis();
+        return getResource(xid).prepareThis();
     }
-
     public synchronized int prepareThis() throws XAException {
-
-        /*
-         * @todo:  This is where the real 2-phase work should be done to
-         * determine if a commit done here would succeed or not.
-         */
 
         /*
          * @todo:  May improve performance to return XA_RDONLY whenever
@@ -402,22 +472,50 @@ public class JDBCXAResource implements XAResource {
          * been any modifications performed.
          */
         if (state != XA_STATE_ENDED) {
-            throw new XAException("Invalid XAResource state");
+            throw newException(
+                XAException.XAER_PROTO,
+                "Invalid XAResource state");
         }
 
-        try {
-            connection.getSession().prepareCommit();
-        } catch (HsqlException e) {
-            state = XA_STATE_PREPARED;    // ??? didn't prepare
+        SQLException error = null;
 
-            throw new XAException(e.getMessage());
+        try {
+            if (connection.isClosed()) {
+                error = JDBCUtil.connectionClosedException();
+            } else {
+                connection.getSession().prepareCommit();
+            }
+        } catch (HsqlException e) {
+            error = JDBCUtil.sqlException(e);
+        } catch (SQLException e) {
+            error = e;
+        }
+
+        if (isRollbackOnly || error != null) {
+
+            // the transaction manager does not call rollback() after this
+            try {
+                rollbackThis();
+            } catch (XAException e) {
+
+                // the session does not work any more
+            }
+
+            XAException e = newException(
+                XAException.XA_RBROLLBACK,
+                "Transaction has been rolled back");
+
+            if (error != null) {
+                e.initCause(error);
+            }
+
+            throw e;
         }
 
         state = XA_STATE_PREPARED;
 
-        return XA_OK;    // As noted above, should check non-committed work.
+        return XA_OK;
     }
-
     /**
      * Obtain a list of Xids of the current <i>resource manager</i> for
      * XAResources currently in the 'prepared' * state. According to the JDBC
@@ -429,9 +527,18 @@ public class JDBCXAResource implements XAResource {
      * @return Xid[]
      */
     public Xid[] recover(int flag) throws XAException {
+
+        if ((flag & ~(XAResource.TMSTARTRSCAN | XAResource.TMENDRSCAN)) != 0) {
+            throw newException(XAException.XAER_INVAL, "Invalid flags");
+        }
+
+        // all are returned by the first call of a scan
+        if ((flag & XAResource.TMSTARTRSCAN) == 0) {
+            return new Xid[0];
+        }
+
         return xaDataSource.getPreparedXids();
     }
-
     /**
      * Per the JDBC 3.0 spec, this rolls back the transaction for the specified
      * Xid, not necessarily for the transaction associated with this XAResource
@@ -441,17 +548,8 @@ public class JDBCXAResource implements XAResource {
      * @throws XAException on error
      */
     public void rollback(Xid xid) throws XAException {
-
-        JDBCXAResource resource = xaDataSource.getResource(xid);
-
-        if (resource == null) {
-            throw new XAException(
-                "The XADataSource has no such Xid in prepared state:  " + xid);
-        }
-
-        resource.rollbackThis();
+        getResource(xid).rollbackThis();
     }
-
     /**
      * This rolls back the connection associated with <i>this</i> XAResource.
      *
@@ -466,24 +564,38 @@ public class JDBCXAResource implements XAResource {
      */
     public synchronized void rollbackThis() throws XAException {
 
-        if (state != XA_STATE_PREPARED && state != XA_STATE_ENDED) {
-            throw new XAException("Invalid XAResource state");
+        if (state == XA_STATE_ROLLED_BACK) {
+            dispose();
+
+            return;
         }
 
-        try {
+        if (state != XA_STATE_PREPARED && state != XA_STATE_ENDED) {
+            throw newException(
+                XAException.XAER_PROTO,
+                "Invalid XAResource state");
+        }
 
-            /*
-             * @todo:  Determine if work was committed, rolled back, or both,
-             * and return appropriate Heuristic Exception.
-             */
+        XAException error = null;
+
+        try {
             connection.rollback();    // real/phys.
         } catch (SQLException se) {
-            throw new XAException(se.toString());
+
+            // a session that has ended has rolled the transaction back
+            String state = se.getSQLState();
+
+            if (!isRolledBack(se) && !state.startsWith("08")) {
+                error = newException(XAException.XAER_RMERR, se);
+            }
         }
 
         dispose();
-    }
 
+        if (error != null) {
+            throw error;
+        }
+    }
     /**
      *
      * @param seconds int
@@ -496,75 +608,100 @@ public class JDBCXAResource implements XAResource {
 
     public synchronized void start(Xid xid, int flags) throws XAException {
 
-        // Comment out following debug statement before public release:
+        JDBCXID id = getId(xid);
 
-/*
-        System.err.println("STARTING NEW Xid: " + xid);
-*/
-        if (state != XA_STATE_INITIAL
-                && state != XA_STATE_DISPOSED
-                && state != XA_STATE_ENDED) {
-            throw new XAException("Invalid XAResource state");
+        if (flags != XAResource.TMNOFLAGS && flags != XAResource.TMJOIN
+                && flags != XAResource.TMRESUME) {
+            throw newException(XAException.XAER_INVAL, "Invalid flags");
         }
 
         if (xaDataSource == null) {
-            throw new XAException(
+            throw newException(
+                XAException.XAER_RMERR,
                 "JDBCXAResource has not been associated with a XADataSource");
         }
 
-        if (xid == null) {
+        forgetRolledBack();
 
-            // This block asserts that all JDBCXAResources with state
-            // >= XA_STATE_STARTED have a non-null xid.
-            throw new XAException("Null Xid");
+        JDBCXAResource other = xaDataSource.getResource(id);
+
+        if (other != null && flags == XAResource.TMNOFLAGS) {
+            throw newException(
+                XAException.XAER_DUPID,
+                "The Xid is already used");
+        }
+
+        if (state != XA_STATE_INITIAL
+                && state != XA_STATE_DISPOSED
+                && state != XA_STATE_ENDED) {
+            throw newException(
+                XAException.XAER_PROTO,
+                "Invalid XAResource state");
         }
 
         // each connection has its own session, and each session has only one
         // transaction
-        if (this.xid != null && !this.xid.equals(xid)) {
+        if (this.xid != null && !this.xid.equals(id)) {
             throw newException(
                 XAException.XAER_RMERR,
                 "Another transaction of the connection has not been committed "
                 + "or rolled back");
         }
 
-        JDBCXAResource other = xaDataSource.getResource(xid);
-
         if (other != null && other != this) {
             throw newException(
-                flags == XAResource.TMNOFLAGS
-                ? XAException.XAER_DUPID
-                : XAException.XAER_RMERR,
+                XAException.XAER_RMERR,
                 "The transaction uses another connection");
         }
 
-        try {
+        if (flags == XAResource.TMRESUME && !isSuspended) {
+            throw newException(
+                this.xid == null
+                ? XAException.XAER_NOTA
+                : XAException.XAER_PROTO,
+                "The transaction is not suspended");
+        }
 
-            // real/phys.
-            if (this.xid == null) {
-                originalAutoCommitMode = connection.getAutoCommit();
+        // the same transaction goes on
+        if (this.xid != null) {
+            isSuspended = false;
+            state       = XA_STATE_STARTED;
+
+            return;
+        }
+
+        try {
+            if (connection.isClosed() || connection.getSession().isClosed()) {
+                throw JDBCUtil.connectionClosedException();
             }
 
-            if (connection.getAutoCommit()) {
+            originalAutoCommitMode = connection.getAutoCommit();
+
+            // real/phys.
+            if (originalAutoCommitMode) {
                 connection.setAutoCommit(false);
             }
         } catch (SQLException se) {
-            throw new XAException(se.toString());
+            throw newException(getErrorCode(se), se);
         }
 
-        if (this.xid == null) {
-            this.xid = xid;
+        // another thread may use the same one at the same time
+        if (!xaDataSource.addNewResource(id, this)) {
+            try {
+                connection.setAutoCommit(originalAutoCommitMode);
+            } catch (SQLException se) {
 
-            xaDataSource.addResource(this.xid, this);
+                // the connection is lost
+            }
+
+            throw newException(
+                XAException.XAER_DUPID,
+                "The Xid is already used");
         }
 
-        state = XA_STATE_STARTED;
-
-        // N.b.  The DataSource does not have this XAResource in its list
-        // until right here.  We can't tell DataSource before our start()
-        // method, because we don't know our Xid before now.
+        this.xid = id;
+        state    = XA_STATE_STARTED;
     }
-
     JDBCConnection getConnection() {
         return this.connection;
     }

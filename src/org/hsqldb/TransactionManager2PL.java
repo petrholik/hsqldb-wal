@@ -86,6 +86,11 @@ public class TransactionManager2PL extends TransactionManagerCommon
     }
 
     public boolean prepareCommitActions(Session session) {
+
+        if (session.abortTransaction) {
+            return false;
+        }
+
         session.actionSCN = getNextSystemChangeNumber();
 
         return true;

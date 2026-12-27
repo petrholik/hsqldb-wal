@@ -143,8 +143,8 @@ public class JDBCXADataSource extends JDBCCommonDataSource
     }
 
     // ------------------------ internal implementation ------------------------
-    private HashMap<Xid, JDBCXAResource> resources = new HashMap<Xid,
-        JDBCXAResource>();
+    private HashMap<JDBCXID, JDBCXAResource> resources =
+        new HashMap<JDBCXID, JDBCXAResource>();
     private ReentrantReadWriteLock lock = new ReentrantReadWriteLock(true);
 
     public void addResource(Xid xid, JDBCXAResource xaResource) {
@@ -152,7 +152,27 @@ public class JDBCXADataSource extends JDBCCommonDataSource
         lock.writeLock().lock();
 
         try {
+            resources.put(JDBCXID.copyOf(xid), xaResource);
+        } finally {
+            lock.writeLock().unlock();
+        }
+    }
+
+    /**
+     * Returns false if the Xid is already used.
+     */
+    boolean addNewResource(JDBCXID xid, JDBCXAResource xaResource) {
+
+        lock.writeLock().lock();
+
+        try {
+            if (resources.containsKey(xid)) {
+                return false;
+            }
+
             resources.put(xid, xaResource);
+
+            return true;
         } finally {
             lock.writeLock().unlock();
         }
@@ -165,10 +185,14 @@ public class JDBCXADataSource extends JDBCCommonDataSource
 
     public JDBCXAResource removeResource(Xid xid) {
 
+        if (xid == null) {
+            return null;
+        }
+
         lock.writeLock().lock();
 
         try {
-            return resources.remove(xid);
+            return resources.remove(JDBCXID.copyOf(xid));
         } finally {
             lock.writeLock().unlock();
         }
@@ -187,15 +211,15 @@ public class JDBCXADataSource extends JDBCCommonDataSource
         lock.writeLock().lock();
 
         try {
-            Iterator<Xid> it = resources.keySet().iterator();
-            Xid           curXid;
-            HashSet<Xid>  preparedSet = new HashSet<Xid>();
+            Iterator<JDBCXID> it = resources.keySet().iterator();
+            HashSet<Xid>      preparedSet = new HashSet<Xid>();
 
             while (it.hasNext()) {
-                curXid = it.next();
+                JDBCXID curXid = it.next();
+                int     state  = resources.get(curXid).state;
 
-                if ((resources.get(curXid)).state
-                        == JDBCXAResource.XA_STATE_PREPARED) {
+                if (state == JDBCXAResource.XA_STATE_PREPARED
+                        || state == JDBCXAResource.XA_STATE_ROLLED_BACK) {
                     preparedSet.add(curXid);
                 }
             }
@@ -224,7 +248,7 @@ public class JDBCXADataSource extends JDBCCommonDataSource
         lock.readLock().lock();
 
         try {
-            return resources.get(xid);
+            return resources.get(JDBCXID.copyOf(xid));
         } finally {
             lock.readLock().unlock();
         }
