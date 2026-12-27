@@ -439,27 +439,57 @@ public final class ResultMetaData {
 
     Type readDataTypeSimple(RowInputInterface in) {
 
-        int     typeCode = in.readType();
-        boolean isArray  = typeCode == Types.SQL_ARRAY;
+        int typeCode = in.readType();
+        int depth    = 0;
 
-        if (isArray) {
+        while (typeCode == Types.SQL_ARRAY) {
             typeCode = in.readType();
 
-            return Type.getDefaultArrayType(typeCode);
+            depth++;
         }
 
-        return Type.getDefaultType(typeCode);
+        return getArrayType(Type.getDefaultType(typeCode), depth);
+    }
+
+    /** Returns an array type with the given number of dimensions. */
+    private static Type getArrayType(Type type, int depth) {
+
+        for (int i = 0; i < depth; i++) {
+            type = new ArrayType(type, ArrayType.defaultArrayCardinality);
+        }
+
+        return type;
+    }
+
+    /**
+     * Writes the codes of an array type up to the type of the elements, which
+     * is returned.
+     */
+    private static Type writeTypeCodes(RowOutputInterface out, Type type) {
+
+        out.writeType(type.typeCode);
+
+        while (type.isArrayType()) {
+            type = type.collectionBaseType();
+
+            out.writeType(type.typeCode);
+        }
+
+        return type;
     }
 
     Type readDataType(RowInputInterface in) {
 
-        int     typeCode = in.readType();
-        boolean isArray  = typeCode == Types.SQL_ARRAY;
+        int typeCode = in.readType();
+        int depth    = 0;
 
-        if (isArray) {
+        while (typeCode == Types.SQL_ARRAY) {
             typeCode = in.readType();
+
+            depth++;
         }
 
+        // for an array, those of the elements
         long size  = in.readLong();
         int  scale = in.readInt();
         Type type = Type.getType(
@@ -469,20 +499,12 @@ public final class ResultMetaData {
             size,
             scale);
 
-        if (isArray) {
-            type = new ArrayType(type, ArrayType.defaultArrayCardinality);
-        }
-
-        return type;
+        return getArrayType(type, depth);
     }
 
     void writeDataType(RowOutputInterface out, Type type) {
 
-        out.writeType(type.typeCode);
-
-        if (type.isArrayType()) {
-            out.writeType(type.collectionBaseType().typeCode);
-        }
+        type = writeTypeCodes(out, type);
 
         out.writeLong(type.precision);
         out.writeInt(type.scale);
@@ -490,11 +512,7 @@ public final class ResultMetaData {
 
     void writeDataTypeCodes(RowOutputInterface out, Type type) {
 
-        out.writeType(type.typeCode);
-
-        if (type.isArrayType()) {
-            out.writeType(type.collectionBaseType().typeCode);
-        }
+        writeTypeCodes(out, type);
     }
 
     void write(RowOutputInterface out) {
