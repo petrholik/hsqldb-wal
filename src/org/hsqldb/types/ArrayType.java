@@ -130,10 +130,18 @@ public class ArrayType extends Type {
     }
 
     public String getDefinition() {
+        return getDefinition(dataType.getDefinition());
+    }
+
+    public String getColumnTypeDefinition() {
+        return getDefinition(dataType.getColumnTypeDefinition());
+    }
+
+    private String getDefinition(String elementDefinition) {
 
         StringBuilder sb = new StringBuilder();
 
-        sb.append(dataType.getDefinition()).append(' ').append(Tokens.T_ARRAY);
+        sb.append(elementDefinition).append(' ').append(Tokens.T_ARRAY);
 
         if (maxCardinality != defaultArrayCardinality) {
             sb.append('[').append(maxCardinality).append(']');

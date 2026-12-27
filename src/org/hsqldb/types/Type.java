@@ -243,6 +243,23 @@ public abstract class Type implements SchemaObject, Cloneable {
         return null;
     }
 
+    /**
+     * Returns the definition of the type of a column. It has the COLLATE
+     * clause of a character type, also for the elements of an array.
+     */
+    public String getColumnTypeDefinition() {
+
+        Collation collation = getCollation();
+
+        if (userTypeModifier != null
+                || collation == null
+                || !collation.isObjectCollation()) {
+            return getTypeDefinition();
+        }
+
+        return getTypeDefinition() + ' ' + collation.getCollateSQL();
+    }
+
     public final String getTypeDefinition() {
 
         if (userTypeModifier == null) {

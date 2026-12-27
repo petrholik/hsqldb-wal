@@ -56,7 +56,6 @@ import org.hsqldb.persist.PersistentStore;
 import org.hsqldb.result.Result;
 import org.hsqldb.rights.Grantee;
 import org.hsqldb.trigger.Trigger;
-import org.hsqldb.types.Collation;
 import org.hsqldb.types.DateTimeType;
 import org.hsqldb.types.LobData;
 import org.hsqldb.types.TimestampData;
@@ -397,17 +396,9 @@ public class Table extends TableBase implements SchemaObject {
                 sb.append(',');
             }
 
-            sb.append(colname).append(' ').append(type.getTypeDefinition());
-
-            if (!type.isDistinctType() && !type.isDomainType()) {
-                if (type.isCharacterType()) {
-                    Collation collation = type.getCollation();
-
-                    if (collation.isObjectCollation()) {
-                        sb.append(' ').append(collation.getCollateSQL());
-                    }
-                }
-            }
+            sb.append(colname)
+              .append(' ')
+              .append(type.getColumnTypeDefinition());
 
             String defaultString = column.getDefaultSQL();
 
