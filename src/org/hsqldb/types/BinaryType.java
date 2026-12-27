@@ -455,7 +455,8 @@ public class BinaryType extends Type {
             return null;
         }
 
-        return ((BlobData) a).getBytes();
+        // the caller can change the array, which belongs to the row
+        return ((BlobData) a).getBytes().clone();
     }
 
     Object castOrConvertToType(

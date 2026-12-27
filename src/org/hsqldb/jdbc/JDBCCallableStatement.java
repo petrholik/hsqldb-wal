@@ -697,7 +697,8 @@ public class JDBCCallableStatement extends JDBCPreparedStatement
             return null;
         }
 
-        return ((BinaryData) x).getBytes();
+        // the caller can change the array
+        return ((BinaryData) x).getBytes().clone();
     }
 
     /**

@@ -762,7 +762,8 @@ public class JDBCResultSet implements ResultSet {
             return null;
         }
 
-        return ((BinaryData) x).getBytes();
+        // the caller can change the array, which belongs to the row
+        return ((BinaryData) x).getBytes().clone();
     }
 
     /**
@@ -1663,7 +1664,7 @@ public class JDBCResultSet implements ResultSet {
                     return null;
                 }
 
-                byte[] bytes = bd.getBytes();
+                byte[] bytes = bd.getBytes().clone();
 
                 if (sourceType.precision == 1) {
                     return bytes[0] == 0
