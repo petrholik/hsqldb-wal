@@ -269,6 +269,16 @@ public class ParserRoutine extends ParserTable {
             resolveOuterReferencesAndTypes(rangeGroups, targets[i]);
         }
 
+        for (int i = 0; i < targets.length; i++) {
+            Expression e = expression.getType() == OpTypes.ROW
+                           ? expression.nodes[i]
+                           : expression;
+
+            if (e.isUnresolvedParam()) {
+                e.setDataType(session, targets[i].getDataType());
+            }
+        }
+
         resolveOuterReferencesAndTypes(rangeGroups, expression);
 
         for (int i = 0; i < targets.length; i++) {

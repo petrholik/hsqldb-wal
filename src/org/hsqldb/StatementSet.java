@@ -40,6 +40,7 @@ import org.hsqldb.lib.ArrayUtil;
 import org.hsqldb.lib.OrderedHashSet;
 import org.hsqldb.map.ValuePool;
 import org.hsqldb.result.Result;
+import org.hsqldb.result.ResultMetaData;
 import org.hsqldb.types.Type;
 
 /**
@@ -254,6 +255,11 @@ public class StatementSet extends StatementDMQL {
             default :
                 throw Error.runtimeError(ErrorCode.U_S0500, "StatementSet");
         }
+    }
+
+    /** For a prepared statement that sets a session variable. */
+    public ResultMetaData getResultMetaData() {
+        return ResultMetaData.emptyResultMetaData;
     }
 
     protected String describe(Session session, int blanks) {
