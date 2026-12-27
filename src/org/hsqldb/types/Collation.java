@@ -338,6 +338,23 @@ public class Collation implements SchemaObject {
         return getCollation(name);
     }
 
+    /**
+     * Returns the strength or the decomposition in the name of a collation. A
+     * name without such a number is not the name of a language collation.
+     */
+    private static int getOption(String name, String value, int limit) {
+
+        try {
+            int option = Integer.parseInt(value);
+
+            if (option <= limit) {
+                return option;
+            }
+        } catch (NumberFormatException e) {}
+
+        throw Error.error(ErrorCode.X_42501, name);
+    }
+
     private static Collation getNewCollation(String name) {
 
         int      strength      = -1;
@@ -355,13 +372,16 @@ public class Collation implements SchemaObject {
         }
 
         if (index < limit) {
-            strength = Integer.parseInt(parts[index]);
+            strength = getOption(name, parts[index], Collator.IDENTICAL);
 
             index++;
         }
 
         if (index < limit) {
-            decomposition = Integer.parseInt(parts[index]);
+            decomposition = getOption(
+                name,
+                parts[index],
+                Collator.FULL_DECOMPOSITION);
 
             index++;
         }
