@@ -430,6 +430,10 @@ public class StatementCompound extends Statement implements RangeGroup {
         String sqlState = null;
 
         if (result.isError()) {
+            if (isStatementEnded(session, result)) {
+                return result;
+            }
+
             sqlState = result.getSubString();
         } else if (session.getLastWarning() != null) {
             sqlState = session.getLastWarning().getSQLState();
@@ -444,9 +448,7 @@ public class StatementCompound extends Statement implements RangeGroup {
                 session.clearWarnings();
 
                 /*
-                 * @todo - if condition is "transaction rollback" promote to
-                 * top call level without any further action
-                 * if condition is system related promote to top level
+                 * @todo - if condition is system related promote to top level
                  * schema manipulation conditions are never handled
                  */
                 if (handler.handlesCondition(sqlState)) {
@@ -500,6 +502,19 @@ public class StatementCompound extends Statement implements RangeGroup {
         }
 
         return result;
+    }
+
+    /**
+     * Returns true if the whole statement that executes the routine must end
+     * and is repeated, or if the transaction is rolled back. The changes made
+     * by the routine have already been undone and a handler cannot go on.
+     */
+    private static boolean isStatementEnded(Session session, Result result) {
+
+        return session.redoAction
+               || session.abortTransaction
+               || session.abortAction
+               || Math.abs(result.getErrorCode()) == ErrorCode.X_40501;
     }
 
     private Result executeForLoop(Session session) {
