@@ -244,7 +244,8 @@ public class TransactionManagerMVCC extends TransactionManagerCommon
             session.logSequences();
             endTransactionTPL(session);
 
-            session.isTransaction = false;
+            session.isPreTransaction = false;
+            session.isTransaction    = false;
 
             countDownLatches(session);
 

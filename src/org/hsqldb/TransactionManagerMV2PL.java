@@ -186,7 +186,8 @@ public class TransactionManagerMV2PL extends TransactionManagerCommon
             endTransaction(session);
             session.logSequences();
 
-            session.isTransaction = false;
+            session.isPreTransaction = false;
+            session.isTransaction    = false;
 
             endTransactionTPL(session);
 
@@ -436,7 +437,9 @@ public class TransactionManagerMV2PL extends TransactionManagerCommon
             boolean canProceed = setWaitedSessionsTPL(session, cs);
 
             if (canProceed) {
-                session.isPreTransaction = true;
+                if (!session.isTransaction) {
+                    session.isPreTransaction = true;
+                }
 
                 if (session.tempSet.isEmpty()) {
                     lockTablesTPL(session, cs);

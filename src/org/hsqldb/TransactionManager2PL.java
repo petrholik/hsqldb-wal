@@ -142,7 +142,8 @@ public class TransactionManager2PL extends TransactionManagerCommon
             endTransaction(session);
             session.logSequences();
 
-            session.isTransaction = false;
+            session.isPreTransaction = false;
+            session.isTransaction    = false;
 
             endTransactionTPL(session);
 

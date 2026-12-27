@@ -1,0 +1,188 @@
+/* Copyright (c) 2026, Holik Labs s.r.o.
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions are met:
+ *
+ * Redistributions of source code must retain the above copyright notice, this
+ * list of conditions and the following disclaimer.
+ *
+ * Redistributions in binary form must reproduce the above copyright notice,
+ * this list of conditions and the following disclaimer in the documentation
+ * and/or other materials provided with the distribution.
+ *
+ * Neither the name of Holik Labs s.r.o. nor the names of its contributors
+ * may be used to endorse or promote products derived from this software
+ * without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ * ARE DISCLAIMED. IN NO EVENT SHALL HOLIK LABS S.R.O. OR CONTRIBUTORS BE
+ * LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+ * POSSIBILITY OF SUCH DAMAGE.
+ */
+package org.hsqldb;
+
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+
+import junit.framework.TestCase;
+
+/**
+ * Base of the tests with several sessions that wait for each other. A test
+ * fails when a statement does not end in time, instead of waiting for it.
+ */
+public abstract class WaitTestCase extends TestCase {
+
+    protected static final String[] MODES = { "LOCKS", "MVLOCKS", "MVCC" };
+
+    /** a statement that does not end in this time waits or runs for ever */
+    protected static final int LIMIT = 10000;
+
+    /** after this time a started statement is expected to run or wait */
+    protected static final int STARTED = 150;
+
+    private static int count;
+
+    protected String     url;
+    protected Connection admin;
+    protected Statement  s;
+
+    /**
+     * Something done by another thread.
+     */
+    protected interface Action {
+        void run() throws Exception;
+    }
+
+    protected static class Running {
+
+        private final Thread    thread;
+        private final long      start = System.currentTimeMillis();
+        private volatile String state;
+        private volatile long   time;
+
+        Running(final Action action) {
+
+            thread = new Thread(() -> {
+                String result = "ok";
+
+                try {
+                    action.run();
+                } catch (SQLException e) {
+                    result = e.getSQLState();
+                } catch (Throwable e) {
+                    result = e.toString();
+                }
+
+                time  = System.currentTimeMillis() - start;
+                state = result;
+            });
+
+            thread.setDaemon(true);
+            thread.start();
+        }
+
+        /** Returns ok, the SQLSTATE of the error, or null if it runs. */
+        String getState(int millis) throws InterruptedException {
+
+            thread.join(millis);
+
+            return state;
+        }
+
+        boolean runs() throws InterruptedException {
+            return getState(STARTED) == null;
+        }
+
+        long getTime() {
+            return time;
+        }
+    }
+
+    protected Running start(Action action) {
+        return new Running(action);
+    }
+
+    protected Running start(final Statement statement, final String sql) {
+        return new Running(() -> statement.execute(sql));
+    }
+
+    protected Running start(final PreparedStatement statement) {
+        return new Running(() -> statement.execute());
+    }
+
+    protected static void check(
+            String message,
+            String expected,
+            Running running)
+            throws Exception {
+
+        String state = running.getState(LIMIT);
+
+        if (state == null) {
+            for (StackTraceElement line : running.thread.getStackTrace()) {
+                message += "\n    " + line;
+            }
+
+            fail("runs or waits for ever: " + message);
+        }
+
+        assertEquals(message, expected, state);
+    }
+
+    /** Opens another empty database in the transaction mode. */
+    protected void open(String mode) throws Exception {
+
+        url   = "jdbc:hsqldb:mem:wait" + (++count);
+        admin = connect();
+        s     = admin.createStatement();
+
+        s.execute("SET DATABASE TRANSACTION CONTROL " + mode);
+        s.execute("CREATE TABLE t(id INT PRIMARY KEY, v INT)");
+        s.execute("CREATE TABLE o(id INT)");
+        s.execute("INSERT INTO t VALUES (1, 0), (2, 0)");
+    }
+
+    protected Connection connect() throws SQLException {
+        return DriverManager.getConnection(url, "SA", "");
+    }
+
+    protected static Session getSession(Connection c) throws SQLException {
+        return (Session) c.unwrap(org.hsqldb.jdbc.JDBCConnection.class)
+                          .getSession();
+    }
+
+    /** Returns the values of all rows, the columns separated by a space. */
+    protected static String get(
+            Statement statement,
+            String sql)
+            throws SQLException {
+
+        StringBuilder sb = new StringBuilder();
+
+        try (ResultSet rs = statement.executeQuery(sql)) {
+            int columns = rs.getMetaData().getColumnCount();
+
+            while (rs.next()) {
+                for (int i = 1; i <= columns; i++) {
+                    sb.append(sb.length() == 0
+                              ? ""
+                              : " ").append(rs.getString(i));
+                }
+            }
+        }
+
+        return sb.toString();
+    }
+}
