@@ -279,6 +279,11 @@ public class Token {
             return dataType.convertToSQLString(tokenValue);
         }
 
+        // a length with a letter, such as 1K, has no tokenString
+        if (tokenType == Tokens.X_LOB_SIZE) {
+            return fullString;
+        }
+
         StringBuilder sb = new StringBuilder();
 
         if (namePrePrefix != null) {
