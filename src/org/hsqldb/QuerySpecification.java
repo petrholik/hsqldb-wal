@@ -3431,7 +3431,8 @@ public class QuerySpecification extends QueryExpression {
             RangeVariable range,
             Expression[] list) {
 
-        for (int i = 0; i < indexStartAggregates; i++) {
+        // including the aggregates
+        for (int i = 0; i < indexLimitExpressions; i++) {
             exprColumns[i] = exprColumns[i].replaceColumnReferences(
                 session,
                 range,
