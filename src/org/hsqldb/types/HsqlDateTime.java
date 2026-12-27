@@ -61,7 +61,6 @@ import java.util.TimeZone;
 public class HsqlDateTime {
 
     public static final Locale  defaultLocale    = Locale.UK;
-    private static final Calendar tempCalDefault = new GregorianCalendar();
     private static final Calendar tempCalGMT = new GregorianCalendar(
         TimeZone.getTimeZone("GMT"),
         defaultLocale);
@@ -249,8 +248,12 @@ public class HsqlDateTime {
         }
     }
 
+    /**
+     * Returns the offset of the default time zone at this moment. It changes
+     * twice a year in many zones.
+     */
     public static int getZoneSeconds() {
-        return getZoneSeconds(tempCalDefault);
+        return getZoneSeconds(new GregorianCalendar());
     }
 
     public static int getZoneSeconds(Calendar calendar) {
