@@ -246,7 +246,7 @@ public class Session implements SessionInterface {
         sessionMaxRows              = 0;
         sessionOptimization         = DEFAULT_OPTIMIZATION;
         randomGenerator             = new Random();
-        seed                        = -1;
+        seed                        = null;
         sessionContext              = new SessionContext(this);
         sessionContext.isAutoCommit = autocommit;
         sessionContext.isReadOnly   = isReadOnlyDefault;
@@ -2849,7 +2849,7 @@ public class Session implements SessionInterface {
     Scanner          secondaryScanner;
     SimpleDateFormat simpleDateFormatGMT;
     Random           randomGenerator;
-    long             seed            = -1;
+    Long             seed;            // null before the first RAND(seed)
 
     //
     public TypedComparator getComparator() {
@@ -2858,7 +2858,7 @@ public class Session implements SessionInterface {
 
     public double random(long seed) {
 
-        if (this.seed != seed) {
+        if (this.seed == null || this.seed != seed) {
             randomGenerator.setSeed(seed);
 
             this.seed = seed;
