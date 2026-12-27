@@ -231,7 +231,11 @@ class WebServerConnection implements Runnable {
                 byteArray,
                 offset,
                 BYTES_WHITESPACE);
-            name   = new String(byteArray, offset, count, ENCODING);
+            name   = new String(byteArray, offset, count, ENCODING).trim();
+
+            if (name.isEmpty()) {
+                method = REQUEST_TYPE_BAD;
+            }
 
             switch (method) {
 
@@ -240,7 +244,7 @@ class WebServerConnection implements Runnable {
                     break;
 
                 case REQUEST_TYPE_BAD :
-                    processError(REQUEST_TYPE_BAD);
+                    processError(HttpURLConnection.HTTP_BAD_REQUEST);
                     break;
 
                 case REQUEST_TYPE_GET :

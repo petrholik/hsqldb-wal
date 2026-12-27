@@ -172,6 +172,27 @@ public class WebServerPageTest extends TestCase {
     /**
      * Returns the status line, the type and the text of an answer.
      */
+    /**
+     * Requests that are not valid or have a method that is not supported.
+     */
+    public void testBadRequest() throws Exception {
+
+        for (String line : new String[] {
+            "PUT /index.html HTTP/1.0", "DELETE /index.html HTTP/1.0",
+            "OPTIONS / HTTP/1.0", "get / HTTP/1.0", "GET", "GET ", "GETS",
+            "x", "POST / HTTP/1.0", "HEAD ", "POST "
+        }) {
+            assertEquals(line, "HTTP/1.0 400 Bad Request", request(line)[0]);
+        }
+
+        // without a version
+        assertEquals("start", request("GET /")[2]);
+
+        // the server goes on
+        assertEquals("start", request("GET / HTTP/1.0")[2]);
+        assertTrue(new File(root, "index.html").exists());
+    }
+
     private String[] request(String line) throws Exception {
 
         ByteArrayOutputStream out = new ByteArrayOutputStream();
