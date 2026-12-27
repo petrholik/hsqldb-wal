@@ -100,7 +100,7 @@ public class ExpressionColumn extends Expression {
 
     //
     NumberSequence sequence;
-    boolean        isUpdateColumn;
+    boolean        isInsertedColumn;
     boolean        isUnresolvedAllowed;    // refused when it is evaluated
 
     //
@@ -121,14 +121,14 @@ public class ExpressionColumn extends Expression {
     }
 
     /**
-     * Column reference in MySQL INSERT
+     * VALUES(column) in MySQL INSERT, a column of the row that is inserted
      */
     ExpressionColumn(String column) {
 
         super(OpTypes.COLUMN);
 
-        this.columnName     = column;
-        this.isUpdateColumn = true;
+        this.columnName       = column;
+        this.isInsertedColumn = true;
     }
 
     ExpressionColumn(ColumnSchema column) {
@@ -452,16 +452,6 @@ public class ExpressionColumn extends Expression {
                     return unresolvedSet;
                 }
 
-                if (isUpdateColumn) {
-                    if (unresolvedSet == null) {
-                        unresolvedSet = new ArrayListIdentity<>();
-                    }
-
-                    unresolvedSet.add(this);
-
-                    return unresolvedSet;
-                }
-
                 for (int i = 0; i < rangeCount; i++) {
                     RangeVariable rangeVar = rangeVarArray[i];
 
@@ -605,6 +595,10 @@ public class ExpressionColumn extends Expression {
 
     boolean resolveColumnReference(RangeVariable rangeVar, boolean outer) {
 
+        if (rangeVar.isInsertedRow != isInsertedColumn) {
+            return false;
+        }
+
         if (tableName == null) {
             Expression e = rangeVar.getColumnExpression(columnName);
 
@@ -669,6 +663,10 @@ public class ExpressionColumn extends Expression {
     }
 
     boolean resolvesDuplicateColumnReference(RangeVariable rangeVar) {
+
+        if (rangeVar.isInsertedRow != isInsertedColumn) {
+            return false;
+        }
 
         if (tableName == null) {
             Expression e = rangeVar.getColumnExpression(columnName);
@@ -1268,6 +1266,11 @@ public class ExpressionColumn extends Expression {
             }
 
             nodes[i] = nodes[i].replaceAliasInOrderBy(session, columns, length);
+        }
+
+        // VALUES(column) is not a column of the query
+        if (isInsertedColumn) {
+            return this;
         }
 
         switch (opType) {

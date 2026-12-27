@@ -329,12 +329,14 @@ public class ParserDML extends ParserDQL {
                         new OrderedHashSet<>();
                     LongDeque                 colIndexList = new LongDeque();
                     HsqlArrayList<Expression> exprList = new HsqlArrayList<>();
-                    RangeGroup rangeGroup = new RangeGroupSimple(
-                        rangeVariables,
-                        false);
                     RangeVariable valueRange = new RangeVariable(
                         targetRange.getTable(),
                         2);
+                    RangeGroup rangeGroup = new RangeGroupSimple(
+                        new RangeVariable[]{ targetRange, valueRange },
+                        false);
+
+                    valueRange.isInsertedRow = true;
 
                     specialAction = StatementInsert.isUpdate;
 
@@ -374,8 +376,7 @@ public class ParserDML extends ParserDQL {
                         updateColumnMap,
                         targets,
                         updateExpressions,
-                        rangeGroups,
-                        valueRange);
+                        rangeGroups);
 
                     if (table != baseTable) {
                         updateColumnMap = projectColumnMap(table, updateColumnMap);
@@ -471,10 +472,14 @@ public class ParserDML extends ParserDQL {
             OrderedHashSet<Expression> targetSet    = new OrderedHashSet<>();
             LongDeque                  colIndexList = new LongDeque();
             HsqlArrayList<Expression>  exprList     = new HsqlArrayList<>();
-            RangeGroup rangeGroup = new RangeGroupSimple(rangeVariables, false);
             RangeVariable valueRange = new RangeVariable(
                 targetRange.getTable(),
                 2);
+            RangeGroup rangeGroup = new RangeGroupSimple(
+                new RangeVariable[]{ targetRange, valueRange },
+                false);
+
+            valueRange.isInsertedRow = true;
 
             specialAction = StatementInsert.isUpdate;
 
@@ -510,8 +515,7 @@ public class ParserDML extends ParserDQL {
                 updateColumnMap,
                 targets,
                 updateExpressions,
-                rangeGroups,
-                valueRange);
+                rangeGroups);
 
             if (table != baseTable) {
                 updateColumnMap = projectColumnMap(table, updateColumnMap);
@@ -887,8 +891,7 @@ public class ParserDML extends ParserDQL {
             columnMap,
             targets,
             updateExpressions,
-            rangeGroups,
-            null);
+            rangeGroups);
 
         if (table != baseTable) {
             QuerySpecification baseSelect = table.getQueryExpression()
@@ -1000,8 +1003,7 @@ public class ParserDML extends ParserDQL {
             int[] columnMap,
             Expression[] targets,
             Expression[] colExpressions,
-            RangeGroup[] rangeGroups,
-            RangeVariable valuesRange) {
+            RangeGroup[] rangeGroups) {
 
         int enforcedDefaultIndex = -1;
 
@@ -1096,20 +1098,6 @@ public class ParserDML extends ParserDQL {
                         rangeGroup,
                         rangeGroups,
                         null);
-
-                    if (valuesRange != null && unresolved != null) {
-                        for (int j = unresolved.size() - 1; j >= 0; j--) {
-                            ExpressionColumn col =
-                                (ExpressionColumn) unresolved.get(
-                                    j);
-
-                            col.resolveColumnReference(valuesRange, false);
-
-                            if (col.rangeVariable != null) {
-                                unresolved.remove(j);
-                            }
-                        }
-                    }
 
                     ExpressionColumn.checkColumnsResolved(unresolved);
                     e.resolveTypes(session, null);
@@ -1555,8 +1543,7 @@ public class ParserDML extends ParserDQL {
                 updateColumnMap,
                 targets,
                 updateExpressions,
-                rangeGroups,
-                null);
+                rangeGroups);
         }
 
         List<Expression> unresolved = mergeCondition.resolveColumnReferences(

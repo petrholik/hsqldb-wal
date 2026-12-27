@@ -441,4 +441,184 @@ public class InsertDuplicateKeyTest extends TestCase {
             }
         }
     }
+
+    /**
+     * VALUES(column) in a subquery has the value of the row that is inserted.
+     */
+    public void testInsertedRowInSubquery() throws Exception {
+
+        String[] expressions = {
+            "(SELECT #x FROM o)", "(SELECT #x FROM o) + 0",
+            "(SELECT n + #x FROM o)", "(SELECT n FROM o WHERE n > #x)",
+            "(SELECT n FROM o WHERE n > #x) * 2 + #w",
+            "(SELECT n + #x + %s.x FROM o) + %s.w",
+            "(SELECT MAX(z.x) + #x FROM %s z WHERE z.id < #id)",
+            "(SELECT MAX(z.x) FROM %s z WHERE z.id = #id) + #x",
+            "(SELECT z.x FROM %s z WHERE z.id = #id)",
+            "(SELECT SUM(z.x * #x) FROM %s z)", "(SELECT MAX(#x + n) FROM o)",
+            "(SELECT COUNT(*) FROM %s z WHERE z.u = #u OR z.w < #w) + 0",
+            "(SELECT COUNT(*) FROM %s z GROUP BY z.id HAVING z.id = #id)",
+            "(SELECT SUM(z.x) FILTER (WHERE z.id < #id) FROM %s z)",
+            "CASE WHEN EXISTS (SELECT 1 FROM o WHERE n < #x) THEN #id END",
+            "CASE WHEN #x IN (SELECT n FROM o) THEN 3 ELSE #x END",
+            "CASE WHEN #id IN (SELECT z.id - 1 FROM %s z WHERE z.x < #x)"
+            + " THEN 3 ELSE 4 END",
+            "CASE WHEN #x > ALL (SELECT z.x FROM %s z) THEN 3 ELSE 4 END",
+            "CASE WHEN (#id, 9) IN (SELECT z.id, #x - 1 FROM %s z) THEN 1 END",
+            "(SELECT (SELECT #x + n FROM o) FROM o) + 0",
+            "(SELECT (SELECT #x + n + p.n FROM o) + %s.x FROM o p)",
+            "(SELECT q.a FROM (SELECT #x + 7 FROM o) q(a))",
+            "(SELECT q.a + #u FROM (SELECT x.a FROM (SELECT #x + 7 FROM o) x(a)"
+            + ") q(a)) + 0", "(SELECT a FROM o, LATERAL (SELECT n + #x FROM o"
+            + " p) q(a)) + 0", "(SELECT n FROM o UNION SELECT #x FROM o ORDER"
+            + " BY 1 LIMIT 1)", "(SELECT z.id FROM %s z ORDER BY ABS(z.id -"
+            + " #id), z.id LIMIT 1)", "(SELECT z.id FROM %s z ORDER BY #id +"
+            + " #id * z.id DESC LIMIT 1)", "(SELECT DISTINCT #id FROM %s z"
+            + " ORDER BY 1)", "(SELECT #id + 5 AS id FROM %s z ORDER BY id"
+            + " LIMIT 1)", "(SELECT COUNT(*) + #id FROM %s z GROUP BY z.id"
+            + " HAVING z.id = #id ORDER BY #id + 0)", "(SELECT COUNT(*) FROM %s"
+            + " z WHERE z.id = 1 GROUP BY z.id, #x + 0)",
+            "(SELECT p.n FROM o p JOIN %s z ON z.id = #id AND p.n > #x)",
+            "(SELECT z.x FROM o LEFT JOIN %s z ON z.id = #id - 1)",
+            "(WITH c(a) AS (SELECT n FROM o) SELECT a + #x"
+            + " FROM c)", "CARDINALITY(ARRAY(SELECT 1 FROM %s z WHERE z.id <="
+            + " #id))", "COALESCE((SELECT z.x FROM %s z WHERE z.id > #id + 5),"
+            + " #x)"
+        };
+        String[] names = { "id", "u", "w", "x" };
+        int[][]  rows  = { { 2, 5, 6, 10 }, { 1, 7, 8, 2 }, { 9, 9, 9, 9 } };
+
+        try (Connection c = open(); Statement s = c.createStatement()) {
+            create(s, "MVLOCKS");
+            s.execute("CREATE TABLE o(n INT)");
+            s.execute("INSERT INTO o VALUES (4)");
+            s.execute("INSERT INTO a VALUES (1, 1, 1, 1), (2, 2, 1, 20), (3, 3,"
+                      + " 1, 3)");
+            s.execute("CREATE VIEW v(w, id, x, u) AS SELECT w, id, x, u FROM"
+                      + " a");
+            c.setAutoCommit(false);
+
+            for (String table : new String[]{ "a", "v" }) {
+                for (String expression : expressions) {
+                    String update = " ON DUPLICATE KEY UPDATE x = "
+                                    + expression.replace("%s", table);
+                    String all    = "";
+
+                    // the constants instead of the columns
+                    for (int[] row : rows) {
+                        String constant = update;
+                        String values   = "(";
+
+                        for (int i = 0; i < 4; i++) {
+                            constant = constant.replaceAll("#" + names[i]
+                                                           + "\\b",
+                                                           "" + row[i]);
+                            values   += (i == 0
+                                         ? ""
+                                         : ", ") + row[i];
+                        }
+
+                        values += ")";
+                        all    += (all.isEmpty()
+                                   ? ""
+                                   : ", ") + values;
+
+                        assertEquals(constant, "1",
+                                     execute(s, "INSERT INTO " + table
+                                             + "(id, u, w, x) VALUES " + values
+                                             + constant));
+                    }
+
+                    String expected = rows(s, "a");
+
+                    c.rollback();
+
+                    update = update.replaceAll("#(\\w+)", "VALUES($1)");
+
+                    for (String insert : new String[] {
+                        "(id, u, w, x) VALUES " + all,
+                        "(id, u, w, x) SELECT * FROM (VALUES " + all + ")"
+                    }) {
+                        String sql = "INSERT INTO " + table + insert + update;
+
+                        // one statement does not see the changed rows
+                        if (expression.contains("%s z")) {
+                            for (int[] row : rows) {
+                                s.execute("INSERT INTO a(id, u, w, x) VALUES ("
+                                          + row[0] + ", " + row[1] + ", "
+                                          + row[2] + ", " + row[3] + ")"
+                                          + update.replace("v z", "a z")
+                                                  .replace("v.", "a."));
+                            }
+
+                            assertEquals(sql, expected, rows(s, "a"));
+                            c.rollback();
+                            assertFalse(sql, execute(s, sql).startsWith("4"));
+                        } else {
+                            assertEquals(sql, "3", execute(s, sql));
+                            assertEquals(sql, expected, rows(s, "a"));
+                        }
+
+                        c.rollback();
+                    }
+                }
+            }
+
+            // a column that is not in the table, and those of other tables
+            for (String expression : new String[] {
+                "VALUES(n)", "(SELECT VALUES(n) FROM o)",
+                "(SELECT VALUES(n) + 1 FROM o) + 1", "(SELECT MAX(VALUES(n))"
+                + " FROM o)", "(SELECT MAX(VALUES(x)) FROM o)",
+                "(SELECT VALUES(z) FROM a z)"
+            }) {
+                assertEquals(expression, "42501",
+                             execute(s, "INSERT INTO a VALUES (1, 1, 1, 1) ON"
+                                     + " DUPLICATE KEY UPDATE x = "
+                                     + expression));
+            }
+
+            assertEquals("42576",
+                         execute(s, "INSERT INTO a VALUES (1, 1, 1, 1) ON"
+                                 + " DUPLICATE KEY UPDATE x = (SELECT id FROM a"
+                                 + " UNION SELECT n FROM o ORDER BY VALUES(id)"
+                                 + " LIMIT 1)"));
+
+            // the names of the columns are never those of the subquery
+            s.execute("SET DATABASE SQL REFERENCES TRUE");
+
+            String sql = "INSERT INTO a VALUES (2, 5, 6, 10) ON DUPLICATE KEY"
+                         + " UPDATE x = (SELECT VALUES(x) + 1 FROM a z JOIN a y"
+                         + " ON y.id = z.id WHERE z.id = VALUES(id)) + 0";
+
+            assertEquals("1", execute(s, sql));
+            assertEquals("(1,1,1,1)(2,2,1,11)(3,3,1,3)", rows(s, "a"));
+
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO a VALUES (?, 0, 0, ?) ON DUPLICATE KEY UPDATE"
+                    + " x = (SELECT n * VALUES(x) + ? FROM o)")) {
+                for (int i = 1; i <= 3; i++) {
+                    ps.setInt(1, i);
+                    ps.setInt(2, i * 10);
+                    ps.setInt(3, i);
+                    assertEquals(1, ps.executeUpdate());
+                }
+            }
+
+            assertEquals("(1,1,1,41)(2,2,1,82)(3,3,1,123)", rows(s, "a"));
+            c.commit();
+
+            // stored in a routine and in a trigger
+            s.execute("CREATE PROCEDURE p(i INT, y INT) MODIFIES SQL DATA"
+                      + " INSERT INTO a VALUES (i, 0, 0, y) ON DUPLICATE KEY"
+                      + " UPDATE x = (SELECT n + VALUES(x) + y FROM o)");
+            s.execute("CREATE TRIGGER r AFTER INSERT ON o REFERENCING NEW AS n"
+                      + " FOR EACH ROW INSERT INTO a VALUES (3, 0, 0, n.n) ON"
+                      + " DUPLICATE KEY UPDATE x = (SELECT MAX(n) + VALUES(x) +"
+                      + " a.x FROM o) + 0");
+            s.execute("CALL p(1, 5)");
+            assertEquals("(1,1,1,14)(2,2,1,82)(3,3,1,123)", rows(s, "a"));
+            s.execute("INSERT INTO o VALUES (7)");
+            assertEquals("(1,1,1,14)(2,2,1,82)(3,3,1,137)", rows(s, "a"));
+        }
+    }
 }

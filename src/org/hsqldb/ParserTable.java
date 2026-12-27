@@ -1210,7 +1210,10 @@ public class ParserTable extends ParserDML {
                     constraintList.add(c);
                     readThis(Tokens.OPENBRACKET);
 
-                    Expression left  = new ExpressionColumn(hsqlName.name);
+                    Expression left  = new ExpressionColumn(
+                        null,
+                        null,
+                        hsqlName.name);
                     Expression right = super.XreadInValueListConstructor(1);
 
                     readThis(Tokens.CLOSEBRACKET);

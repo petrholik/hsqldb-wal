@@ -407,7 +407,8 @@ public class QueryExpression implements RangeGroup {
                         continue;
                     }
                 }
-            } else if (e.getType() == OpTypes.COLUMN) {
+            } else if (e.getType() == OpTypes.COLUMN
+                       && !((ExpressionColumn) e).isInsertedColumn) {
                 int index = ArrayUtil.find(unionColumnNames, e.getColumnName());
 
                 if (index >= 0) {

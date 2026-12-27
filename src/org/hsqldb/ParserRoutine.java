@@ -340,8 +340,7 @@ public class ParserRoutine extends ParserTable {
             columnMap,
             targets,
             updateExpressions,
-            rangeGroups,
-            null);
+            rangeGroups);
 
         StatementDMQL cs = new StatementSet(
             session,

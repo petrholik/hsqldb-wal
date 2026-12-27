@@ -140,6 +140,7 @@ public class RangeVariable {
 
     //
     boolean isGenerated;
+    boolean isInsertedRow;    // only VALUES(column) refers to the columns
 
     /**
      * special VARIABLE and similar ranges
