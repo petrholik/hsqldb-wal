@@ -35,6 +35,7 @@ import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 
+import java.util.Arrays;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
@@ -108,6 +109,7 @@ public class LobManager {
     Statement updateLobUsage;
     Statement getNextLobId;
     Statement deleteUnusedLobs;
+    Statement getUnusedLobs;
     Statement mergeUnusedSpace;
     Statement getLobUseLimit;
     Statement getLobCount;
@@ -217,6 +219,8 @@ public class LobManager {
         "CALL SYSTEM_LOBS.DELETE_LOB(?, ?)";
     private static final String deleteUnusedCallSQL =
         "CALL SYSTEM_LOBS.DELETE_UNUSED_LOBS(?,?)";
+    private static final String getUnusedLobsSQL =
+        "SELECT LOB_ID FROM SYSTEM_LOBS.LOB_IDS WHERE LOB_USAGE_COUNT = 0 AND LOB_ID > ? AND LOB_ID < ?";
     private static final String mergeUnusedSpaceSQL =
         "CALL SYSTEM_LOBS.MERGE_EMPTY_BLOCKS()";
     private static final String getLobUseLimitSQL =
@@ -291,6 +295,7 @@ public class LobManager {
             getNextLobId   = sysLobSession.compileStatement(getNextLobIdSQL);
             deleteUnusedLobs = sysLobSession.compileStatement(
                 deleteUnusedCallSQL);
+            getUnusedLobs = sysLobSession.compileStatement(getUnusedLobsSQL);
             mergeUnusedSpace = sysLobSession.compileStatement(
                 mergeUnusedSpaceSQL);
             getLobUseLimit = sysLobSession.compileStatement(getLobUseLimitSQL);
@@ -514,6 +519,9 @@ public class LobManager {
                 params,
                 0);
 
+            // while no CHECKPOINT can delete it
+            session.sessionData.setNewLobFloor(lobID);
+
             return lobID.longValue();
         } finally {
             writeLock.unlock();
@@ -538,6 +546,9 @@ public class LobManager {
                 createLob,
                 params,
                 0);
+
+            // while no CHECKPOINT can delete it
+            session.sessionData.setNewLobFloor(lobID);
 
             return lobID.longValue();
         } finally {
@@ -590,6 +601,10 @@ public class LobManager {
         }
     }
 
+    /**
+     * Deletes the LOBs that no row uses, except those with the given limit or a
+     * higher id, and those that a session still needs.
+     */
     public Result deleteUnusedLobs(long limitLobID) {
 
         writeLock.lock();
@@ -602,8 +617,12 @@ public class LobManager {
             ResultMetaData meta = deleteUnusedLobs.getParametersMetaData();
             Object[]       params      = new Object[meta.getColumnCount()];
             int            deleteCount = 0;
+            long[]         heldIDs = database.sessionManager.getHeldLobIDs();
+            long           firstLimit  = heldIDs.length == 0
+                                         ? limitLobID
+                                         : Math.min(limitLobID, heldIDs[0]);
 
-            params[0] = Long.valueOf(limitLobID);
+            params[0] = Long.valueOf(firstLimit);
 
             Result result = sysLobSession.executeCompiledStatement(
                 deleteUnusedLobs,
@@ -616,6 +635,13 @@ public class LobManager {
 
             if (params[1] != null) {
                 deleteCount = ((Number) params[1]).intValue();
+
+                if (firstLimit < limitLobID) {
+                    deleteCount += deleteUnusedLobs(
+                        firstLimit,
+                        limitLobID,
+                        heldIDs);
+                }
 
                 if (deleteCount < 1) {
                     return Result.updateZeroResult;
@@ -641,7 +667,10 @@ public class LobManager {
             }
 
             // result is empty when there is no lob, or it has one row
-            usageChanged = 0;
+            // the next CHECKPOINT can delete the LOBs that are still needed now
+            usageChanged = heldIDs.length == 0
+                           ? 0
+                           : lobBlockSize;
 
             long            sizeLimit = 0;
             RowSetNavigator navigator = result.getNavigator();
@@ -988,6 +1017,48 @@ public class LobManager {
         }
 
         return createDuplicateLob(lobID, ((ResultLob) result).getBlockLength());
+    }
+
+    /**
+     * Deletes the unused LOBs with ids between the given ones, except the held
+     * LOBs.
+     */
+    private int deleteUnusedLobs(long firstID, long limitID, long[] heldIDs) {
+
+        Result result = sysLobSession.executeCompiledStatement(
+            getUnusedLobs,
+            new Object[]{ Long.valueOf(firstID), Long.valueOf(limitID) },
+            0);
+
+        if (result.isError()) {
+            throw result.getException();
+        }
+
+        RowSetNavigator navigator = result.getNavigator();
+        int             count     = 0;
+
+        while (navigator.next()) {
+            Object lobID = navigator.getCurrent()[0];
+
+            if (Arrays.binarySearch(heldIDs, ((Long) lobID).longValue()) >= 0) {
+                continue;
+            }
+
+            result = sysLobSession.executeCompiledStatement(
+                deleteLobCall,
+                new Object[]{ lobID, Long.valueOf(0) },
+                0);
+
+            if (result.isError()) {
+                throw result.getException();
+            }
+
+            count++;
+        }
+
+        navigator.release();
+
+        return count;
     }
 
     public Result createDuplicateLob(long lobID, long newLength) {

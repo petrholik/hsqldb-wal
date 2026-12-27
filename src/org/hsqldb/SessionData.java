@@ -37,6 +37,10 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.Reader;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import org.hsqldb.HsqlNameManager.HsqlName;
 import org.hsqldb.error.Error;
@@ -51,6 +55,7 @@ import org.hsqldb.lib.Iterator;
 import org.hsqldb.lib.LongKeyHashMap;
 import org.hsqldb.lib.LongKeyLongValueHashMap;
 import org.hsqldb.lib.OrderedHashSet;
+import org.hsqldb.lib.OrderedLongHashSet;
 import org.hsqldb.navigator.RowSetNavigator;
 import org.hsqldb.navigator.RowSetNavigatorClient;
 import org.hsqldb.persist.LoggedRows;
@@ -96,6 +101,11 @@ public class SessionData {
     // new lob tracking
     static final long noLobFloor  = -1;
     long              newLobFloor = noLobFloor;
+
+    // the new LOBs that no row uses, but the driver or the request of a client
+    // still needs them: a CHECKPOINT does not delete them
+    private final Set<Long> heldLobs    = ConcurrentHashMap.newKeySet();
+    private final List<Long> requestLobs = new ArrayList<>();
 
     // the data that a schema statement has added to a table and its replay
     // would not make again: set by the statement to be logged, and for the
@@ -431,7 +441,11 @@ public class SessionData {
                         resultLobs.put(lobId, blob.getId());
 
                         lobId = blob.getId();
+
+                        requestLobs.add(lobId);
                     }
+
+                    heldLobs.add(lobId);
 
                     actionResult = storeBlob(lobId, inputStream, dataLength);
                     break;
@@ -446,7 +460,11 @@ public class SessionData {
                         resultLobs.put(lobId, clob.getId());
 
                         lobId = clob.getId();
+
+                        requestLobs.add(lobId);
                     }
+
+                    heldLobs.add(lobId);
 
                     actionResult = storeClob(
                         lobId,
@@ -494,15 +512,67 @@ public class SessionData {
             actionResult = Result.newErrorResult(e);
         } catch (Throwable e) {
             resultLobs.clear();
+            heldLobs.remove(lobId);
 
             throw Error.error(ErrorCode.GENERAL_ERROR, e);
         }
 
         if (actionResult.isError()) {
             resultLobs.clear();
+            heldLobs.remove(lobId);
         }
 
         return actionResult;
+    }
+
+    /**
+     * Called for each new LOB. The LOBs with this and higher ids are not
+     * deleted by the next CHECKPOINT.
+     */
+    public synchronized void setNewLobFloor(long lobID) {
+
+        if (newLobFloor == noLobFloor || lobID < newLobFloor) {
+            newLobFloor = lobID;
+        }
+    }
+
+    /**
+     * Ends the use of a LOB that was stored for the driver.
+     */
+    void releaseLob(long lobID) {
+
+        // the rows of an open transaction are counted when it is committed
+        if (session.isInMidTransaction()) {
+            setNewLobFloor(lobID);
+        }
+
+        heldLobs.remove(lobID);
+    }
+
+    /**
+     * Ends the use of the LOBs that were sent with the request of a client.
+     */
+    void releaseRequestLobs() {
+
+        for (int i = 0; i < requestLobs.size(); i++) {
+            releaseLob(requestLobs.get(i));
+        }
+
+        requestLobs.clear();
+    }
+
+    void releaseAllLobs() {
+        requestLobs.clear();
+        heldLobs.clear();
+    }
+
+    /**
+     * Called by the session that performs a CHECKPOINT.
+     */
+    void collectHeldLobs(OrderedLongHashSet set) {
+        for (Long id : heldLobs) {
+            set.add(id);
+        }
     }
 
     /**

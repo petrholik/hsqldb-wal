@@ -34,8 +34,10 @@ package org.hsqldb;
 import org.hsqldb.HsqlNameManager.HsqlName;
 import org.hsqldb.lib.Iterator;
 import org.hsqldb.lib.LongKeyHashMap;
+import org.hsqldb.lib.OrderedLongHashSet;
 import org.hsqldb.rights.User;
 
+import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.TimeZone;
 
@@ -374,5 +376,25 @@ public class SessionManager {
         }
 
         return newLobFloor;
+    }
+
+    /**
+     * Returns the sorted ids of the LOBs that are not used by any row but are
+     * still needed by a session.
+     */
+    public synchronized long[] getHeldLobIDs() {
+
+        OrderedLongHashSet set = new OrderedLongHashSet();
+        Iterator<Session>  it  = sessionMap.values().iterator();
+
+        while (it.hasNext()) {
+            it.next().sessionData.collectHeldLobs(set);
+        }
+
+        long[] ids = set.toArray();
+
+        Arrays.sort(ids);
+
+        return ids;
     }
 }

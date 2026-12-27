@@ -63,9 +63,11 @@ import java.sql.SQLXML;
 import java.sql.Time;
 import java.sql.Timestamp;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
 import java.util.Calendar;
+import java.util.List;
 import java.util.UUID;
 
 import org.hsqldb.SchemaObject;
@@ -1913,6 +1915,8 @@ public class JDBCPreparedStatement extends JDBCStatementBase
         } catch (HsqlException e) {
             he = e;
         }
+
+        releaseLobs(true);
 
         parameterValues   = null;
         parameterSet      = null;
@@ -4695,6 +4699,34 @@ public class JDBCPreparedStatement extends JDBCStatementBase
         }
 
         resultOut.addLobResult(resultLob);
+
+        // over a network the ids are negative
+        if (resultLob.getLobID() >= 0) {
+            storedLobs.add(resultLob.getLobID());
+        }
+    }
+
+    /**
+     * Ends the use of the stored LOBs, except those of the streams, which are
+     * used again by the next execution.
+     */
+    private void releaseLobs(boolean isAll) {
+
+        for (int i = storedLobs.size() - 1; i >= 0; i--) {
+            long    id       = storedLobs.get(i);
+            boolean isNeeded = false;
+
+            for (int j = 0; j < sentLobs.length && !isAll; j++) {
+                if (sentLobs[j] != null && sentLobs[j].getId() == id) {
+                    isNeeded = true;
+                }
+            }
+
+            if (!isNeeded) {
+                session.releaseLob(id);
+                storedLobs.remove(i);
+            }
+        }
     }
 
     /**
@@ -4741,6 +4773,8 @@ public class JDBCPreparedStatement extends JDBCStatementBase
 
             sentLobs[i] = null;
         }
+
+        releaseLobs(false);
     }
 
     /**
@@ -4827,6 +4861,9 @@ public class JDBCPreparedStatement extends JDBCStatementBase
 
     /** The new CLOB / BLOB values that are sent with the current request. */
     private LobData[] sentLobs;
+
+    /** The ids of the LOBs that the session keeps for this statement. */
+    private final List<Long> storedLobs = new ArrayList<>();
 
     /** Has one or more CLOB / BLOB type parameters. */
     protected boolean hasLOBs;

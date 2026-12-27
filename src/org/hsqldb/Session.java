@@ -799,6 +799,7 @@ public class Session implements SessionInterface {
         sessionData.closeAllNavigators();
         sessionData.persistentStoreCollection.clearAllTables();
         sessionData.clearCurrentValues();
+        sessionData.releaseAllLobs();
         statementManager.reset();
 
         // an old statement must not use the removed variables and tables
@@ -1134,6 +1135,7 @@ public class Session implements SessionInterface {
                 try {
                     return executeRequest(cmd);
                 } finally {
+                    sessionData.releaseRequestLobs();
                     endRequest();
                 }
             }
@@ -2625,10 +2627,6 @@ public class Session implements SessionInterface {
             throw Error.error(ErrorCode.X_0F502);
         }
 
-        if (sessionData.newLobFloor == SessionData.noLobFloor) {
-            sessionData.newLobFloor = lobID;
-        }
-
         return new BlobDataID(lobID);
     }
 
@@ -2640,10 +2638,6 @@ public class Session implements SessionInterface {
             throw Error.error(ErrorCode.X_0F502);
         }
 
-        if (sessionData.newLobFloor == SessionData.noLobFloor) {
-            sessionData.newLobFloor = lobID;
-        }
-
         return new ClobDataID(lobID);
     }
 
@@ -2653,6 +2647,10 @@ public class Session implements SessionInterface {
 
     public Result allocateResultLob(ResultLob result) {
         return sessionData.allocateLobForResult(result);
+    }
+
+    public void releaseLob(long lobID) {
+        sessionData.releaseLob(lobID);
     }
 
     Result performLOBOperation(ResultLob cmd) {
@@ -2708,7 +2706,14 @@ public class Session implements SessionInterface {
             }
 
             case ResultLob.LobResultTypes.REQUEST_DUPLICATE_LOB : {
-                return database.lobManager.createDuplicateLob(id);
+                Result result = database.lobManager.createDuplicateLob(id);
+
+                if (!result.isError()) {
+                    sessionData.setNewLobFloor(
+                        ((ResultLob) result).getLobID());
+                }
+
+                return result;
             }
 
             case ResultLob.LobResultTypes.REQUEST_GET_BYTE_PATTERN_POSITION : {

@@ -149,6 +149,12 @@ public interface SessionInterface {
 
     Result allocateResultLob(ResultLob result);
 
+    /**
+     * The driver does not need a LOB stored with allocateResultLob() any more.
+     * When no row uses it, a CHECKPOINT can delete it.
+     */
+    void releaseLob(long lobID);
+
     Scanner getScanner();
 
     Calendar getCalendar();

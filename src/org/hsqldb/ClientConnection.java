@@ -712,6 +712,11 @@ public class ClientConnection implements SessionInterface, Cloneable {
         return Result.updateZeroResult;
     }
 
+    /**
+     * Does nothing here, the LOBs are sent with each request
+     */
+    public void releaseLob(long lobID) {}
+
     public Scanner getScanner() {
 
         if (scanner == null) {

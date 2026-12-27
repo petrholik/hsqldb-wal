@@ -503,8 +503,8 @@ public class LobParameterReuseTest extends WaitTestCase {
     }
 
     /**
-     * A stream is read once. In the same process its value is known and can be
-     * used again while it exists, over a network it must be set again.
+     * A stream is read once. In the same process its value is kept and can be
+     * used again, over a network it must be set again.
      */
     public void testStreams() throws Exception {
 
@@ -554,19 +554,18 @@ public class LobParameterReuseTest extends WaitTestCase {
                                              : "abc", getAll(isClob));
             clear();
 
-            // in all cases the lost value is not stored
+            // the CHECKPOINT did not delete the value that is kept
             try {
                 p.executeUpdate();
-                fail(message);
+                assertTrue(message, isEmbedded);
             } catch (SQLException e) {
-                if (isEmbedded) {
-                    assertEquals(message, "0F502", e.getSQLState());
-                } else {
-                    assertEquals(message, notSet, e.getErrorCode());
-                }
+                assertFalse(message + e, isEmbedded);
+                assertEquals(message, notSet, e.getErrorCode());
             }
 
-            assertEquals(message, "", getAll(isClob));
+            assertEquals(message, isEmbedded ? "abc"
+                                             : "", getAll(isClob));
+            clear();
             setter.set(p, 1, "def");
             p.executeUpdate();
             assertEquals(message, "def", getAll(isClob));
