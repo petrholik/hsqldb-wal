@@ -83,6 +83,7 @@ public class Session implements SessionInterface {
 
     //
     private volatile boolean isClosed;
+    private boolean          isTransactionLost;
 
     //
     public Database    database;
@@ -259,6 +260,8 @@ public class Session implements SessionInterface {
             return;
         }
 
+        isTransactionLost = rowActionList.size() > 0 || abortTransaction;
+
         rollback(false);
 
         // a session that wrote nothing to the log has nothing to end there;
@@ -288,6 +291,24 @@ public class Session implements SessionInterface {
         database.closeIfLast();
 
         database = null;
+    }
+
+    private void checkOpen() {
+
+        if (isClosed) {
+            throw Error.error(ErrorCode.X_08503);
+        }
+    }
+
+    /**
+     * The changes that were not committed when another session or the database
+     * closed this session cannot be committed any more.
+     */
+    private void checkTransactionLost() {
+
+        if (isTransactionLost) {
+            throw Error.error(ErrorCode.X_08503);
+        }
     }
 
     /**
@@ -532,6 +553,8 @@ public class Session implements SessionInterface {
     public synchronized void setAutoCommit(boolean autocommit) {
 
         if (isClosed) {
+            checkTransactionLost();
+
             return;
         }
 
@@ -627,6 +650,8 @@ public class Session implements SessionInterface {
 
 //        tempActionHistory.add("commit " + actionTimestamp);
         if (isClosed) {
+            checkTransactionLost();
+
             return;
         }
 
@@ -776,6 +801,8 @@ public class Session implements SessionInterface {
      */
     public synchronized void savepoint(String name) {
 
+        checkOpen();
+
         int index = sessionContext.savepoints.getIndex(name);
 
         if (index != -1) {
@@ -798,9 +825,7 @@ public class Session implements SessionInterface {
      */
     public synchronized void rollbackToSavepoint(String name) {
 
-        if (isClosed) {
-            return;
-        }
+        checkOpen();
 
         int index = sessionContext.savepoints.getIndex(name);
 
@@ -816,9 +841,7 @@ public class Session implements SessionInterface {
      */
     public synchronized void rollbackToSavepoint() {
 
-        if (isClosed) {
-            return;
-        }
+        checkOpen();
 
         database.txManager.rollbackSavepoint(this, 0);
     }
@@ -838,6 +861,8 @@ public class Session implements SessionInterface {
      * @param  name name of savepoint
      */
     public synchronized void releaseSavepoint(String name) {
+
+        checkOpen();
 
         // remove this and all later savepoints
         int index = sessionContext.savepoints.getIndex(name);
@@ -2348,6 +2373,10 @@ public class Session implements SessionInterface {
 
     public synchronized Object getAttribute(int id) {
 
+        if (id == Attributes.INFO_CATALOG) {
+            checkOpen();
+        }
+
         switch (id) {
 
             case Attributes.INFO_ISOLATION :
@@ -2532,9 +2561,12 @@ public class Session implements SessionInterface {
 
     public Result cancel(Result result) {
 
-        if (result.getType() == ResultConstants.SQLCANCEL) {
+        Database db = database;
+
+        // null when the session has been closed
+        if (db != null && result.getType() == ResultConstants.SQLCANCEL) {
             if (result.getSessionRandomID() == randomId) {
-                database.txManager.resetSession(
+                db.txManager.resetSession(
                     this,
                     this,
                     TransactionManager.resetSessionStatement);

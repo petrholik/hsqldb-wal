@@ -2620,7 +2620,9 @@ public class JDBCConnection implements Connection {
         if (this.isInternal) {
             return true;
         } else if (!this.isNetConn) {
-            return !this.isClosed();
+
+            // the session may have been closed by another one
+            return !this.isClosed() && !sessionProxy.isClosed();
         } else if (this.isClosed()) {
             return false;
         }
