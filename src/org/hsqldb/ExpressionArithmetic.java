@@ -798,6 +798,17 @@ public class ExpressionArithmetic extends Expression {
                     }
                 }
 
+                if (dataType.isArrayType()) {
+                    a = dataType.convertToType(
+                        session,
+                        a,
+                        nodes[LEFT].dataType);
+                    b = dataType.convertToType(
+                        session,
+                        b,
+                        nodes[RIGHT].dataType);
+                }
+
                 return dataType.concat(session, a, b);
 
             default :

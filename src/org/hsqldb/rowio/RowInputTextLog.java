@@ -232,16 +232,18 @@ public class RowInputTextLog extends RowInputBase implements RowInputInterface {
     }
 
     protected Integer readSmallint() {
-        readNumberField(Type.SQL_SMALLINT);
-
-        return (Integer) value;
+        return readInteger();
     }
 
+    /**
+     * An array that was concatenated by an older version can have elements of
+     * another number type.
+     */
     protected Integer readInteger() {
 
         readNumberField(Type.SQL_INTEGER);
 
-        if (value instanceof Long) {
+        if (value != null && !(value instanceof Integer)) {
             value = Type.SQL_INTEGER.convertToDefaultType(null, value);
         }
 
@@ -292,6 +294,10 @@ public class RowInputTextLog extends RowInputBase implements RowInputInterface {
             }
 
             value = Double.valueOf(i);
+        }
+
+        if (!(value instanceof Double)) {
+            value = Type.SQL_DOUBLE.convertToDefaultType(null, value);
         }
 
         return (Double) value;

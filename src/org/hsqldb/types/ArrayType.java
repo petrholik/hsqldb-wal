@@ -448,7 +448,7 @@ public class ArrayType extends Type {
             card = ArrayType.defaultLargeArrayCardinality;
         }
 
-        return new ArrayType(dataType, (int) card);
+        return new ArrayType(type.dataType, (int) card);
     }
 
     public int cardinality(Session session, Object a) {
@@ -460,6 +460,9 @@ public class ArrayType extends Type {
         return ((Object[]) a).length;
     }
 
+    /**
+     * The elements of both arrays must have the element type of this type.
+     */
     public Object concat(Session session, Object a, Object b) {
 
         if (a == null || b == null) {
