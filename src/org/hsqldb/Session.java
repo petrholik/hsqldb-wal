@@ -334,7 +334,7 @@ public class Session implements SessionInterface {
 
         if (!isInMidTransaction()) {
             isolationLevel      = isolationLevelDefault;
-            isReadOnlyIsolation = level == SessionInterface.TX_READ_UNCOMMITTED;
+            isReadOnlyIsolation = false;
         }
     }
 
@@ -347,9 +347,10 @@ public class Session implements SessionInterface {
             throw Error.error(ErrorCode.X_25001);
         }
 
-        if (level == SessionInterface.TX_READ_UNCOMMITTED) {
-            level               = SessionInterface.TX_READ_COMMITTED;
-            isReadOnlyIsolation = true;
+        isReadOnlyIsolation = level == SessionInterface.TX_READ_UNCOMMITTED;
+
+        if (isReadOnlyIsolation) {
+            level = SessionInterface.TX_READ_COMMITTED;
         }
 
         isolationLevel = level;
