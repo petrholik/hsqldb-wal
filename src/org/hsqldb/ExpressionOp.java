@@ -530,7 +530,7 @@ public class ExpressionOp extends Expression {
                             && (!dataType.isLobType()
                                 || node.valueData == null)) {
                         setAsConstantValue(session, parent);
-                    } else if (node.opType == OpTypes.DYNAMIC_PARAM) {
+                    } else if (node.isUnresolvedParam()) {
                         node.dataType = dataType;
                     }
                 } else {

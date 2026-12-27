@@ -6780,6 +6780,10 @@ public class ParserDQL extends ParserBase {
         // with a format the parameter has another type
         if (e.isUnresolvedParam() && template == null) {
             e.setDataType(session, typeObject);
+
+            if (hasLimits(typeObject)) {
+                e = new ExpressionOp(e, typeObject, null);
+            }
         } else {
             e = new ExpressionOp(e, typeObject, template);
         }
@@ -6830,6 +6834,10 @@ public class ParserDQL extends ParserBase {
 
         if (e.isUnresolvedParam()) {
             e.setDataType(session, typeObject);
+
+            if (hasLimits(typeObject)) {
+                e = new ExpressionOp(e, typeObject);
+            }
         } else {
             e = new ExpressionOp(e, typeObject);
         }
@@ -6837,6 +6845,36 @@ public class ParserDQL extends ParserBase {
         readThis(Tokens.CLOSEBRACKET);
 
         return e;
+    }
+
+    /**
+     * Returns false if a parameter of this type always has a value that fits
+     * the type. The values of the other types can be too long and a domain can
+     * have constraints.
+     */
+    private static boolean hasLimits(Type type) {
+
+        if (type.isDomainType()) {
+            return true;
+        }
+
+        switch (type.typeCode) {
+
+            case Types.SQL_BOOLEAN :
+            case Types.TINYINT :
+            case Types.SQL_SMALLINT :
+            case Types.SQL_INTEGER :
+            case Types.SQL_BIGINT :
+            case Types.SQL_REAL :
+            case Types.SQL_FLOAT :
+            case Types.SQL_DOUBLE :
+            case Types.SQL_GUID :
+            case Types.OTHER :
+                return false;
+
+            default :
+                return true;
+        }
     }
 
     /**
