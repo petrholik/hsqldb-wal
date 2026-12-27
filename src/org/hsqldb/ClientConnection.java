@@ -107,8 +107,6 @@ public class ClientConnection implements SessionInterface, Cloneable {
     protected long               randomID;
 
     //
-    private boolean           isReadOnlyDefault = false;
-    private boolean           isAutoCommit      = true;
     private TimeZone          timeZone;
     private Scanner           scanner;
     private Calendar          calendar;
@@ -371,10 +369,6 @@ public class ClientConnection implements SessionInterface, Cloneable {
 
         switch (id) {
 
-            case Attributes.INFO_AUTOCOMMIT :
-                isAutoCommit = (Boolean) data[AttributePos.INFO_BOOLEAN];
-                break;
-
             case Attributes.INFO_TIMEZONE :
                 String zoneID = (String) data[AttributePos.INFO_VARCHAR];
 
@@ -472,44 +466,38 @@ public class ClientConnection implements SessionInterface, Cloneable {
 
         Object info = getAttribute(Attributes.INFO_CONNECTION_READONLY);
 
-        isReadOnlyDefault = ((Boolean) info).booleanValue();
-
-        return isReadOnlyDefault;
+        return ((Boolean) info).booleanValue();
     }
 
+    /**
+     * Always sent to the server. The mode may have been changed by an SQL
+     * statement or by a reset of the session.
+     */
     public synchronized void setReadOnlyDefault(boolean mode) {
-
-        if (mode != isReadOnlyDefault) {
-            setAttribute(
-                Attributes.INFO_CONNECTION_READONLY,
-                mode
-                ? Boolean.TRUE
-                : Boolean.FALSE);
-
-            isReadOnlyDefault = mode;
-        }
+        setAttribute(
+            Attributes.INFO_CONNECTION_READONLY,
+            mode
+            ? Boolean.TRUE
+            : Boolean.FALSE);
     }
 
     public synchronized boolean isAutoCommit() {
 
         Object info = getAttribute(Attributes.INFO_AUTOCOMMIT);
 
-        isAutoCommit = ((Boolean) info).booleanValue();
-
-        return isAutoCommit;
+        return ((Boolean) info).booleanValue();
     }
 
+    /**
+     * Always sent to the server. The mode may have been changed by an SQL
+     * statement or by a reset of the session.
+     */
     public synchronized void setAutoCommit(boolean mode) {
-
-        if (mode != isAutoCommit) {
-            setAttribute(
-                Attributes.INFO_AUTOCOMMIT,
-                mode
-                ? Boolean.TRUE
-                : Boolean.FALSE);
-
-            isAutoCommit = mode;
-        }
+        setAttribute(
+            Attributes.INFO_AUTOCOMMIT,
+            mode
+            ? Boolean.TRUE
+            : Boolean.FALSE);
     }
 
     public synchronized void setIsolationDefault(int level) {

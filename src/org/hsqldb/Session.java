@@ -2418,7 +2418,7 @@ public class Session implements SessionInterface {
                 break;
 
             case Attributes.INFO_CONNECTION_READONLY :
-                data[AttributePos.INFO_BOOLEAN] = sessionContext.isReadOnly;
+                data[AttributePos.INFO_BOOLEAN] = isReadOnlyDefault;
                 break;
 
             case Attributes.INFO_CATALOG :
