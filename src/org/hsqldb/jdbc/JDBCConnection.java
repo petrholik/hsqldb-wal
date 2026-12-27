@@ -3741,7 +3741,7 @@ public class JDBCConnection implements Connection {
 
             this.sessionProxy.resetSession();
         } catch (HsqlException e) {
-            throw JDBCUtil.sqlException(ErrorCode.X_08006, e.getMessage(), e);
+            throw JDBCUtil.sqlException(e);
         }
     }
 

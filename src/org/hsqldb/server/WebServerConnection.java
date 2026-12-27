@@ -391,13 +391,7 @@ class WebServerConnection implements Runnable {
                         if (randomID == session.getRandomId()) {
                             resultIn.readLobResults(session, dataIn);
 
-                            if (type == ResultConstants.RESETSESSION) {
-                                session.resetSession();
-
-                                resultOut = Result.updateZeroResult;
-                            } else {
-                                resultOut = session.execute(resultIn);
-                            }
+                            resultOut = session.execute(resultIn);
                         } else {
                             resultOut = Result.newErrorResult(
                                 Error.error(

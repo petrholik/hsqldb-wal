@@ -595,6 +595,8 @@
     longer exist, all open result sets are closed and temporary tables cleared.
     A connection returned to a <classname>JDBCPool</classname> or to another
     pool that uses the pooled connections of HyperSQL is reset in the same way.
+    A <classname>JDBCPool</classname> replaces the connections that are lost,
+    for example because the server was restarted.
     This statement cannot be executed in a routine. When RESULT SETS is
     specified, all currently open result sets are closed and the resources are
     released. When TABLE DATA is specified, the data in all temporary tables is

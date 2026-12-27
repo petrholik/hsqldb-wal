@@ -384,13 +384,6 @@ class ServerConnection implements Runnable {
                 break;
             }
 
-            case ResultConstants.RESETSESSION : {
-                session.resetSession();
-
-                resultOut = Result.updateZeroResult;
-                break;
-            }
-
             case ResultConstants.EXECUTE_INVALID : {
                 resultOut = Result.newErrorResult(
                     Error.error(ErrorCode.X_07502));

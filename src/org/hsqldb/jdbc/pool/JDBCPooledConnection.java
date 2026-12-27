@@ -34,6 +34,8 @@ package org.hsqldb.jdbc.pool;
 import java.sql.Connection;
 import java.sql.SQLException;
 
+import java.util.concurrent.Executor;
+
 import javax.sql.ConnectionEvent;
 import javax.sql.ConnectionEventListener;
 import javax.sql.PooledConnection;
@@ -102,11 +104,29 @@ public class JDBCPooledConnection
     // ------------------------ internal implementation ------------------------
     synchronized public void connectionClosed() {
 
-        ConnectionEvent event = new ConnectionEvent(this);
-
         userConnection = null;
 
-        reset();
+        // already closed by the user of this object
+        if (connection == null) {
+            isInUse = false;
+
+            return;
+        }
+
+        try {
+            connection.reset();
+        } catch (SQLException e) {
+
+            // it is lost and cannot be used again
+            connectionErrorOccurred(e);
+
+            return;
+        }
+
+        isInUse   = false;
+        idleStart = System.nanoTime();
+
+        ConnectionEvent event = new ConnectionEvent(this);
 
         for (int i = 0; i < listeners.size(); i++) {
             ConnectionEventListener connectionEventListener = listeners.get(i);
@@ -190,6 +210,53 @@ public class JDBCPooledConnection
         isInUse = false;
     }
 
+    /**
+     * Returns false if the physical connection was lost while it was not in
+     * use. A server is asked only when the connection was last used more than a
+     * moment ago.
+     *
+     * @return whether the connection can be used again
+     */
+    synchronized public boolean isUsable() {
+
+        try {
+            return connection.isNetwork()
+                   && System.nanoTime() - idleStart < IDLE_LIMIT
+                   || connection.isValid(VALIDATION_TIMEOUT);
+        } catch (SQLException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Closes the physical connection without waiting for the server. No event
+     * is fired.
+     */
+    public void abort() {
+
+        try {
+            connection.abort(new Executor() {
+
+                public void execute(Runnable command) {
+                    command.run();
+                }
+            });
+        } catch (SQLException e) {
+
+            // it is closed in any case
+        }
+    }
+
+    // in nanoseconds
+    private static final long IDLE_LIMIT = 500000000L;
+
+    // in seconds
+    private static final int VALIDATION_TIMEOUT = 5;
+
+    // when it was returned by the last user
+    private long idleStart = System.nanoTime();
+
+    //
     protected OrderedHashSet<ConnectionEventListener> listeners =
         new OrderedHashSet<>();
     protected JDBCConnection connection;

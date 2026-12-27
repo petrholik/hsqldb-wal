@@ -109,7 +109,14 @@ public class JDBCPool
                 if (states.compareAndSet(i,
                                          RefState.available,
                                          RefState.allocated)) {
-                    return connections[i].getConnection();
+                    JDBCPooledConnection connection = connections[i];
+
+                    if (connection.isUsable()) {
+                        return connection.getConnection();
+                    }
+
+                    // lost since it was returned, a new one takes its place
+                    discard(i, connection);
                 }
 
                 if (states.compareAndSet(i,
@@ -271,13 +278,21 @@ public class JDBCPool
         for (int i = 0; i < connections.length; i++) {
             if (connections[i] == connection) {
                 states.set(i, RefState.allocated);
-
-                connections[i] = null;
-
-                states.set(i, RefState.empty);
+                discard(i, connections[i]);
                 break;
             }
         }
+    }
+
+    /**
+     * Removes a lost connection which is marked as allocated.
+     */
+    private void discard(int i, JDBCPooledConnection connection) {
+
+        connections[i] = null;
+
+        states.set(i, RefState.empty);
+        connection.abort();
     }
 
     public void statementClosed(StatementEvent event) {}

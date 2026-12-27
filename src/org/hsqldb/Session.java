@@ -793,9 +793,7 @@ public class Session implements SessionInterface {
      */
     public synchronized void resetSession() {
 
-        if (isClosed) {
-            return;
-        }
+        checkOpen();
 
         rollbackNoCheck(false);
         sessionData.closeAllNavigators();
@@ -1464,6 +1462,12 @@ public class Session implements SessionInterface {
                 result = performPostExecute(cmd, result);
 
                 return result;
+            }
+
+            case ResultConstants.RESETSESSION : {
+                resetSession();
+
+                return Result.updateZeroResult;
             }
 
             case ResultConstants.CLOSE_RESULT : {
