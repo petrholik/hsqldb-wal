@@ -1399,21 +1399,22 @@ public class ExpressionLogical extends Expression {
 
         if (nodes[b].dataType.isCharacterType()) {
             if (nodes[b].opType == OpTypes.VALUE) {
+                Object value = nodes[b].valueData;
+                Type   type  = nodes[a].dataType;
+
                 try {
-                    nodes[b].valueData = nodes[a].dataType.castToType(
-                        session,
-                        nodes[b].valueData,
-                        nodes[b].dataType);
-                    nodes[b].dataType = nodes[a].dataType;
+                    value = type.castToType(session, value, nodes[b].dataType);
                 } catch (HsqlException e) {
-                    if (nodes[a].dataType == Type.SQL_DATE) {
-                        nodes[b].valueData = Type.SQL_TIMESTAMP.castToType(
-                            session,
-                            nodes[b].valueData,
-                            nodes[b].dataType);
-                        nodes[b].dataType = Type.SQL_TIMESTAMP;
+                    if (type != Type.SQL_DATE) {
+                        return true;
                     }
+
+                    type  = Type.SQL_TIMESTAMP;
+                    value = type.castToType(session, value, nodes[b].dataType);
                 }
+
+                // BETWEEN uses the same constant in another comparison
+                nodes[b] = new ExpressionValue(value, type);
 
                 return true;
             } else {
