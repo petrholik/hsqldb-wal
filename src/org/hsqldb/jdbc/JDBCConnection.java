@@ -1035,8 +1035,10 @@ public class JDBCConnection implements Connection {
         connProperties = null;
 
         if (isPooled) {
-            if (poolEventListener != null) {
-                poolEventListener.connectionClosed();
+            JDBCConnectionEventListener listener = poolEventListener;
+
+            if (listener != null) {
+                listener.connectionClosed();
 
                 poolEventListener = null;
             }
@@ -3742,6 +3744,18 @@ public class JDBCConnection implements Connection {
             this.sessionProxy.resetSession();
         } catch (HsqlException e) {
             throw JDBCUtil.sqlException(e);
+        }
+    }
+
+    /**
+     * Closes the connection object that was given to the user of a pooled
+     * connection. No event is fired. This does not wait for a statement that
+     * another thread executes.
+     */
+    public void closeUserConnection() {
+
+        if (isPooled && setClosed()) {
+            poolEventListener = null;
         }
     }
 

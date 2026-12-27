@@ -38,9 +38,9 @@ import java.sql.SQLException;
 import java.sql.SQLFeatureNotSupportedException;
 import java.sql.Wrapper;
 
-import java.util.Arrays;
 import java.util.Properties;
 import java.util.concurrent.atomic.AtomicIntegerArray;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 
 import javax.naming.NamingException;
 import javax.naming.Reference;
@@ -163,14 +163,18 @@ public class JDBCPool
             if (states.compareAndSet(i,
                                      RefState.available,
                                      RefState.allocated)) {
-                JDBCPooledConnection connection = connections[i];
+                JDBCPooledConnection connection = connections.get(i);
 
-                if (connection.isUsable()) {
-                    return connection.getConnection();
+                // null when the pool has just been closed
+                if (connection == null) {
+                    states.set(i, RefState.empty);
+                } else if (connection.isUsable()) {
+                    return getUserConnection(i, connection);
+                } else {
+
+                    // lost since it was returned, a new one takes its place
+                    discard(i, connection);
                 }
-
-                // lost since it was returned, a new one takes its place
-                discard(i, connection);
             }
         }
 
@@ -199,13 +203,28 @@ public class JDBCPool
 
                 connection.addConnectionEventListener(this);
                 connection.addStatementEventListener(this);
-                connections[i] = connection;
+                connections.set(i, connection);
 
-                return connection.getConnection();
+                return getUserConnection(i, connection);
             }
         }
 
         return null;
+    }
+
+    private Connection getUserConnection(
+            int i,
+            JDBCPooledConnection connection)
+            throws SQLException {
+
+        // the pool may be closed by another thread at any time
+        if (closed) {
+            discard(i, connection);
+        }
+
+        checkOpen();
+
+        return connection.getConnection();
     }
 
     private void checkOpen() throws SQLException {
@@ -347,7 +366,7 @@ public class JDBCPool
                               Integer.toString(source.loginTimeout)));
         ref.add(
             new StringRefAddr("poolSize",
-                              Integer.toString(connections.length)));
+                              Integer.toString(connections.length())));
 
         return ref;
     }
@@ -357,8 +376,8 @@ public class JDBCPool
 
         PooledConnection connection = (PooledConnection) event.getSource();
 
-        for (int i = 0; i < connections.length; i++) {
-            if (connections[i] == connection) {
+        for (int i = 0; i < connections.length(); i++) {
+            if (connections.get(i) == connection) {
                 states.set(i, RefState.available);
                 break;
             }
@@ -369,8 +388,8 @@ public class JDBCPool
 
         PooledConnection connection = (PooledConnection) event.getSource();
 
-        for (int i = 0; i < connections.length; i++) {
-            if (connections[i] == connection) {
+        for (int i = 0; i < connections.length(); i++) {
+            if (connections.get(i) == connection) {
                 states.set(i, RefState.allocated);
                 discard(i, (JDBCPooledConnection) connection);
                 break;
@@ -383,7 +402,7 @@ public class JDBCPool
      */
     private void discard(int i, JDBCPooledConnection connection) {
 
-        connections[i] = null;
+        connections.set(i, null);
         states.set(i, RefState.empty);
         connection.abort();
     }
@@ -485,7 +504,7 @@ public class JDBCPool
      * @return the description
      */
     public String getDescription() {
-        return "org.hsqldb.jdbc.JDBCPool max size " + connections.length;
+        return "org.hsqldb.jdbc.JDBCPool max size " + connections.length();
     }
 
     /**
@@ -646,13 +665,15 @@ public class JDBCPool
      */
     public JDBCPool(int size) {
         source      = new JDBCPooledDataSource();
-        connections = new JDBCPooledConnection[size];
+        connections = new AtomicReferenceArray<>(size);
         states      = new AtomicIntegerArray(size);
     }
 
     /**
      * Closes the pool immediately. Waits the given number of seconds before
-     * closing all existing connections in the pool.
+     * closing all existing connections in the pool. The connections that are
+     * still in use then are aborted: their current transactions are rolled
+     * back, also while a statement is executed.
      *
      * @param wait int number of seconds to wait before closing the connections, maximum 60 seconds
      * @throws SQLException on any error
@@ -669,17 +690,34 @@ public class JDBCPool
 
         closed = true;
 
-        try {
-            Thread.sleep(1000 * wait);
-        } catch (Throwable t) {}
+        boolean isInterrupted = false;
 
-        for (int i = 0; i < connections.length; i++) {
-            if (connections[i] != null) {
-                connections[i].release();
+        try {
+            Thread.sleep(1000L * wait);
+        } catch (InterruptedException e) {
+            isInterrupted = true;
+        }
+
+        // first those in use, which may wait for each other
+        for (int i = 0; i < connections.length(); i++) {
+            JDBCPooledConnection connection = connections.get(i);
+
+            if (connection != null && states.get(i) != RefState.available) {
+                connection.abort();
             }
         }
 
-        Arrays.fill(connections, null);
+        for (int i = 0; i < connections.length(); i++) {
+            JDBCPooledConnection connection = connections.getAndSet(i, null);
+
+            if (connection != null) {
+                connection.release();
+            }
+        }
+
+        if (isInterrupted) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     // ------------------------ internal ------------------------
@@ -697,8 +735,8 @@ public class JDBCPool
     private static final int RETRY_INTERVAL = 100;
 
     //
-    AtomicIntegerArray     states;
-    JDBCPooledConnection[] connections;
-    JDBCPooledDataSource   source;
-    volatile boolean       closed;
+    AtomicIntegerArray                         states;
+    AtomicReferenceArray<JDBCPooledConnection> connections;
+    JDBCPooledDataSource                       source;
+    volatile boolean                           closed;
 }

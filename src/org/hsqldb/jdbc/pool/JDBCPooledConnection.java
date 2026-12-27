@@ -43,6 +43,7 @@ import javax.sql.StatementEventListener;
 
 import org.hsqldb.jdbc.JDBCConnection;
 import org.hsqldb.jdbc.JDBCConnectionEventListener;
+import org.hsqldb.jdbc.JDBCUtil;
 import org.hsqldb.lib.OrderedHashSet;
 
 /**
@@ -69,6 +70,10 @@ public class JDBCPooledConnection
 
     synchronized public Connection getConnection() throws SQLException {
 
+        if (connection == null) {
+            throw JDBCUtil.connectionClosedException();
+        }
+
         if (isInUse) {
             throw new SQLException("Connection in use");
         }
@@ -80,21 +85,22 @@ public class JDBCPooledConnection
     }
 
     public void close() throws SQLException {
-
-        if (connection != null) {
-            connection.closeFully();
-
-            this.connection = null;
-        }
+        release();
     }
 
     public void addConnectionEventListener(ConnectionEventListener listener) {
-        listeners.add(listener);
+
+        synchronized (listeners) {
+            listeners.add(listener);
+        }
     }
 
     public void removeConnectionEventListener(
             ConnectionEventListener listener) {
-        listeners.remove(listener);
+
+        synchronized (listeners) {
+            listeners.remove(listener);
+        }
     }
 
     public void addStatementEventListener(StatementEventListener listener) {}
@@ -102,19 +108,26 @@ public class JDBCPooledConnection
     public void removeStatementEventListener(StatementEventListener listener) {}
 
     // ------------------------ internal implementation ------------------------
-    synchronized public void connectionClosed() {
+    // the lock of this object is never held while the session, the listeners or
+    // the connection object of the user are called, as these have own locks
+    public void connectionClosed() {
 
-        userConnection = null;
+        JDBCConnection physical;
 
-        // already closed by the user of this object
-        if (connection == null) {
-            isInUse = false;
+        synchronized (this) {
+            userConnection = null;
+            physical       = connection;
 
-            return;
+            // already closed by the user of this object
+            if (physical == null) {
+                isInUse = false;
+
+                return;
+            }
         }
 
         try {
-            connection.reset();
+            physical.reset();
         } catch (SQLException e) {
 
             // it is lost and cannot be used again
@@ -123,29 +136,61 @@ public class JDBCPooledConnection
             return;
         }
 
-        isInUse   = false;
-        idleStart = System.nanoTime();
+        synchronized (this) {
+            isInUse   = false;
+            idleStart = System.nanoTime();
+        }
 
         ConnectionEvent event = new ConnectionEvent(this);
 
-        for (int i = 0; i < listeners.size(); i++) {
-            ConnectionEventListener connectionEventListener = listeners.get(i);
-
-            connectionEventListener.connectionClosed(event);
+        for (ConnectionEventListener listener : getListeners()) {
+            listener.connectionClosed(event);
         }
     }
 
-    synchronized public void connectionErrorOccurred(SQLException e) {
-
-        ConnectionEvent event = new ConnectionEvent(this, e);
+    public void connectionErrorOccurred(SQLException e) {
 
         reset();
 
-        for (int i = 0; i < listeners.size(); i++) {
-            ConnectionEventListener connectionEventListener = listeners.get(i);
+        ConnectionEvent event = new ConnectionEvent(this, e);
 
-            connectionEventListener.connectionErrorOccurred(event);
+        for (ConnectionEventListener listener : getListeners()) {
+            listener.connectionErrorOccurred(event);
         }
+    }
+
+    private ConnectionEventListener[] getListeners() {
+
+        synchronized (listeners) {
+            return listeners.toArray(
+                new ConnectionEventListener[listeners.size()]);
+        }
+    }
+
+    /**
+     * Closes the connection object of the user and returns the physical
+     * connection.
+     */
+    private JDBCConnection closeUserConnection(boolean isLast) {
+
+        JDBCConnection physical;
+        JDBCConnection user;
+
+        synchronized (this) {
+            physical       = connection;
+            user           = userConnection;
+            userConnection = null;
+
+            if (isLast) {
+                connection = null;
+            }
+        }
+
+        if (user != null) {
+            user.closeUserConnection();
+        }
+
+        return physical;
     }
 
     /**
@@ -161,53 +206,38 @@ public class JDBCPooledConnection
     /**
      * Force close the userConnection, no close event is fired.
      */
-    synchronized public void reset() {
+    public void reset() {
 
-        if (userConnection != null) {
+        JDBCConnection physical = closeUserConnection(false);
 
-            // userConnection is already closed in normal use
+        if (physical != null) {
             try {
-                userConnection.close();
+                physical.reset();
             } catch (SQLException e) {
 
                 // check connection problems
             }
         }
 
-        try {
-            connection.reset();
-        } catch (SQLException e) {
-
-            // check connection problems
+        synchronized (this) {
+            isInUse = false;
         }
-
-        isInUse = false;
     }
 
     /**
      * Force close the userConnection, and connection, no close event is fired.
      */
-    synchronized public void release() {
+    public void release() {
 
-        if (userConnection != null) {
+        JDBCConnection physical = closeUserConnection(true);
 
-            // userConnection is already closed in normal use
-            try {
-                userConnection.close();
-            } catch (SQLException e) {
-
-                // check connection problems
-            }
+        if (physical != null) {
+            physical.closeFully();
         }
 
-        try {
-            connection.close();
-        } catch (SQLException e) {
-
-            // check connection problems
+        synchronized (this) {
+            isInUse = false;
         }
-
-        isInUse = false;
     }
 
     /**
@@ -217,12 +247,23 @@ public class JDBCPooledConnection
      *
      * @return whether the connection can be used again
      */
-    synchronized public boolean isUsable() {
+    public boolean isUsable() {
+
+        JDBCConnection physical;
+        long           idleTime;
+
+        synchronized (this) {
+            physical = connection;
+            idleTime = System.nanoTime() - idleStart;
+        }
+
+        if (physical == null) {
+            return false;
+        }
 
         try {
-            return connection.isNetwork()
-                   && System.nanoTime() - idleStart < IDLE_LIMIT
-                   || connection.isValid(VALIDATION_TIMEOUT);
+            return physical.isNetwork() && idleTime < IDLE_LIMIT
+                   || physical.isValid(VALIDATION_TIMEOUT);
         } catch (SQLException e) {
             return false;
         }
@@ -234,8 +275,14 @@ public class JDBCPooledConnection
      */
     public void abort() {
 
+        JDBCConnection physical = closeUserConnection(true);
+
+        if (physical == null) {
+            return;
+        }
+
         try {
-            connection.abort(new Executor() {
+            physical.abort(new Executor() {
 
                 public void execute(Runnable command) {
                     command.run();
