@@ -148,10 +148,18 @@ public class StatementProcedure extends StatementDMQL {
         Object[] data = getArgsArray();
 
         for (int i = 0; i < arguments.length; i++) {
-            Expression e = arguments[i];
+            Expression   e     = arguments[i];
+            ColumnSchema param = procedure.getParameter(i);
+
+            // an OUT parameter begins as null, the argument can still have
+            // the value that was returned by the previous call
+            if (param.getParameterMode()
+                    == SchemaObject.ParameterModes.PARAM_OUT) {
+                continue;
+            }
 
             if (e != null) {
-                Type   targetType = procedure.getParameter(i).getDataType();
+                Type   targetType = param.getDataType();
                 Object value      = e.getValue(session);
 
                 data[i] = targetType.convertToType(
