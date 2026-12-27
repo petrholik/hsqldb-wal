@@ -786,6 +786,34 @@ public class SchemaManager {
         }
     }
 
+    /**
+     * The replay of the .log does not generate the same names of constraints
+     * as before. When a constraint gets the name of another one, the other
+     * one has not had this name, and it is changed.
+     */
+    private void changeGeneratedName(Schema schema, HsqlName name) {
+
+        if (name.type != SchemaObject.CONSTRAINT
+                || database.getState() != Database.DATABASE_OPENING
+                || !name.isReservedName()) {
+            return;
+        }
+
+        HsqlName other = schema.constraintLookup.getName(name.name);
+
+        if (other != null && other != name) {
+            String prefix = other.name.substring(4, other.name.indexOf('_', 4));
+
+            schema.renameObject(
+                other,
+                database.nameManager.newAutoName(
+                    prefix,
+                    schema.getName(),
+                    other.parent,
+                    SchemaObject.CONSTRAINT));
+        }
+    }
+
     public void checkSchemaObjectNotExists(HsqlName name) {
 
         readLock.lock();
@@ -793,6 +821,7 @@ public class SchemaManager {
         try {
             Schema schema = schemaMap.get(name.schema.name);
 
+            changeGeneratedName(schema, name);
             schema.checkObjectNotExists(name);
         } finally {
             readLock.unlock();
@@ -2566,6 +2595,7 @@ public class SchemaManager {
                 }
             }
 
+            changeGeneratedName(schema, name);
             schema.addSchemaObject(database.nameManager, object, false);
             addReferencesFrom(object);
         } finally {
@@ -2866,6 +2896,7 @@ public class SchemaManager {
 
             Schema schema = schemaMap.get(name.schema.name);
 
+            changeGeneratedName(schema, newName);
             schema.renameObject(name, newName);
         } finally {
             writeLock.unlock();

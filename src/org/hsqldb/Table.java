@@ -532,7 +532,6 @@ public class Table extends TableBase implements SchemaObject {
 
                 // the first one is written with the column
                 if (c.isNotNull()
-                        && !c.getName().isReservedName()
                         && c != getNotNullConstraintForColumn(
                             c.notNullColumnIndex)) {
                     d = c.getCheckDefinitionSQL();

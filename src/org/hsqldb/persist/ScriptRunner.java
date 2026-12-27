@@ -35,6 +35,7 @@ import java.io.EOFException;
 
 import org.hsqldb.Database;
 import org.hsqldb.HsqlNameManager.HsqlName;
+import org.hsqldb.LoggedNames;
 import org.hsqldb.Row;
 import org.hsqldb.Session;
 import org.hsqldb.Statement;
@@ -176,6 +177,10 @@ public class ScriptRunner {
                         current.sessionData.readDefaultLobIds(sqlStatement);
 
                         try {
+                            sqlStatement = LoggedNames.setNames(
+                                current,
+                                sqlStatement);
+
                             Statement cs = current.compileStatement(
                                 sqlStatement);
 

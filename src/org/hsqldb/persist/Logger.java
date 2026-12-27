@@ -44,6 +44,7 @@ import org.hsqldb.Database;
 import org.hsqldb.DatabaseManager;
 import org.hsqldb.DatabaseType;
 import org.hsqldb.HsqlNameManager.HsqlName;
+import org.hsqldb.LoggedNames;
 import org.hsqldb.NumberSequence;
 import org.hsqldb.Row;
 import org.hsqldb.Session;
@@ -1046,7 +1047,10 @@ public class Logger implements EventLogInterface {
      * the specified Session object.
      */
     public void writeOtherStatement(Session session, String statement) {
-        writeOtherStatement(session, statement, null);
+        writeOtherStatement(
+            session,
+            LoggedNames.getStatement(statement, null),
+            null);
     }
 
     /**

@@ -70,9 +70,9 @@ public class StatementSchema extends Statement {
     private static final Result grantedNothingResult =
         Result.newUpdateCountResult(0);
 
-    // IF NOT EXISTS has found the table, there is nothing to log
-    private static final Result tableExistsResult = Result.newUpdateCountResult(
-        0);
+    // IF NOT EXISTS has found the object, there is nothing to log
+    private static final Result objectExistsResult =
+        Result.newUpdateCountResult(0);
 
     // CREATE TABLE ... AS (query)
     boolean isTableFromQuery;
@@ -316,6 +316,7 @@ public class StatementSchema extends Statement {
     public Result execute(Session session) {
 
         Result result;
+        String comment = null;
 
         // the parts of a statement are not logged, but the statement is
         if (isLogged
@@ -325,6 +326,10 @@ public class StatementSchema extends Statement {
         }
 
         try {
+            if (isLogged && !session.isProcessingLog()) {
+                comment = getNameComment(session);
+            }
+
             result = getResult(session);
         } catch (Throwable t) {
             result = Result.newErrorResult(t, getSQL());
@@ -352,8 +357,8 @@ public class StatementSchema extends Statement {
 
             if (isLogged
                     && result != grantedNothingResult
-                    && result != tableExistsResult) {
-                logStatement(session);
+                    && result != objectExistsResult) {
+                logStatement(session, comment);
             }
         } catch (Throwable e) {
             return Result.newErrorResult(e, sql);
@@ -386,10 +391,35 @@ public class StatementSchema extends Statement {
     }
 
     /**
+     * Returns a comment which says which constraint the statement drops or
+     * renames when its name is a generated one, or null.
+     */
+    private String getNameComment(Session session) {
+
+        switch (type) {
+
+            case StatementTypes.DROP_CONSTRAINT :
+            case StatementTypes.RENAME_OBJECT :
+                return LoggedNames.getComment(session, (HsqlName) arguments[0]);
+
+            case StatementTypes.ALTER_DOMAIN :
+                return ((Integer) arguments[0]).intValue()
+                       == StatementTypes.DROP_CONSTRAINT
+                       ? LoggedNames.getComment(
+                           session,
+                           (HsqlName) arguments[2])
+                       : null;
+
+            default :
+                return null;
+        }
+    }
+
+    /**
      * Logs the statement, with the rows that its replay would not make again.
      * For a table made from a query, this is its definition with all its rows.
      */
-    private void logStatement(Session session) {
+    private void logStatement(Session session, String comment) {
 
         LoggedRows rows   = session.sessionData.loggedRows;
         Logger     logger = session.database.logger;
@@ -416,7 +446,7 @@ public class StatementSchema extends Statement {
             session,
             isTableFromQuery
             ? ((Table) arguments[0]).getSQL()
-            : sql,
+            : LoggedNames.getStatement(sql, comment),
             rows);
 
         session.sessionData.loggedRows = null;
@@ -705,8 +735,13 @@ public class StatementSchema extends Statement {
                                         c.getName().schema.name,
                                         c.getName().type);
 
-                                if (object != null) {
-                                    return Result.updateZeroResult;
+                                // in the replay, another constraint may have
+                                // been given the name
+                                if (object != null
+                                        && !(session.isProcessingLog()
+                                             && c.getName()
+                                                 .isReservedName())) {
+                                    return objectExistsResult;
                                 }
                             }
 
@@ -1681,7 +1716,7 @@ public class StatementSchema extends Statement {
                     setOrCheckObjectName(session, null, table.getName(), true);
                 } catch (HsqlException e) {
                     if (ifNotExists != null && ifNotExists.booleanValue()) {
-                        return tableExistsResult;
+                        return objectExistsResult;
                     } else {
                         return Result.newErrorResult(e, sql);
                     }
