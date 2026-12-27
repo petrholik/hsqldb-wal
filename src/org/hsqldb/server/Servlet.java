@@ -283,7 +283,7 @@ public class Servlet extends HttpServlet {
 
             if (type == ResultConstants.CONNECT) {
                 try {
-                    session = DatabaseManager.newSession(
+                    session = DatabaseManager.newNetworkSession(
                         dbType,
                         dbPath,
                         resultIn.getMainString(),

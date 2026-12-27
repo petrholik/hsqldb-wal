@@ -155,7 +155,25 @@ public class DatabaseManager {
     }
 
     /**
-     * Used by in-process connections and by Servlet
+     * Used by Servlet, whose clients get the results over the network
+     */
+    public static Session newNetworkSession(
+            String type,
+            String path,
+            String user,
+            String password,
+            HsqlProperties props,
+            TimeZone zone) {
+
+        Session session = newSession(type, path, user, password, props, zone);
+
+        session.isNetwork = true;
+
+        return session;
+    }
+
+    /**
+     * Used by in-process connections
      */
     public static Session newSession(
             String type,
