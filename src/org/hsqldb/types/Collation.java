@@ -658,11 +658,17 @@ public class Collation implements SchemaObject {
 
     public OrderedHashSet<HsqlName> getReferences() {
 
-        if (charset == null) {
-            return new OrderedHashSet<>();
-        } else {
-            return charset.getReferences();
+        OrderedHashSet<HsqlName> set = new OrderedHashSet<>();
+
+        if (charset != null) {
+            set.add(charset.getName());
         }
+
+        if (sourceName != null) {
+            set.add(sourceName);
+        }
+
+        return set;
     }
 
     public String getSQL() {
@@ -690,9 +696,15 @@ public class Collation implements SchemaObject {
 
         sb.append(' ')
           .append(Tokens.T_FROM)
-          .append(' ')
-          .append(sourceName.statementName)
           .append(' ');
+
+        if (SqlInvariants.INFORMATION_SCHEMA.equals(sourceName.schema.name)) {
+            sb.append(sourceName.statementName);
+        } else {
+            sb.append(sourceName.getSchemaQualifiedStatementName());
+        }
+
+        sb.append(' ');
 
         if (padSpace) {
             sb.append(Tokens.T_PAD).append(' ').append(Tokens.T_SPACE);

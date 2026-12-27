@@ -227,6 +227,9 @@ public class SchemaManager {
                 throw Error.error(ErrorCode.X_2B000);
             }
 
+            checkCollationReferences(schema, SchemaObject.CHARSET);
+            checkCollationReferences(schema, SchemaObject.COLLATION);
+
             Iterator<SchemaObject> sequenceIterator =
                 schema.schemaObjectIterator(
                     SchemaObject.SEQUENCE);
@@ -313,6 +316,41 @@ public class SchemaManager {
             }
         } finally {
             writeLock.unlock();
+        }
+    }
+
+    /**
+     * The strings of a column or a type of another schema are compared with the
+     * collation, so it cannot be dropped with its schema.
+     */
+    private void checkCollationReferences(Schema schema, int objectType) {
+
+        Iterator<SchemaObject> it = schema.schemaObjectIterator(objectType);
+
+        while (it.hasNext()) {
+            OrderedHashSet<HsqlName> set = getReferencesTo(it.next().getName());
+
+            for (int i = 0; i < set.size(); i++) {
+                HsqlName name = set.get(i);
+
+                if (name.schema == schema.getName()) {
+                    continue;
+                }
+
+                switch (name.type) {
+
+                    case SchemaObject.CHARSET :
+                    case SchemaObject.COLLATION :
+                    case SchemaObject.COLUMN :
+                    case SchemaObject.DOMAIN :
+                    case SchemaObject.TYPE :
+                        throw Error.error(
+                            ErrorCode.X_42502,
+                            name.getSchemaQualifiedStatementName());
+
+                    default :
+                }
+            }
         }
     }
 

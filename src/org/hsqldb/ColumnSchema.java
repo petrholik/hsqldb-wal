@@ -39,6 +39,7 @@ import org.hsqldb.error.HsqlException;
 import org.hsqldb.lib.Iterator;
 import org.hsqldb.lib.OrderedHashSet;
 import org.hsqldb.rights.Grantee;
+import org.hsqldb.types.Collation;
 import org.hsqldb.types.Type;
 import org.hsqldb.types.Types;
 
@@ -484,6 +485,24 @@ public class ColumnSchema extends ColumnBase implements SchemaObject {
             }
 
             references.add(name);
+        } else {
+            Type type = dataType;
+
+            while (type.isArrayType()) {
+                type = type.collectionBaseType();
+            }
+
+            Collation collation = type.getCollation();
+
+            if (collation != null
+                    && !SqlInvariants.isSchemaNameSystem(
+                        collation.getName())) {
+                if (references == null) {
+                    references = new OrderedHashSet<>();
+                }
+
+                references.add(collation.getName());
+            }
         }
 
         if (generatingExpression != null) {
