@@ -151,7 +151,8 @@ public class UuidTest extends TestCase {
 
         assertRefused("", true);
         assertRefused(uuid + "0", true);
-        assertRefused(" " + uuid, true);
+        // the function takes the text as it is, a conversion without spaces
+        assertRefused(" " + uuid, false);
         assertRefused(uuid.replace("-", ""), false);
         assertRefused("{" + uuid + "}", true);
         assertEquals("0", get("SELECT COUNT(*) FROM t"));
@@ -166,6 +167,7 @@ public class UuidTest extends TestCase {
                                        uuid.toUpperCase(Locale.ENGLISH) }) {
             assertEquals(lower, get("VALUES (UUID('" + s + "'))"));
             assertEquals(lower, get("VALUES (CAST('" + s + "' AS UUID))"));
+            assertEquals(lower, get("VALUES (CAST(' " + s + "  ' AS UUID))"));
         }
 
         assertEquals(lower, get("VALUES (UUID(X'" + hex + "'))"));

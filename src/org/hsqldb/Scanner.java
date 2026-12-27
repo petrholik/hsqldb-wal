@@ -2524,12 +2524,32 @@ public class Scanner {
         throw Error.error(ErrorCode.X_22018);
     }
 
+    /**
+     * Removes the spaces at both ends, for example those of a CHAR(n) value,
+     * from a text that is converted to another type.
+     */
+    private static String trimSpaces(String s) {
+
+        int start = 0;
+        int end   = s.length();
+
+        while (start < end && s.charAt(start) == ' ') {
+            start++;
+        }
+
+        while (start < end && s.charAt(end - 1) == ' ') {
+            end--;
+        }
+
+        return s.substring(start, end);
+    }
+
     public synchronized BinaryData convertToBinary(String s, boolean uuid) {
 
         boolean hi = true;
         byte    b  = 0;
 
-        reset(s);
+        reset(trimSpaces(s));
         resetState();
         byteOutputStream.reset(byteBuffer);
 
@@ -2586,7 +2606,7 @@ public class Scanner {
         BitMap map      = new BitMap(0, true);
         int    bitIndex = 0;
 
-        reset(s);
+        reset(trimSpaces(s));
         resetState();
         byteOutputStream.reset(byteBuffer);
 
@@ -2626,6 +2646,8 @@ public class Scanner {
         int          errorCode     = type.isDateTimeType()
                                      ? ErrorCode.X_22007
                                      : ErrorCode.X_22006;
+
+        s = trimSpaces(s);
 
         reset(s);
         resetState();
