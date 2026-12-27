@@ -31,6 +31,8 @@
 
 package org.hsqldb;
 
+import java.util.Arrays;
+
 import org.hsqldb.HsqlNameManager.HsqlName;
 import org.hsqldb.error.Error;
 import org.hsqldb.error.ErrorCode;
@@ -554,8 +556,14 @@ public class StatementCompound extends Statement implements RangeGroup {
                 break;
         }
 
-        long   warningCount = session.warningCount;
-        Result actionResult = executeProtected(session, handler);
+        // the variables of a handler take the place of those of inner blocks
+        Object[] vars         = session.sessionContext.routineVariables;
+        int      offset       = scopeVariables.size();
+        Object[] innerVars = Arrays.copyOfRange(vars, offset, vars.length);
+        long     warningCount = session.warningCount;
+        Result   actionResult = executeProtected(session, handler);
+
+        System.arraycopy(innerVars, 0, vars, offset, innerVars.length);
 
         if (!handler.isCompound() && parent != null) {
             actionResult = parent.handleCondition(

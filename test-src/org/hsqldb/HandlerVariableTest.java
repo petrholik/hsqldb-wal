@@ -106,6 +106,53 @@ public class HandlerVariableTest extends RoutineTestCase {
                           + " DELETE FROM u WHERE id = 9; NUM(x); END");
     }
 
+    /** the handler is executed while an inner block has variables */
+    public void testVariablesOfInnerBlock() throws SQLException {
+
+        String handler = "BEGIN ATOMIC " + CONTINUE;
+        String block   = "BEGIN ATOMIC DECLARE k, l INT DEFAULT 99; SET l = 98;"
+                         + " NUM(k); END; ";
+        String inner   = "BEGIN ATOMIC DECLARE y INT DEFAULT 5; DECLARE z"
+                         + " VARCHAR(3) DEFAULT 'z'; DUP; NUM(y); LOG(z); END;"
+                         + " END";
+
+        checkBoth("99 5 z", handler + block + inner);
+        checkBoth("7 14 5 z",
+                  handler + "FOR SELECT x * 7 AS q FROM (VALUES (1), (2)) v(x)"
+                  + " DO NUM(q); END FOR; " + inner);
+        checkBoth("99 7 5 z",
+                  X + CONTINUE + block.replace("NUM(k);",
+                                               "NUM(k); SET x = 7;")
+                  + inner.replace("DUP;", "DUP; NUM(x);"));
+
+        // the row of a FOR statement
+        checkBoth("99 1 99 2",
+                  handler + block + "FOR SELECT x AS q FROM (VALUES (1), (2))"
+                  + " v(x) ORDER BY x DO DUP; NUM(q); END FOR; END");
+        checkBoth("99 1 b 99 2 b",
+                  handler + block + "FOR SELECT x AS q, 'b' AS r FROM (VALUES"
+                  + " (1), (2)) v(x) ORDER BY x DO BEGIN ATOMIC DUP; NUM(q);"
+                  + " LOG(r); END; END FOR; END");
+
+        // in two enclosing blocks and with handlers in handlers
+        checkBoth("99 6 5 z",
+                  handler + block + "BEGIN ATOMIC DECLARE m INT DEFAULT 6; "
+                  + inner.replace("DUP;", "DUP; NUM(m);") + "; END");
+        checkBoth("1 9 98 5 z",
+                  "BEGIN ATOMIC DECLARE CONTINUE HANDLER FOR SQLSTATE '22012'"
+                  + " BEGIN ATOMIC DECLARE i, j, n, o INT DEFAULT 1; NUM(o);"
+                  + " END; BEGIN ATOMIC DECLARE CONTINUE HANDLER FOR SQLSTATE"
+                  + " '23505' BEGIN ATOMIC DECLARE k INT DEFAULT 9; DECLARE l"
+                  + " INT DEFAULT 98; SET l = l / (k - 9); NUM(k); NUM(l);"
+                  + " END; " + inner + "; END");
+
+        // the handler calls a routine that has variables
+        s.execute(expand("CREATE PROCEDURE q() MODIFIES SQL DATA BEGIN ATOMIC"
+                         + " DECLARE a, b INT DEFAULT 77; SET a = 78; NUM(b);"
+                         + " END"));
+        checkBoth("77 5 z", handler + "CALL q(); " + inner);
+    }
+
     /** the variables and parameters in functions and with OUT parameters */
     public void testRoutines() throws SQLException {
 
