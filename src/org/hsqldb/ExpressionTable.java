@@ -102,6 +102,10 @@ public class ExpressionTable extends Expression {
             if (nodes[i] != null) {
                 nodes[i].resolveTypes(session, this);
             }
+
+            if (nodes[i] != null && nodes[i].dataType == null) {
+                throw Error.error(ErrorCode.X_42567);
+            }
         }
 
         if (nodes.length == 1) {

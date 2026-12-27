@@ -321,11 +321,29 @@ public class ExpressionAggregate extends Expression {
         }
 
         if (nodes[LEFT].getDegree() > 1) {
-            nodes[LEFT].dataType = new RowType(nodes[LEFT].nodeDataTypes);
+            Type[] types = nodes[LEFT].nodeDataTypes.clone();
+
+            for (int i = 0; i < types.length; i++) {
+                if (types[i] == null) {
+
+                    // only NULL is found in this column
+                    types[i] = Type.SQL_BOOLEAN;
+                }
+            }
+
+            nodes[LEFT].dataType = new RowType(types);
         }
 
         if (nodes[LEFT].isUnresolvedParam()) {
             throw Error.error(ErrorCode.X_42567);
+        }
+
+        if (nodes[LEFT].dataType == null) {
+            if (opType != OpTypes.COUNT) {
+                throw Error.error(ErrorCode.X_42567);
+            }
+
+            nodes[LEFT].dataType = Type.SQL_BOOLEAN;
         }
 
         if (isDistinctAggregate) {

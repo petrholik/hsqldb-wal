@@ -956,6 +956,10 @@ public class ExpressionLogical extends Expression {
                 }
 
                 if (nodes[LEFT].opType == OpTypes.VALUE) {
+                    if (nodes[LEFT].dataType == null) {
+                        throw Error.error(ErrorCode.X_42571);
+                    }
+
                     if (nodes[LEFT].dataType.isBooleanType()) {
                         setAsConstantValue(session, parent);
                         break;
@@ -1322,25 +1326,30 @@ public class ExpressionLogical extends Expression {
 
     void resolveTypesForOverlaps() {
 
-        if (nodes[LEFT].nodes[0].isUnresolvedParam()) {
-            nodes[LEFT].nodes[0].dataType = nodes[RIGHT].nodes[0].dataType;
+        Expression[] left  = nodes[LEFT].nodes;
+        Expression[] right = nodes[RIGHT].nodes;
+
+        // the type is unknown for a parameter and for NULL
+        if (left[0].dataType == null) {
+            left[0].dataType = right[0].dataType == null
+                               ? Type.SQL_TIMESTAMP
+                               : right[0].dataType;
         }
 
-        if (nodes[RIGHT].nodes[0].isUnresolvedParam()) {
-            nodes[RIGHT].nodes[0].dataType = nodes[LEFT].nodes[0].dataType;
+        if (right[0].dataType == null) {
+            right[0].dataType = left[0].dataType;
         }
 
-        if (nodes[LEFT].nodes[0].dataType == null) {
-            nodes[LEFT].nodes[0].dataType  = Type.SQL_TIMESTAMP;
-            nodes[RIGHT].nodes[0].dataType = Type.SQL_TIMESTAMP;
+        if (left[1].dataType == null) {
+            left[1].dataType = left[1].isUnresolvedParam()
+                               ? right[0].dataType
+                               : left[0].dataType;
         }
 
-        if (nodes[LEFT].nodes[1].isUnresolvedParam()) {
-            nodes[LEFT].nodes[1].dataType = nodes[RIGHT].nodes[0].dataType;
-        }
-
-        if (nodes[RIGHT].nodes[1].isUnresolvedParam()) {
-            nodes[RIGHT].nodes[1].dataType = nodes[LEFT].nodes[0].dataType;
+        if (right[1].dataType == null) {
+            right[1].dataType = right[1].isUnresolvedParam()
+                                ? left[0].dataType
+                                : right[0].dataType;
         }
 
         if (!DTIType.isValidDatetimeRange(nodes[LEFT].nodes[0].dataType,

@@ -210,6 +210,10 @@ public final class ExpressionLike extends ExpressionLogical {
                                          : Type.SQL_VARCHAR;
             }
 
+            if (nodes[ESCAPE].dataType == null) {
+                throw Error.error(ErrorCode.X_42567);
+            }
+
             if (nodes[ESCAPE].dataType.typeComparisonGroup != group) {
                 throw Error.error(ErrorCode.X_42563);
             }
@@ -220,10 +224,6 @@ public final class ExpressionLike extends ExpressionLogical {
 
             if (isEscapeFixedConstant) {
                 nodes[ESCAPE].setAsConstantValue(session, parent);
-
-                if (nodes[ESCAPE].dataType == null) {
-                    throw Error.error(ErrorCode.X_42567);
-                }
 
                 if (nodes[ESCAPE].valueData != null) {
                     long length;
