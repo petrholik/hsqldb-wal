@@ -668,7 +668,9 @@
             when the shutdown is complete. If another thread makes a
             connection while this is happening, it waits for the end of the
             shutdown and opens the database again. (A connection made during
-            an explicit SHUTDOWN is refused.)</para><programlisting> jdbc:hsqldb:file:enrolments;shutdown=true</programlisting></entry>
+            an explicit SHUTDOWN is refused.) If the connection that opens the
+            database is refused, for example because of a wrong password, the
+            database is closed at once.</para><programlisting> jdbc:hsqldb:file:enrolments;shutdown=true</programlisting></entry>
           </row>
         </tbody>
       </tgroup>

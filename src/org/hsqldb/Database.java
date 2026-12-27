@@ -88,6 +88,9 @@ public class Database {
 
     /** true if the last session has closed the database (shutdown=true) */
     private boolean isClosedByLast;
+
+    /** true after the first successful connection */
+    private boolean isConnected;
     public Logger        logger;
 
     /** true means that all tables are readonly. */
@@ -465,7 +468,20 @@ public class Database {
             true,
             zone);
 
+        isConnected = true;
+
         return session;
+    }
+
+    /**
+     * Called when a connection has been refused. If it has opened the database
+     * no other one may ever close it.
+     */
+    void closeIfNotConnected() {
+
+        if (shutdownOnNoConnection && !isConnected) {
+            closeIfLast();
+        }
     }
 
     /**

@@ -168,10 +168,18 @@ public class DatabaseManager {
         while (true) {
             Database db = getDatabase(type, path, props);
 
-            synchronized (db) {
-                if (db.isOnline() || !db.awaitLastClose()) {
-                    return db.connect(user, password, zone);
+            try {
+                synchronized (db) {
+                    if (db.isOnline() || !db.awaitLastClose()) {
+                        return db.connect(user, password, zone);
+                    }
                 }
+            } catch (HsqlException e) {
+                if (!isServerDB(db)) {
+                    db.closeIfNotConnected();
+                }
+
+                throw e;
             }
         }
     }
@@ -529,14 +537,16 @@ public class DatabaseManager {
 
     static boolean isServerDB(Database db) {
 
-        Iterator<Notified> it = serverMap.keySet().iterator();
+        synchronized (serverMap) {
+            Iterator<Notified> it = serverMap.keySet().iterator();
 
-        while (it.hasNext()) {
-            Notified          server    = it.next();
-            HashSet<Database> databases = serverMap.get(server);
+            while (it.hasNext()) {
+                Notified          server    = it.next();
+                HashSet<Database> databases = serverMap.get(server);
 
-            if (databases.contains(db)) {
-                return true;
+                if (databases.contains(db)) {
+                    return true;
+                }
             }
         }
 
