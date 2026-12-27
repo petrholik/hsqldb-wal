@@ -160,8 +160,8 @@ Candidates to report to HSQLDB, each with its test:
   three sort as before. `TestCollation` failed for these names, and for
   three more that are correct but not in every Java version
   (`CollationNamesTest`).
-- The bugs fixed in the next version are in the [changelog](CHANGELOG.md), each
-  with its commit and test. Most of them are in 2.7.3 and r6863 too. The most
+- The bugs fixed in wal.12 are in the [changelog](CHANGELOG.md), each with its
+  commit and test. Most of them are in 2.7.3 and r6863 too. The most
   serious ones come first and are the first candidates.
 - `RangeVariableResolver.setNonEqualityConditions` starts the search in an
   index with a comparison of the indexed column with another column of the
@@ -175,7 +175,7 @@ Candidates to report to HSQLDB, each with its test:
 
 ## Known upstream behaviour
 
-Found while the bugs of the next version were fixed, and left as it is. "Refused" means
+Found while the bugs of wal.12 were fixed, and left as it is. "Refused" means
 that the statement ends with an error. Close a database with `SHUTDOWN` before you open
 it with another version, then nothing here loses data.
 

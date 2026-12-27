@@ -103,9 +103,8 @@ with `hsqldb.nio_data_file=false`.
 ## Bugs fixed
 
 The [changelog](CHANGELOG.md) has the same list by version, with the commit and the test
-of each bug. The next version, which is not released yet, fixes 334 more bugs. They are
-only in the changelog, the most serious ones first, together with the changes to check
-in your SQL before you use it.
+of each bug. Version wal.12 fixes 337 more bugs. They are only in the changelog, the most
+serious ones first, together with the changes to check in your SQL before you use it.
 
 ### Lost or damaged data
 
@@ -227,7 +226,7 @@ I added a lot of tests: 158 JUnit tests of the log, crash recovery, checkpoints,
 defragmentation, backups and `ALTER TABLE`, and a round trip that runs all of
 HSQLDB's own SQL scripts, stops the database without a checkpoint, opens it again
 from the log and compares the content. More than 1400 other JUnit tests check the bugs
-fixed in the next version. Some of them compare the results of thousands of random
+fixed in wal.12. Some of them compare the results of thousands of random
 statements with a simple calculation in Java.
 
 The most thorough one records every write, sync, rename and delete of the database

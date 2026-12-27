@@ -3,7 +3,7 @@
 The changes of HSQLDB-WAL against the original HSQLDB. Each item has its commit and
 its test. Unless it says otherwise, a fixed bug is in the original HSQLDB too.
 
-## Next version (not released yet)
+## 2.7.5-wal.12 (2026-12-27)
 
 Most of the bugs below are in the original HSQLDB too, and wal.11 has them as well. A few
 of them came with the code of HSQLDB 2.7.5 and are not in 2.7.3.
@@ -14,6 +14,25 @@ Run the tests of your application with this version before you use it.
 
 ### The most serious ones
 
+- **Find the constraints with generated names in the replay of the log.** Statements such
+  as ALTER TABLE ... DROP CONSTRAINT SYS_FK_10094 were logged with the generated name, but
+  the constraint has another number in it after a restart or a crash. The statement did
+  not find it and everything logged after it was lost, without an error, or it dropped
+  another constraint of the table. This is the ticket 1524 of HSQLDB.
+  ([a8ce694](https://github.com/petrholik/hsqldb-wal/commit/a8ce694), `GeneratedNameReplayTest`)
+- **Give a new version of a routine a specific name that no routine has.** After a
+  restart, another version of a function, with other types of parameters, could get the
+  generated name of an existing one and was refused. When this happened only in the
+  replay of the log after a crash, the function and everything logged after it were lost,
+  without an error.
+  ([47fea46](https://github.com/petrholik/hsqldb-wal/commit/47fea46), `RoutineNameTest`)
+- **Keep the column of a NOT NULL constraint when others are added or dropped.** After a
+  column before it was added with BEFORE or dropped, the constraint lost its name in the
+  .script. DROP CONSTRAINT then failed after a restart, and in the replay of the log after
+  a crash, everything logged after it was lost, without an error. DROP CONSTRAINT also
+  left the column NOT NULL, and ALTER COLUMN ... SET NULL could remove the constraint of
+  another column.
+  ([466794c](https://github.com/petrholik/hsqldb-wal/commit/466794c), `NotNullColumnTest`)
 - **Do not mix the dates and times of different threads.** The conversions of DATE and
   TIMESTAMP values to texts used one Date object under two different locks. When two
   threads converted a date and a timestamp at the same time, one of them could get the
