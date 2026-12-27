@@ -391,8 +391,7 @@ public class StatementCompound extends Statement implements RangeGroup {
         }
 
         for (int i = 0; i < statements.length; i++) {
-            result = executeProtected(session, statements[i]);
-            result = handleCondition(session, result);
+            result = executeStatement(session, statements[i]);
 
             if (result.isError()) {
                 break;
@@ -425,6 +424,27 @@ public class StatementCompound extends Statement implements RangeGroup {
         return result;
     }
 
+    /**
+     * Executes a statement and the handler for the condition that it raises.
+     */
+    private Result executeStatement(Session session, Statement statement) {
+
+        Result result = executeProtected(session, statement);
+
+        if (result.isError() && statement instanceof StatementCompound) {
+
+            // no handler was found where the error was raised
+            return result;
+        }
+
+        return handleCondition(session, result);
+    }
+
+    /**
+     * Executes the handler for the condition, which is the one of the
+     * innermost block that has any. An error of the handler is handled in the
+     * enclosing blocks.
+     */
     private Result handleCondition(Session session, Result result) {
 
         String sqlState = null;
@@ -442,56 +462,14 @@ public class StatementCompound extends Statement implements RangeGroup {
         }
 
         if (sqlState != null) {
-            for (int i = 0; i < handlers.length; i++) {
-                StatementHandler handler = handlers[i];
-
+            if (handlers.length > 0) {
                 session.clearWarnings();
+            }
 
-                /*
-                 * @todo - if condition is system related promote to top level
-                 * schema manipulation conditions are never handled
-                 */
-                if (handler.handlesCondition(sqlState)) {
-                    String labelString = label == null
-                                         ? null
-                                         : label.name;
+            StatementHandler handler = getHandler(sqlState);
 
-                    switch (handler.handlerType) {
-
-                        case StatementHandler.CONTINUE :
-                            result = Result.updateZeroResult;
-                            break;
-
-                        case StatementHandler.UNDO :
-                            if (session.sessionContext.savepoints.size() > 0) {
-                                session.rollbackToSavepoint();
-                            }
-
-                            result = Result.newPSMResult(
-                                StatementTypes.LEAVE,
-                                labelString,
-                                null);
-                            break;
-
-                        case StatementHandler.EXIT :
-                            result = Result.newPSMResult(
-                                StatementTypes.LEAVE,
-                                labelString,
-                                null);
-                            break;
-                    }
-
-                    Result actionResult = executeProtected(session, handler);
-
-                    if (actionResult.isError()) {
-                        result = actionResult;
-
-                        // parent should handle this
-                    } else if (actionResult.getType()
-                               == ResultConstants.VALUE) {
-                        result = actionResult;
-                    }
-                }
+            if (handler != null) {
+                return executeHandler(session, handler);
             }
 
             if (result.isError() && parent != null) {
@@ -499,6 +477,68 @@ public class StatementCompound extends Statement implements RangeGroup {
                 // unhandled exception condition
                 return parent.handleCondition(session, result);
             }
+        }
+
+        return result;
+    }
+
+    /**
+     * Returns the handler of this block for the SQLSTATE, or the one for all
+     * exceptions, warnings or not found conditions, or null.
+     */
+    private StatementHandler getHandler(String sqlState) {
+
+        for (int i = 0; i < handlers.length; i++) {
+            if (handlers[i].handlesState(sqlState)) {
+                return handlers[i];
+            }
+        }
+
+        for (int i = 0; i < handlers.length; i++) {
+            if (handlers[i].handlesConditionGroup(sqlState)) {
+                return handlers[i];
+            }
+        }
+
+        return null;
+    }
+
+    private Result executeHandler(Session session, StatementHandler handler) {
+
+        String labelString = label == null
+                             ? null
+                             : label.name;
+        Result result      = Result.updateZeroResult;
+
+        switch (handler.handlerType) {
+
+            case StatementHandler.CONTINUE :
+                break;
+
+            case StatementHandler.UNDO :
+                if (session.sessionContext.savepoints.size() > 0) {
+                    session.rollbackToSavepoint();
+                }
+
+            // fall through
+            case StatementHandler.EXIT :
+                result = Result.newPSMResult(
+                    StatementTypes.LEAVE,
+                    labelString,
+                    null);
+                break;
+        }
+
+        Result actionResult = executeProtected(session, handler);
+
+        if (actionResult.isError() && !handler.isCompound()
+                && parent != null) {
+            actionResult = parent.handleCondition(session, actionResult);
+        }
+
+        if (actionResult.isError()
+                || actionResult.getType() == ResultConstants.VALUE) {
+            return actionResult;
         }
 
         return result;
@@ -522,7 +562,7 @@ public class StatementCompound extends Statement implements RangeGroup {
         Result queryResult = loopCursor.execute(session);
 
         if (queryResult.isError()) {
-            return queryResult;
+            return handleCondition(session, queryResult);
         }
 
         Result result = Result.updateZeroResult;
@@ -536,8 +576,7 @@ public class StatementCompound extends Statement implements RangeGroup {
                 queryResult.metaData.getColumnCount());
 
             for (int i = 0; i < statements.length; i++) {
-                result = executeProtected(session, statements[i]);
-                result = handleCondition(session, result);
+                result = executeStatement(session, statements[i]);
 
                 if (result.isError()) {
                     break;
@@ -590,13 +629,20 @@ public class StatementCompound extends Statement implements RangeGroup {
 
     private Result executeLoop(Session session) {
 
-        Result result = Result.updateZeroResult;
+        int    actionIndex     = session.rowActionList.size();
+        long   actionTimestamp = session.actionSCN;
+        Result result          = Result.updateZeroResult;
 
         while (true) {
             if (type == StatementTypes.WHILE) {
                 result = condition.execute(session);
 
                 if (result.isError()) {
+
+                    // the loop is the statement with the error
+                    session.rollbackAction(actionIndex, actionTimestamp);
+
+                    result = handleCondition(session, result);
                     break;
                 }
 
@@ -607,8 +653,7 @@ public class StatementCompound extends Statement implements RangeGroup {
             }
 
             for (int i = 0; i < statements.length; i++) {
-                result = executeProtected(session, statements[i]);
-                result = handleCondition(session, result);
+                result = executeStatement(session, statements[i]);
 
                 if (result.isError()) {
                     break;
@@ -666,6 +711,11 @@ public class StatementCompound extends Statement implements RangeGroup {
                 result = condition.execute(session);
 
                 if (result.isError()) {
+
+                    // the loop is the statement with the error
+                    session.rollbackAction(actionIndex, actionTimestamp);
+
+                    result = handleCondition(session, result);
                     break;
                 }
 
@@ -693,6 +743,7 @@ public class StatementCompound extends Statement implements RangeGroup {
                 result = executeProtected(session, statements[i]);
 
                 if (result.isError()) {
+                    result = handleCondition(session, result);
                     break;
                 }
 
@@ -709,8 +760,7 @@ public class StatementCompound extends Statement implements RangeGroup {
                 continue;
             }
 
-            result = executeProtected(session, statements[i]);
-            result = handleCondition(session, result);
+            result = executeStatement(session, statements[i]);
 
             if (result.isError()) {
                 break;

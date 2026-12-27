@@ -102,21 +102,31 @@ public class StatementHandler extends Statement {
         statement = s;
     }
 
+    /**
+     * Returns true if the errors of the statement have already been handled.
+     */
+    boolean isCompound() {
+        return statement instanceof StatementCompound;
+    }
+
     public boolean handlesConditionType(int type) {
         return conditionGroups.contains(type);
     }
 
-    public boolean handlesCondition(String sqlState) {
+    /**
+     * Returns true if the handler has been declared for the SQLSTATE.
+     */
+    boolean handlesState(String sqlState) {
+        return conditionStates.contains(sqlState);
+    }
 
-        if (conditionStates.contains(sqlState)) {
-            return true;
-        }
+    /**
+     * Returns true if the handler has been declared for all the conditions
+     * like the one with the SQLSTATE.
+     */
+    boolean handlesConditionGroup(String sqlState) {
 
         String conditionClass = sqlState.substring(0, 2);
-
-        if (conditionStates.contains(conditionClass)) {
-            return true;
-        }
 
         if (conditionClass.equals("01")) {
             return conditionGroups.contains(SQL_WARNING);
