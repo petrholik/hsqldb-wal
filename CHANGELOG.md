@@ -3,6 +3,24 @@
 The changes of HSQLDB-WAL against the original HSQLDB. Each item has its commit and
 its test. Unless it says otherwise, a fixed bug is in the original HSQLDB too.
 
+## Next version (not released yet)
+
+### Lost or damaged data
+
+- **A close of the database at the same time as an automatic checkpoint.** The automatic
+  checkpoint starts in the background after a commit, when the log has reached its size
+  limit. When the database was closed at that moment, by `SHUTDOWN` or by the last
+  connection with `shutdown=true`, the last committed transaction was lost, or the
+  `.script` file was deleted and the database could not be opened any more. With
+  `SET FILES DEFRAG` the `.data` file could be damaged too. The close now waits for the
+  checkpoint.
+  ([503b073](https://github.com/petrholik/hsqldb-wal/commit/503b073), `CheckpointCloseTest`)
+
+### Other bugs
+
+- `SHUTDOWN` during an automatic checkpoint sometimes failed with the error 25001. No data
+  was lost. (the same commit and test)
+
 ## 2.7.5-wal.13 (2026-12-27)
 
 ### Lost or damaged data

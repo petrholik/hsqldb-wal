@@ -180,6 +180,10 @@ Candidates to report to HSQLDB, each with its test:
 - `ALTER USER ... SET` and `DECLARE` do not wait for other sessions and can be
   logged after the statement that drops the user, the schema or the type. The
   replay stops there. Same in r6863 (`StatementAfterDropTest`).
+- A close of the database at the same time as the automatic checkpoint: the two write
+  the same files, the last transaction or the whole .script file is lost. In r6863 the
+  last transaction was lost with the default settings in 2 of 2 runs of writes, each
+  followed by a SHUTDOWN, at the 3rd and the 4th one (`CheckpointCloseTest`).
 
 ## Known upstream behaviour
 
