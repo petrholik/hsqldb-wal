@@ -3,7 +3,7 @@
 The changes of HSQLDB-WAL against the original HSQLDB. Each item has its commit and
 its test. Unless it says otherwise, a fixed bug is in the original HSQLDB too.
 
-## Next version (not released yet)
+## 2.7.5-wal.14 (2026-12-28)
 
 ### Lost or damaged data
 
