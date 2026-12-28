@@ -1152,6 +1152,40 @@ public class Session implements SessionInterface {
     }
 
     /**
+     * Executes a statement of the database itself in the same way as a request
+     * of a user. The shutdown of the database then waits for its end before it
+     * closes the session.
+     */
+    Result executeSystemRequest(Statement cs) {
+
+        requestLock.lock();
+
+        try {
+            synchronized (statementLock) {
+                isExecuting = true;
+            }
+
+            synchronized (this) {
+                try {
+                    if (isClosed) {
+                        return Result.newErrorResult(
+                            Error.error(ErrorCode.X_08503));
+                    }
+
+                    return executeCompiledStatement(
+                        cs,
+                        ValuePool.emptyObjectArray,
+                        0);
+                } finally {
+                    endRequest();
+                }
+            }
+        } finally {
+            requestLock.unlock();
+        }
+    }
+
+    /**
      * Ends the transaction or the session when another session has requested
      * this while the request was executed.
      */

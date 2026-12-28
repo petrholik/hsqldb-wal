@@ -1094,6 +1094,8 @@ public class Database {
             closemode = CLOSEMODE_IMMEDIATELY;
         }
 
+        checkpointRunner.stop();
+
         if (filesReadOnly) {
             closemode = CLOSEMODE_IMMEDIATELY;
         }
@@ -1304,20 +1306,31 @@ public class Database {
 
     class CheckpointRunner implements Runnable {
 
-        private volatile boolean waiting;
-        private Object           timerTask;
+        private boolean waiting;
+        private boolean isStopped;
+        private Thread  runThread;
+        private Object  timerTask;
 
         public void run() {
 
-            Statement checkpoint = ParserCommand.getAutoCheckpointStatement(
-                Database.this);
-            Session sysSession = sessionManager.newSysSession();
+            synchronized (this) {
+                if (isStopped) {
+                    return;
+                }
+
+                runThread = Thread.currentThread();
+            }
+
+            Session sysSession = null;
 
             try {
-                sysSession.executeCompiledStatement(
-                    checkpoint,
-                    ValuePool.emptyObjectArray,
-                    0);
+                Statement checkpoint =
+                    ParserCommand.getAutoCheckpointStatement(
+                        Database.this);
+
+                sysSession = sessionManager.newSysSession();
+
+                sysSession.executeSystemRequest(checkpoint);
             } catch (Throwable e) {
 
                 // ignore exceptions
@@ -1328,30 +1341,56 @@ public class Database {
                     sysSession.close();
                 } catch (Throwable t) {}
 
-                waiting = false;
+                synchronized (this) {
+                    waiting   = false;
+                    runThread = null;
+
+                    notifyAll();
+                }
             }
         }
 
-        public void start() {
+        public synchronized void start() {
 
             // started only when maxLogSize is reached in file: or when deleted lobs exceed maxLogSize in mem:
-            synchronized (this) {
-                if (waiting) {
-                    return;
-                }
-
-                waiting = true;
+            if (waiting || isStopped) {
+                return;
             }
 
+            waiting   = true;
             timerTask = DatabaseManager.getTimer().scheduleAfter(0, this);
         }
 
-        public void stop() {
+        /**
+         * No checkpoint is started from now on, and the one that runs has
+         * ended when this returns. It writes the same files as the close of
+         * the database, so the two must not run at the same time. The locks
+         * that it may wait for are released before, when the sessions are
+         * closed.
+         */
+        public synchronized void stop() {
+
+            boolean isInterrupted = false;
+
+            isStopped = true;
 
             HsqlTimer.cancel(timerTask);
 
             timerTask = null;
-            waiting   = false;
+
+            // the end of its session can close the database in its own thread
+            while (runThread != null
+                    && runThread != Thread.currentThread()) {
+                try {
+                    wait();
+                } catch (InterruptedException e) {
+                    isInterrupted = true;
+                }
+            }
+
+            if (isInterrupted) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 
